@@ -46,7 +46,10 @@
   function apiUrl(path) {
     let base = '';
     try { if (root.BLK007D && typeof root.BLK007D.configuredBase === 'function') base = root.BLK007D.configuredBase(); } catch (_) { base = ''; }
-    return base.endsWith('/api') ? `${base}${path.replace(/^\/api/, '')}` : `${base}${path}`;
+    // 后端基址可能是 ''、'/api'、'/api/v1' 或完整 URL；避免把 /api/v1 再拼一次。
+    if (base.endsWith('/api/v1') && path.startsWith('/api/v1')) return `${base}${path.slice('/api/v1'.length)}`;
+    if (base.endsWith('/api') && path.startsWith('/api')) return `${base}${path.slice('/api'.length)}`;
+    return `${base}${path}`;
   }
 
   async function apiFetch(path, options) {
