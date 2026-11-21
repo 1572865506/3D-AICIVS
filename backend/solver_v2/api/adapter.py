@@ -274,9 +274,10 @@ class InputNormalizer:
             if raw_allow_top is not None:
                 allow_stacking_on_top = bool(raw_allow_top)
             else:
-                name_str = str(raw_item.get('name', '') or '')
-                is_fragile_name = bool(re.search(r'(易碎|fragile|玻璃)', name_str, re.IGNORECASE))
-                allow_stacking_on_top = not is_fragile_name
+                # 未显式声明“不可上压”时默认可上压；名称含玻璃/易碎不能替代业务声明。
+                # 回归背景：按名称推断 no-top-stack 会让 81-SKU 用例中液晶玻璃 SKU
+                # 变成不可上压孤岛，填充率从 73.19% 掉到 42.03%。
+                allow_stacking_on_top = True
             stack_on_self = bool(raw_stack_self) if raw_stack_self is not None else True
 
         return StackingPolicy(
