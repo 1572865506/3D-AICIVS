@@ -186,7 +186,10 @@
     let tab = defaultTab === 'register' ? 'register' : 'login';
     const render = (errorMsg) => {
       const isReg = tab === 'register';
-      const userBar = state.token && state.user ? `<div class="aicivs-alert ok" style="display:flex;justify-content:space-between;align-items:center;"><span>${state.user.email || ''} · ${t('saas.currentPlan')}: <b>${(state.user.plan_id || 'free').toUpperCase()}</b></span><div style="display:flex;gap:6px;"><button class="aicivs-btn-secondary" id="saas-go-billing">${t('saas.goUpgrade')}</button><button class="aicivs-btn-secondary" id="saas-do-logout">${t('saas.logout')}</button></div></div>` : '';
+      const adminEntry = state.user && state.user.role === 'admin'
+        ? '<a class="aicivs-btn-secondary" href="/admin.html" target="_blank" rel="noopener" style="text-decoration:none;">🛡️ 运营后台</a>'
+        : '';
+      const userBar = state.token && state.user ? `<div class="aicivs-alert ok" style="display:flex;justify-content:space-between;align-items:center;"><span>${state.user.email || ''} · ${t('saas.currentPlan')}: <b>${(state.user.plan_id || 'free').toUpperCase()}</b>${state.user.role === 'admin' ? ' · <b>管理员</b>' : ''}</span><div style="display:flex;gap:6px;flex-wrap:wrap;">${adminEntry}<button class="aicivs-btn-secondary" id="saas-go-billing">${t('saas.goUpgrade')}</button><button class="aicivs-btn-secondary" id="saas-do-logout">${t('saas.logout')}</button></div></div>` : '';
       const regFields = isReg ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;"><div class="aicivs-field"><label>${t('saas.region')}</label><select id="saas-region"><option value="cn">${t('saas.regionCn')}</option><option value="global">${t('saas.regionGlobal')}</option></select></div><div class="aicivs-field"><label>${t('saas.defaultLang')}</label><select id="saas-locale"><option value="zh-CN">简体中文</option><option value="en-US">English</option></select></div></div>` : '';
       const modal = mountModal(`
         <div class="aicivs-modal-head"><h3 class="aicivs-modal-title">${isReg ? t('saas.authTitleReg') : t('saas.authTitleLogin')}</h3><button class="aicivs-close" id="saas-modal-close">✕</button></div>

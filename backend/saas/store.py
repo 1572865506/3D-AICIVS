@@ -88,9 +88,24 @@ class SaaSStore:
                     key_prefix TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, last_used_at TEXT,
                     FOREIGN KEY (user_id) REFERENCES users(id)
                 );
+                CREATE TABLE IF NOT EXISTS admin_audit_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id TEXT NOT NULL,
+                    action TEXT NOT NULL, target_type TEXT NOT NULL,
+                    target_id TEXT NOT NULL DEFAULT '', detail_json TEXT, created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_audit_created ON admin_audit_log(created_at);
                 """
             )
+            # 既有数据库的增量迁移（CREATE TABLE IF NOT EXISTS 不会补列）
+            self._ensure_column("users", "role", "TEXT NOT NULL DEFAULT 'user'")
+            self._ensure_column("users", "status", "TEXT NOT NULL DEFAULT 'active'")
             self._conn.commit()
+
+    def _ensure_column(self, table: str, column: str, ddl: str) -> None:
+        """给既有表补列；SQLite 不支持 ADD COLUMN IF NOT EXISTS，先查 PRAGMA。"""
+        cols = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+        if column not in cols:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
     def close(self) -> None:
         """关闭数据库连接。"""

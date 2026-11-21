@@ -28,13 +28,14 @@ from backend.api.orders import OrderPlanService, parse_order_payload
 from backend.api.error_response import classify_api_exception
 from backend.api.security import (
     allowed_cors_origin, is_allowed_static_path, is_authorized)
+from backend.api.admin_api import handle_admin_request
 from backend.api.request_limits import (
     MAX_BODY_BYTES, SolveGate, validate_alternative_budget,
     validate_alternative_profiles, validate_alternatives,
     validate_manifest_size, validate_seed, validate_time_budget)
 from backend.solver_v2.loading.sequence_planner import compute_loading_order
 from backend.saas import (
-    SaaSStore, authenticate_request, create_jwt, get_plan,
+    AdminStore, authenticate_admin, authenticate_request, create_jwt, get_plan,
     hash_password, list_catalog, normalize_locale, t, verify_password)
 
 ANNOTATIONS_DIR = os.path.join(BASE_DIR, 'data', 'annotations')
@@ -42,7 +43,8 @@ ANNOTATIONS_FILE = os.path.join(ANNOTATIONS_DIR, 'annotations.jsonl')
 
 # 全局 solve 闸门：默认 1，避免多个 CPU-bound 求解请求互相拖死
 SOLVE_GATE = SolveGate()
-SAAS_STORE = SaaSStore()
+# AdminStore 是 SaaSStore 的子类：同一连接既服务租户侧，也提供后台聚合查询
+SAAS_STORE = AdminStore()
 # 订单级多柜规划：异步任务 + 复用 LoadingAPIService 的 3D job。
 ORDER_PLAN_SERVICE = OrderPlanService(gate=SOLVE_GATE)
 
@@ -130,14 +132,31 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 'category': 'AUTH', 'retryable': False}
         self.wfile.write(json.dumps(body, ensure_ascii=False).encode('utf-8'))
 
+    def _internal_guard(self) -> bool:
+        """内部接口（harness / learning / annotations）守卫。
+
+        本机无认证模式保持开放；SaaS 模式或携带认证头时必须是 active admin。
+        返回 True 表示已写出拒绝响应，调用方应立即 return。
+        """
+        if not (_saas_mode_enabled() or _has_saas_auth_header(self.headers)):
+            return False
+        admin, err = authenticate_admin(self.headers, SAAS_STORE)
+        if err is None and admin is not None:
+            return False
+        status = 403 if err in ('ADMIN_REQUIRED', 'ACCOUNT_DISABLED') else 401
+        self._saas_error(status, err or 'AUTH_REQUIRED', self._req_locale(admin))
+        return True
+
     def _send_json(self, status: int, data: Dict[str, Any], extra_headers: Optional[Dict[str, str]] = None):
+        body = json.dumps(data, ensure_ascii=False).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
         if extra_headers:
             for k, v in extra_headers.items():
                 self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(json.dumps(data, ensure_ascii=False).encode('utf-8'))
+        self.wfile.write(body)
 
     def _read_json_body(self, max_bytes: int = 2 * 1024 * 1024) -> Dict[str, Any]:
         length = int(self.headers.get('Content-Length', 0) or 0)
@@ -171,7 +190,11 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
         if not self._request_authorized():
             self._reject_unauthorized()
             return
-        path_only = urlparse(self.path).path
+        parsed_url = urlparse(self.path)
+        path_only = parsed_url.path
+        if path_only.startswith('/api/v1/admin/'):
+            handle_admin_request(self, 'PATCH', path_only, parse_qs(parsed_url.query), SAAS_STORE)
+            return
         if path_only == '/api/v1/auth/me':
             user, err = authenticate_request(self.headers, SAAS_STORE)
             if err or not user:
@@ -249,6 +272,11 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
         parsed_url = urlparse(self.path)
         path_only = parsed_url.path
 
+        # 运营后台（/api/v1/admin/*）
+        if path_only.startswith('/api/v1/admin/'):
+            handle_admin_request(self, 'GET', path_only, parse_qs(parsed_url.query), SAAS_STORE)
+            return
+
         # 订单级多柜规划：查询任务/结果（每柜 3D 仍走 /api/v1/loading/{solutionId}）
         if path_only.startswith('/api/v1/orders/'):
             if _saas_mode_enabled() or _has_saas_auth_header(self.headers):
@@ -282,6 +310,17 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             })
             return
 
+        if path_only == '/api/v1/saas/config':
+            # 前端据此判断是否启用 SaaS 权益门禁（本机模式保持全功能）
+            catalog = list_catalog()
+            self._send_json(200, {
+                'success': True,
+                'saas_mode': _saas_mode_enabled(),
+                'plans': catalog['plans'],
+                'credit_packs': catalog['credit_packs'],
+            })
+            return
+
         if path_only == '/api/v1/billing/plans':
             query = parse_qs(parsed_url.query)
             currency = query.get('currency', [None])[0]
@@ -298,6 +337,11 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             return
 
         # 测试平台专用 API 路由
+        # 内部工具：测试看板 / 自学习 / 专家标注（SaaS 下仅管理员）
+        if path_only.startswith(('/api/v1/harness/', '/api/v1/learning/', '/api/v1/annotations')):
+            if self._internal_guard():
+                return
+
         if self.path.startswith('/api/v1/harness/'):
             from backend.harness_service import HarnessTaskManager, generate_agent_summary
             manager = HarnessTaskManager()
@@ -573,6 +617,11 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self._saas_error(400, 'INVALID_INPUT', locale, detail=str(exc))
             return
+        # 内部工具 POST：测试触发 / 中断、专家标注（SaaS 下仅管理员）
+        if path_only.startswith(('/api/v1/harness/', '/api/v1/annotations')):
+            if self._internal_guard():
+                return
+
         # 专家打标与方案评审 API: POST /api/v1/annotations
         if self.path == '/api/v1/annotations':
             content_length = int(self.headers.get('Content-Length', 0))
@@ -620,6 +669,11 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({'stopped': res}, ensure_ascii=False).encode('utf-8'))
                 return
+
+        # 运营后台（/api/v1/admin/*）
+        if path_only.startswith('/api/v1/admin/'):
+            handle_admin_request(self, 'POST', path_only, parse_qs(parsed_url.query), SAAS_STORE)
+            return
 
         # 订单级多柜规划：提交（异步）与取消
         if path_only == '/api/v1/orders/plan':

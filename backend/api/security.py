@@ -19,6 +19,7 @@ ALLOWED_EXACT = {
     "/index.html",
     "/test_dashboard.html",
     "/algorithm_space.html",
+    "/admin.html",
     "/favicon.ico",
 }
 ALLOWED_PREFIXES = ("/frontend/",)

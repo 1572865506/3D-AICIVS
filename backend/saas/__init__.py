@@ -8,12 +8,14 @@
 from __future__ import annotations
 
 from .auth import (
+    authenticate_admin,
     authenticate_request,
     create_jwt,
     hash_password,
     verify_jwt,
     verify_password,
 )
+from .admin_store import AdminStore
 from .i18n import MESSAGES, normalize_locale, t
 from .plans import (
     CREDIT_PACKS,
@@ -33,11 +35,13 @@ __all__ = [
     "get_credit_pack",
     "list_catalog",
     "SaaSStore",
+    "AdminStore",
     "hash_password",
     "verify_password",
     "create_jwt",
     "verify_jwt",
     "authenticate_request",
+    "authenticate_admin",
     "MESSAGES",
     "normalize_locale",
     "t",

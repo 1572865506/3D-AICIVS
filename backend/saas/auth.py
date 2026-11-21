@@ -147,6 +147,15 @@ def _get_header(headers: Mapping[str, str], target: str) -> Optional[str]:
     return None
 
 
+def _reject_if_disabled(
+    user: Optional[Dict[str, Any]],
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """停用账号一律拒绝；否则原样返回 (user, None)。"""
+    if user is not None and str(user.get("status") or "active").lower() == "disabled":
+        return None, "ACCOUNT_DISABLED"
+    return user, None
+
+
 def authenticate_request(
     headers: Mapping[str, str], store: SaaSStore
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
@@ -172,7 +181,7 @@ def authenticate_request(
             user = store.get_user_by_id(str(user_id))
             if user is None:
                 return None, "INVALID_TOKEN"
-            return user, None
+            return _reject_if_disabled(user)
         return None, "INVALID_TOKEN"
 
     api_key = _get_header(headers, "X-API-Key")
@@ -180,6 +189,23 @@ def authenticate_request(
         user = store.verify_api_key(api_key)
         if user is None:
             return None, "INVALID_API_KEY"
-        return user, None
+        return _reject_if_disabled(user)
 
     return None, "AUTH_REQUIRED"
+
+
+def authenticate_admin(
+    headers: Mapping[str, str], store: SaaSStore
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """
+    用途: 在普通用户认证基础上要求 role=admin（角色以数据库为准，不采信 JWT 声明）。
+    输入: headers (Mapping[str, str]) - HTTP 请求头；store (SaaSStore) - 存储实例。
+    输出: (admin_user, error_code)；成功 error_code 为 None，非管理员返回 "ADMIN_REQUIRED"。
+    被谁调用: backend/api/admin_api.py 的所有后台路由。
+    """
+    user, err = authenticate_request(headers, store)
+    if err is not None or user is None:
+        return None, err or "AUTH_REQUIRED"
+    if str(user.get("role") or "user").lower() != "admin":
+        return None, "ADMIN_REQUIRED"
+    return user, None
