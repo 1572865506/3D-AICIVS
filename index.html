@@ -2346,6 +2346,10 @@
   <script src="/frontend/src/visualizationCore.js"></script>
   <script src="/frontend/src/crossSectionSlicer.js"></script>
   <script src="/frontend/src/expertAnnotation.js"></script>
+  <script src="/frontend/src/orderPlannerStyles.js"></script>
+  <script src="/frontend/src/orderPlannerRender.js"></script>
+  <script src="/frontend/src/orderPlannerUI.js"></script>
+  <script src="/frontend/src/orderPlanner.js"></script>
 </head>
 <body>
   <div id="webgl-container"></div>
@@ -11241,6 +11245,45 @@
         `;
         listEl.appendChild(row);
       });
+    };
+
+    // 订单级多柜规划：向独立前端模块暴露当前货单/柜型与 3D 渲染入口。
+    window.OrderPlanningBridge = {
+      getManifest() {
+        return Array.isArray(activeManifest)
+          ? activeManifest.map(item => Object.assign({}, item)) : [];
+      },
+      getSpec() {
+        return currentSpec ? Object.assign({}, currentSpec) : null;
+      },
+      getContainerSpecs() {
+        return typeof CONTAINER_SPECS === 'object' ? CONTAINER_SPECS : {};
+      },
+      renderLoadingResult(loadingResult) {
+        if (!loadingResult || loadingResult.version !== 'BLK007C') return false;
+        const usableDim = {
+          length: currentSpec.intL,
+          height: currentSpec.intH,
+          width: currentSpec.intW
+        };
+        const ok = applyBackendLoadingResult(
+          loadingResult, usableDim, activeManifest, currentSpec);
+        if (ok) {
+          window.isCameraDirty = true;
+          window.isRaycastDirty = true;
+          if (typeof updateAdaptiveCutaway === 'function') updateAdaptiveCutaway();
+          if (typeof renderManifestUI === 'function') renderManifestUI();
+          if (typeof updateCalculationStateUI === 'function') updateCalculationStateUI();
+        }
+        return ok;
+      },
+      showToast(message, type, title) {
+        if (typeof showToast === 'function') showToast(message, type, title);
+      },
+      getApiBase() {
+        return window.BLK007D && typeof window.BLK007D.configuredBase === 'function'
+          ? window.BLK007D.configuredBase() : '/api/v1';
+      }
     };
 
     function startApp() {

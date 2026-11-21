@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(BASE_DIR, 'backend'))
 from industrial_packer import IndustrialSmartContainerPacker
 from solver_v2.api.adapter import InputAdapter, OutputAdapter
 from backend.api.service import DEFAULT_LOADING_API
+from backend.api.orders import OrderPlanService, parse_order_payload
 from backend.api.error_response import classify_api_exception
 from backend.api.security import (
     allowed_cors_origin, is_allowed_static_path, is_authorized)
@@ -42,6 +43,8 @@ ANNOTATIONS_FILE = os.path.join(ANNOTATIONS_DIR, 'annotations.jsonl')
 # 全局 solve 闸门：默认 1，避免多个 CPU-bound 求解请求互相拖死
 SOLVE_GATE = SolveGate()
 SAAS_STORE = SaaSStore()
+# 订单级多柜规划：异步任务 + 复用 LoadingAPIService 的 3D job。
+ORDER_PLAN_SERVICE = OrderPlanService(gate=SOLVE_GATE)
 
 
 def _saas_mode_enabled() -> bool:
@@ -245,6 +248,26 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
 
         parsed_url = urlparse(self.path)
         path_only = parsed_url.path
+
+        # 订单级多柜规划：查询任务/结果（每柜 3D 仍走 /api/v1/loading/{solutionId}）
+        if path_only.startswith('/api/v1/orders/'):
+            if _saas_mode_enabled() or _has_saas_auth_header(self.headers):
+                _user, _err = authenticate_request(self.headers, SAAS_STORE)
+                if _err or not _user:
+                    self._saas_error(401, _err or 'AUTH_REQUIRED', self._req_locale())
+                    return
+            _order_id = path_only[len('/api/v1/orders/'):].strip('/')
+            if not _order_id or '/' in _order_id:
+                self._send_json(404, {'success': False, 'code': 'ORDER_NOT_FOUND',
+                                      'error': '订单不存在'})
+                return
+            _record = ORDER_PLAN_SERVICE.get(_order_id)
+            if not _record:
+                self._send_json(404, {'success': False, 'code': 'ORDER_NOT_FOUND',
+                                      'error': '订单不存在'})
+                return
+            self._send_json(200, {'success': True, **_record})
+            return
 
         # SaaS 鉴权、计费目录与分享只读路由
         if path_only == '/api/v1/auth/me':
@@ -597,6 +620,82 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({'stopped': res}, ensure_ascii=False).encode('utf-8'))
                 return
+
+        # 订单级多柜规划：提交（异步）与取消
+        if path_only == '/api/v1/orders/plan':
+            try:
+                body = self._read_json_body(max_bytes=MAX_BODY_BYTES)
+            except ValueError as exc:
+                too_large = str(exc) == 'PAYLOAD_TOO_LARGE'
+                self._send_json(413 if too_large else 400, {
+                    'success': False,
+                    'code': 'PAYLOAD_TOO_LARGE' if too_large else 'ORDER_INPUT_INVALID',
+                    'error': '请求体过大' if too_large else str(exc),
+                })
+                return
+            try:
+                order_request = parse_order_payload(body)
+            except ValueError as exc:
+                self._send_json(422, {
+                    'success': False, 'code': 'ORDER_INPUT_INVALID', 'error': str(exc),
+                })
+                return
+            _order_user_id = None
+            if _saas_mode_enabled() or _has_saas_auth_header(self.headers):
+                _order_user, _auth_err = authenticate_request(self.headers, SAAS_STORE)
+                if _auth_err or not _order_user:
+                    self._saas_error(401, _auth_err or 'AUTH_REQUIRED', self._req_locale())
+                    return
+                _ok, _q_err, _q_info = SAAS_STORE.check_and_consume_solve(
+                    _order_user['id'],
+                    sku_count=len(order_request.cargo_list),
+                    algorithm_mode='order',
+                )
+                if not _ok:
+                    _status = 402 if _q_err == 'QUOTA_EXCEEDED' else 403
+                    self._saas_error(_status, _q_err or 'QUOTA_EXCEEDED',
+                                     self._req_locale(_order_user))
+                    return
+                _order_user_id = _order_user['id']
+            try:
+                record = ORDER_PLAN_SERVICE.submit(
+                    order_request,
+                    order_id=body.get('orderId'),
+                    user_id=_order_user_id,
+                )
+            except ValueError as exc:
+                self._send_json(422, {
+                    'success': False, 'code': 'ORDER_INPUT_INVALID', 'error': str(exc),
+                })
+                return
+            _resp_status = 202 if record.get('status') in ('queued', 'running') else 200
+            self._send_json(_resp_status, {
+                'success': True,
+                'orderId': record.get('orderId'),
+                'status': record.get('status'),
+                'stage': record.get('stage'),
+                'statusUrl': f"/api/v1/orders/{record.get('orderId')}",
+            })
+            return
+
+        if path_only.startswith('/api/v1/orders/') and path_only.endswith('/cancel'):
+            if _saas_mode_enabled() or _has_saas_auth_header(self.headers):
+                _order_user, _auth_err = authenticate_request(self.headers, SAAS_STORE)
+                if _auth_err or not _order_user:
+                    self._saas_error(401, _auth_err or 'AUTH_REQUIRED', self._req_locale())
+                    return
+            _order_id = path_only[len('/api/v1/orders/'):-len('/cancel')].strip('/')
+            if not _order_id or '/' in _order_id:
+                self._send_json(404, {'success': False, 'code': 'ORDER_NOT_FOUND',
+                                      'error': '订单不存在'})
+                return
+            _record = ORDER_PLAN_SERVICE.cancel(_order_id)
+            if not _record:
+                self._send_json(404, {'success': False, 'code': 'ORDER_NOT_FOUND',
+                                      'error': '订单不存在'})
+                return
+            self._send_json(200, {'success': True, **_record})
+            return
 
         if self.path == '/api/v1/manifest/parse':
             import base64

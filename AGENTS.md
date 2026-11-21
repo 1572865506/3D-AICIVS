@@ -456,3 +456,59 @@ backend/solver_v2/
 > 2. ❌ 严禁在 `unified_solver.py` 中引用这些冻结模块（避免引入死锁与计算爆炸）。
 > 3. ✅ 所有业务逻辑、装载算法优化与倾覆防范，必须严格在【活跃调用路径】所列模块中闭环解决。
 > 4. 待核心算法达标稳定后，由架构审计 Agent 统一将冻结代码迁移到 `_archive/` 目录。
+
+---
+
+## 七、订单级多柜规划专项规范（2026-11 增补）
+
+订单级多柜规划（Order Planning）是本项目从“单柜工具”升级为“运输成本优化器”的核心特性。
+它**不改动** `UnifiedSolver` PASS1–5，而是在新增的 `backend/solver_v2/planning/` 编排层中，
+把求解器当作单柜 oracle，完成柜型选择、货物分配、刚性救援与合并优化。
+
+### 7.1 专项角色与文件所有权
+
+订单规划特性的角色划分、RACI、跨角色变更协议与测试门禁，统一见：
+**`docs/ORDER_PLANNING_AGENT_ROLES.md`**。
+
+该文档定义 OP-0（集成/发布）、OP-1（编排算法）、OP-2（API/服务）、
+OP-3（前端）、OP-4（测试/质量）、OP-5（契约/文档）、OP-6（多站/稳定性审阅）
+的职责边界。它与本文冲突时，以本文的安全红线为准。
+
+### 7.2 关键约束（订单规划）
+
+```
+✅ 只可新增/修改 backend/solver_v2/planning/ 下的编排逻辑；
+✅ 多站语义必须原样复用 loading/multistop.py（一柜多站，不按站分柜）；
+✅ 未装刚性件必须显式返回 unplaced + suggestions，禁止静默丢弃；
+✅ 订单规划属于增量特性，单柜 /api/v1/loading/jobs 行为必须零变化；
+❌ 禁止为了柜数/成本修改独立验证器、稳定性阈值或 PASS1–5；
+❌ 禁止在编排层复制物理规则（支撑/承重/倾覆）——只调用统一门禁。
+```
+
+### 7.3 当前落地模块（M1/M2/M3）
+
+```
+backend/solver_v2/planning/
+├── __init__.py
+├── models.py          # ContainerOption / ContainerPlan / OrderPlan / OrderPlanRequest
+├── allocation.py      # 下界、数量拆分、多站统计
+├── constants.py       # 共享阈值
+├── planner_fill.py    # 柜型选择 + 单柜求解（FillMixin）
+├── planner_repair.py  # 刚性救援/合并/终检（RepairMixin）
+├── planner_report.py  # 汇总/建议/择优（ReportMixin）
+└── order_planner.py   # 编排入口（组合三个 Mixin）
+backend/api/orders.py         # 订单异步 API / 任务存储 / 每柜 3D job 注册
+frontend/src/orderPlannerStyles.js  # 弹窗样式
+frontend/src/orderPlannerRender.js  # 双语文案/格式化/渲染
+frontend/src/orderPlannerUI.js      # 弹窗交互 / payload
+frontend/src/orderPlanner.js        # 工具栏入口 / API / 轮询 / 3D
+scripts/run_order_benchmark.py       # 14-SKU 订单级基准（单柜 vs 多柜）
+tests/test_order_frontend_contract.py # 前端静态契约/语法
+tests/test_order_planner.py           # FakeSolver 单测
+tests/test_order_planner_api.py       # 解析 / 异步任务 / HTTP 路由
+tests/test_order_planner_integration.py # 真实求解器多站多柜集成
+docs/ORDER_LEVEL_PLANNING.md  # 设计与 API 契约
+```
+
+> 注：本文第六节的代码地图仍保留历史行数（`unified_solver.py` 已增长至 4000+ 行），
+> 行数以实际文件为准；订单规划模块不在冻结目录清单内。
