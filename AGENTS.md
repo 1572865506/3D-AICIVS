@@ -503,6 +503,7 @@ frontend/src/orderPlannerRender.js  # 双语文案/格式化/渲染
 frontend/src/orderPlannerUI.js      # 弹窗交互 / payload
 frontend/src/orderPlanner.js        # 工具栏入口 / API / 轮询 / 3D
 scripts/run_order_benchmark.py       # 14-SKU 订单级基准（单柜 vs 多柜）
+scripts/run_real_manifest_benchmark.py # 真实客户 xlsx 订单级基准
 tests/test_order_frontend_contract.py # 前端静态契约/语法
 tests/test_order_planner.py           # FakeSolver 单测
 tests/test_order_planner_api.py       # 解析 / 异步任务 / HTTP 路由

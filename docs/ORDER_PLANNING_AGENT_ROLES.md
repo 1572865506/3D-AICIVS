@@ -157,6 +157,7 @@ OP-0 批准后才能动文件；未批准的文件修改视为无效。
 | `index.html` | OP-3 | 脚本挂载 + OrderPlanningBridge |
 | `tests/test_order_frontend_contract.py` | OP-4 | 前端静态契约/语法 |
 | `scripts/run_order_benchmark.py` | OP-4 | 14-SKU 订单级基准 |
+| `scripts/run_real_manifest_benchmark.py` | OP-4 | 真实客户 xlsx 订单级基准 |
 | 设计文档 | OP-5 | 本目录 `ORDER_LEVEL_PLANNING.md` |
 | 集成与验收 | OP-0 | L1 + 单测 + 集成 + diff 审查 |
 | 多站语义审阅 | OP-6 | 只读审阅“是否拆站/是否越界” |

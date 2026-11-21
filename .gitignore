@@ -41,3 +41,6 @@ venv/
 
 # UI 验证截图（本地证据，不入库）
 gui-test-screenshots/
+
+# 真实客户货单（本地验收，不入库）
+tests/fixtures/real_manifests/
