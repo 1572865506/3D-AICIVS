@@ -65,7 +65,7 @@
 
 ### 3.2.1 编辑事件（edit_events）
 
-- `plan_id`、`action`（move/rotate/lock/swap）；
+- `plan_id`、`action`（move/rotate/lock/swap/delete）；
 - `sku_id`、`box_id`；
 - `before_json` / `after_json`；
 - `context_json`：货单特征、柜型、交换对象等；

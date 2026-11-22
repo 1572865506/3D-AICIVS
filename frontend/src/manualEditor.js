@@ -19,6 +19,7 @@
     action: 'move',
     swapSource: null,
     swapInfo: null,
+    deleteInfo: null,
     suggestions: [],
     dirty: false,
     saving: false,
@@ -163,9 +164,37 @@
     applyPose(mesh, pose);
   }
 
+  function deleteSelected() {
+    if (!state.selected) { toast('请先点击一个 3D 箱体', 'warning'); return; }
+    const mesh = state.selected;
+    const parent = mesh.parent;
+    const arr = root.boxMeshes || [];
+    const index = arr.indexOf(mesh);
+    state.deleteInfo = { mesh, parent, index, before: poseOf(mesh) };
+    if (parent) parent.remove(mesh);
+    if (index >= 0) arr.splice(index, 1);
+    state.selected = null;
+    state.action = 'delete';
+    state.dirty = true;
+    state.suggestions = [];
+    render();
+    toast('已移除选中箱，保存时确认并记录', 'info');
+  }
+
+  function restoreDelete() {
+    if (!state.deleteInfo) return;
+    const info = state.deleteInfo;
+    if (info.parent) info.parent.add(info.mesh);
+    const arr = root.boxMeshes || [];
+    if (info.index >= 0 && arr.indexOf(info.mesh) < 0) arr.splice(info.index, 0, info.mesh);
+    applyPose(info.mesh, info.before);
+    state.deleteInfo = null;
+  }
+
   function cancel() {
     if (state.swapInfo) restoreSwap();
     else if (state.selected && state.before) restore(state.selected, state.before);
+    if (state.deleteInfo) restoreDelete();
     state.selected = null;
     state.before = null;
     state.action = 'move';
@@ -215,13 +244,14 @@
   }
 
   async function save(action) {
-    if (!state.selected) { toast('请先点击一个 3D 箱体', 'warning'); return; }
+    if (!state.selected && !state.deleteInfo) { toast('请先点击一个 3D 箱体', 'warning'); return; }
     if (state.saving) return;
     state.saving = true;
     render();
     const planId = (root.lastLoadingResult && (root.lastLoadingResult.solutionId || root.lastLoadingResult.id))
       || (root.activeLoadingJobId || '');
-    const after = poseOf(state.selected);
+    const target = state.selected || (state.deleteInfo && state.deleteInfo.mesh);
+    const after = state.deleteInfo ? null : poseOf(target);
     const cargo = manifestPayload();
     const totalQty = cargo.reduce((n, c) => n + Number(c.quantity || 0), 0);
     const totalCbm = cargo.reduce((n, c) => n + Number(c.w) * Number(c.d) * Number(c.h) * Number(c.quantity || 0), 0);
@@ -232,18 +262,18 @@
         manifestSkuCount: cargo.length,
         manifestTotalQty: totalQty,
         manifestTotalCbm: Math.round(totalCbm * 1000) / 1000,
-        selectedSku: state.selected.userData.sku || '',
+        selectedSku: (target && target.userData.sku) || '',
         swapWithBoxId: state.swapInfo ? (state.swapInfo.target.userData.objectId || '') : '',
         otherBefore: state.swapInfo ? state.swapInfo.beforeTarget : null,
         otherAfter: state.swapInfo ? poseOf(state.swapInfo.target) : null,
         container: containerPayload(),
       },
-      skuId: state.selected.userData.sku || '',
-      boxId: state.selected.userData.objectId || '',
+      skuId: (target && target.userData.sku) || '',
+      boxId: (target && target.userData.objectId) || '',
       swapWithBoxId: state.swapInfo ? (state.swapInfo.target.userData.objectId || '') : '',
       otherBefore: state.swapInfo ? state.swapInfo.beforeTarget : null,
       otherAfter: state.swapInfo ? poseOf(state.swapInfo.target) : null,
-      before: state.before,
+      before: state.deleteInfo ? state.deleteInfo.before : state.before,
       after,
       reason: (root.document.getElementById('manual-edit-reason') || {}).value || '',
       operator: 'manual-editor',
@@ -258,19 +288,24 @@
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.accepted) {
-        state.before = poseOf(state.selected);
+        state.before = state.selected ? poseOf(state.selected) : null;
         state.action = 'move';
         state.swapInfo = null;
+        state.deleteInfo = null;
         state.dirty = false;
         toast('✅ 人工编辑已通过验证并记录', 'success');
       } else {
-        if (state.swapInfo) restoreSwap(); else restore(state.selected, state.before);
+        if (state.swapInfo) restoreSwap();
+        else if (state.deleteInfo) restoreDelete();
+        else restore(state.selected, state.before);
         const msg = data.validation && data.validation.violations && data.validation.violations[0]
           ? data.validation.violations[0].message : '编辑未通过验证';
         toast('❌ ' + msg, 'error');
       }
     } catch (err) {
-      if (state.swapInfo) restoreSwap(); else restore(state.selected, state.before);
+      if (state.swapInfo) restoreSwap();
+      else if (state.deleteInfo) restoreDelete();
+      else restore(state.selected, state.before);
       toast('❌ 编辑保存失败：' + (err.message || err), 'error');
     } finally {
       state.saving = false;
@@ -365,7 +400,10 @@
     if (!p) return;
     const info = p.querySelector('#manual-edit-info');
     if (info) {
-      if (!state.selected) {
+      if (!state.selected && state.deleteInfo) {
+        info.innerHTML = '<span style="color:#b91c1c;">已移除：' +
+          (state.deleteInfo.mesh.userData.sku || '') + '</span><br>点击“保存并校验”确认删除';
+      } else if (!state.selected) {
         info.textContent = '点击 3D 箱体选择一个货物';
       } else {
         const pose = poseOf(state.selected);
@@ -382,7 +420,7 @@
 
   return {
     init: render, toggle, isActive, selectMesh, markSwapSource, nudge, rotate, suggest,
-    finishSession, cancel, save,
+    deleteSelected, finishSession, cancel, save,
     setStep, render,
     getState: () => ({ ...state, before: state.before ? { ...state.before } : null }),
   };

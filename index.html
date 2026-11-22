@@ -11238,6 +11238,9 @@
     window.manualEditFinish = function() {
       if (window.manualEditor) window.manualEditor.finishSession();
     };
+    window.manualEditDelete = function() {
+      if (window.manualEditor) window.manualEditor.deleteSelected();
+    };
     window.manualEditSetStep = function(v) {
       if (window.manualEditor) window.manualEditor.setStep(v);
     };
@@ -11446,6 +11449,7 @@
       <button id="manual-edit-save" class="btn-island-action primary" onclick="manualEditSave()" style="flex:1; justify-content:center; background:#0d9488; border-color:#0d9488; color:#fff;">保存并校验</button>
       <button class="btn-island-action" onclick="manualEditCancel()" style="background:#fff; border-color:#cbd5e1; color:#475569;">取消</button>
       <button class="btn-island-action" onclick="manualEditLock()" style="background:#fff; border-color:#cbd5e1; color:#475569;">锁定</button>
+      <button class="btn-island-action" onclick="manualEditDelete()" style="background:#fef2f2; border-color:#fecaca; color:#b91c1c;">删除</button>
     </div>
     <button class="btn-island-action" onclick="manualEditFinish()" style="width:100%; margin-top:6px; justify-content:center; background:#0f766e; border-color:#0f766e; color:#fff;">完成编辑并记录</button>
   </div>

@@ -212,3 +212,13 @@ def test_adoption_records_feed_plan_ranker_dataset():
     rows = build_rows(records)
     assert len(rows) == 2
     assert next(r for r in rows if r["candidate_key"] == "main")["label"] == 1
+
+
+def test_manual_editor_supports_delete_event():
+    root = Path(__file__).resolve().parents[1]
+    editor = (root / "frontend" / "src" / "manualEditor.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    assert "deleteSelected" in editor
+    assert "deleteInfo" in editor
+    assert "manualEditDelete" in index
+    assert "删除" in index
