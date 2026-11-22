@@ -43,6 +43,35 @@ class ColumnState:
         )
 
 
+class SolverGate:
+    """把 WSLS 层候选接到 UnifiedSolver 的真实前置门禁。
+
+    只用于原型/opt-in；不修改生产 solver 行为。
+    """
+
+    def __init__(self, container: ContainerSpec, cargo: Sequence[CargoSKU]):
+        from backend.solver_v2.solver.unified_solver import UnifiedSolver
+        self.solver = UnifiedSolver(container)
+        self.solver._sku_tensor_map = {
+            t.sku_id: t for t in self.solver._convert_cargo_skus_to_tensors(cargo)
+        }
+        self.solver._has_door_skus = any(
+            getattr(c, "target_zone", None) is not None and c.target_zone.name == "DOOR"
+            for c in cargo
+        )
+        self.solver._actual_door_zone_len = 0.2
+        self.solver._door_lockout_x = round(container.Lx - 0.2, 4)
+        self.solver._door_seal_confine = False
+        self.solver._door_contiguous_mode = False
+        self.solver._curr_payload_weight = 0.0
+        self.solver._current_rejection_counts = {}
+        self.solver._spatial_idx = None
+
+    def check(self, cand: dict, raw_placements: List[dict]) -> bool:
+        self.solver._curr_payload_weight = sum(p.get("weight_kg", 0.0) for p in raw_placements)
+        return self.solver._check_candidate_validity_with_reason(cand, raw_placements)
+
+
 def _can_consume(state: ColumnState, tpl: StackTemplate) -> bool:
     return all(state.remaining.get(sid, 0) >= n for sid, n in tpl.counts.items())
 
@@ -52,14 +81,28 @@ def _consume(state: ColumnState, tpl: StackTemplate) -> None:
         state.remaining[sid] = state.remaining.get(sid, 0) - n
 
 
-def _template_placements(tpl: StackTemplate, x: float, y: float, step: int) -> List[Placement]:
+def _placement_to_dict(p: Placement) -> dict:
+    return {
+        "sku_id": p.sku_id, "x": p.position.x, "y": p.position.y, "z": p.position.z,
+        "dx": p.orientation.dx, "dy": p.orientation.dy, "dz": p.orientation.dz,
+        "weight_kg": p.weight_kg, "orientation": p.orientation.name,
+        "context": p.context.value, "step": p.step_index,
+    }
+
+
+def _template_placements(
+    tpl: StackTemplate, x: float, y: float, step: int,
+    existing: Sequence[Placement] = (),
+    gate: Optional[SolverGate] = None,
+) -> Optional[List[Placement]]:
     out: List[Placement] = []
+    raw = [_placement_to_dict(p) for p in existing]
     z = 0.0
     for idx, layer in enumerate(tpl.layers):
         # 上层在 base footprint 内居中，保证直接支撑
         cx = round(x + (tpl.base_footprint[0] - layer.dx) / 2.0, 4)
         cy = round(y + (tpl.base_footprint[1] - layer.dy) / 2.0, 4)
-        out.append(Placement(
+        placement = Placement(
             placement_id=f"wsls_{step}_{idx}_{layer.sku_id}",
             instance_id=f"wsls_inst_{step}_{idx}_{layer.sku_id}",
             sku_id=layer.sku_id,
@@ -73,7 +116,12 @@ def _template_placements(tpl: StackTemplate, x: float, y: float, step: int) -> L
             context=(PlacementContext.DOOR_SEAL if tpl.phase == "DOOR_LAST"
                      else PlacementContext.MAIN_WALL),
             step_index=step,
-        ))
+        )
+        cand = _placement_to_dict(placement)
+        if gate is not None and not gate.check(cand, raw):
+            return None
+        out.append(placement)
+        raw.append(cand)
         z = round(z + layer.dz, 4)
     return out
 
@@ -117,6 +165,7 @@ def solve_columns(
     templates: Sequence[StackTemplate],
     max_columns: int = 20,
     beam_width: int = 4,
+    gate: Optional[SolverGate] = None,
 ) -> Optional[ColumnState]:
     """束搜索：每个柱位选择模板；最后返回验证通过的最优状态。"""
     remaining = {c.sku_id: c.quantity.required for c in cargo}
@@ -136,8 +185,13 @@ def solve_columns(
                 child = st.clone()
                 child.x, child.y = px, py
                 _consume(child, tpl)
-                child.placements.extend(_template_placements(
-                    tpl, px, py, step * 100 + len(child.placements)))
+                block = _template_placements(
+                    tpl, px, py, step * 100 + len(child.placements),
+                    existing=child.placements, gate=gate,
+                )
+                if block is None:
+                    continue
+                child.placements.extend(block)
                 child.columns += 1
                 child.score += tpl.total_volume_m3 * 40.0 + tpl.rigid_count * 10.0
                 _advance(child, tpl, container)
@@ -167,3 +221,72 @@ def to_evaluation(state: ColumnState, cargo: Sequence[CargoSKU], container: Cont
         SolverTelemetry(runtime_ms=0.0, steps_committed=len(state.placements)),
     )
     return sol, gate, score
+
+
+def solve_columns_dfs(
+    container: ContainerSpec,
+    cargo: Sequence[CargoSKU],
+    templates: Sequence[StackTemplate],
+    max_columns: int = 8,
+    node_budget: int = 2000,
+    gate: Optional[SolverGate] = None,
+) -> Optional[ColumnState]:
+    """有限回溯版本：柱位级 DFS，节点预算耗尽即停。
+
+    与 solve_columns 的 beam 版本共享同一套模板/门禁/验证逻辑；
+    仅用于原型对比，不代表生产搜索。
+    """
+    remaining = {c.sku_id: c.quantity.required for c in cargo}
+    best: Optional[ColumnState] = None
+    nodes = 0
+
+    def score_state(st: ColumnState) -> float:
+        vol = sum(p.orientation.dx * p.orientation.dy * p.orientation.dz for p in st.placements)
+        return 100.0 * vol / container.volume + 0.05 * len(st.placements)
+
+    def dfs(st: ColumnState, depth: int) -> None:
+        nonlocal best, nodes
+        if nodes >= node_budget:
+            return
+        nodes += 1
+        if depth >= max_columns:
+            if not st.placements:
+                return
+            ok, score, _gate = _evaluate(st, cargo, container)
+            if ok and (best is None or score > score_state(best)):
+                best = st.clone()
+            return
+        expanded = False
+        for tpl in templates:
+            if not _can_consume(st, tpl):
+                continue
+            dx, dy = tpl.base_footprint
+            px, py = st.x, st.y
+            if px + dx > container.Lx + EPS:
+                px, py = 0.0, round(st.y + st.row_depth, 4)
+            if py + dy > container.Ly + EPS:
+                continue
+            child = st.clone()
+            child.x, child.y = px, py
+            _consume(child, tpl)
+            block = _template_placements(
+                tpl, px, py, depth * 100 + len(child.placements),
+                existing=child.placements, gate=gate,
+            )
+            if block is None:
+                continue
+            child.placements.extend(block)
+            child.columns += 1
+            child.score = score_state(child)
+            _advance(child, tpl, container)
+            expanded = True
+            dfs(child, depth + 1)
+            if nodes >= node_budget:
+                return
+        if not expanded and st.placements:
+            ok, score, _gate = _evaluate(st, cargo, container)
+            if ok and (best is None or score > score_state(best)):
+                best = st.clone()
+
+    dfs(ColumnState(remaining=remaining), 0)
+    return best

@@ -20,7 +20,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.solver_v2.api.adapter import InputAdapter
 from backend.solver_v2.solver.stack_search import TemplateLimits, enumerate_all_templates, enumerate_templates
-from backend.solver_v2.solver.stack_search.search_driver import solve_columns, to_evaluation
+from backend.solver_v2.solver.stack_search.search_driver import SolverGate, solve_columns, solve_columns_dfs, to_evaluation
 from tests.benchmark_suite import get_benchmark_case_1_14sku
 
 
@@ -68,10 +68,26 @@ def _small_column_demo() -> dict:
         by, "A", ["A", "B"], rem, container_height=2.0,
         limits=TemplateLimits(max_layers=4, max_templates=20, max_branches=1000),
     )
-    state = solve_columns(container, cargo, templates, max_columns=4, beam_width=4)
+    state = solve_columns(
+        container, cargo, templates, max_columns=4, beam_width=4,
+        gate=SolverGate(container, cargo),
+    )
     if state is None:
         return {"valid": False, "placed": 0}
     sol, gate, score = to_evaluation(state, cargo, container)
+    dfs_state = solve_columns_dfs(
+        container, cargo, templates, max_columns=4, node_budget=200,
+        gate=SolverGate(container, cargo),
+    )
+    dfs = {"valid": False, "placed": 0}
+    if dfs_state is not None:
+        dfs_sol, dfs_gate, _ = to_evaluation(dfs_state, cargo, container)
+        dfs = {
+            "placed": len(dfs_state.placements),
+            "utilization_pct": round(dfs_sol.volume_utilization_pct, 2),
+            "validator_valid": bool(dfs_sol.validation_result.is_valid),
+            "gate": dfs_gate.get("verdict"),
+        }
     return {
         "templates": len(templates),
         "columns": state.columns,
@@ -80,6 +96,7 @@ def _small_column_demo() -> dict:
         "validator_valid": bool(sol.validation_result.is_valid),
         "gate": gate.get("verdict"),
         "score": round(score, 2),
+        "dfs": dfs,
     }
 
 

@@ -559,7 +559,7 @@ backend/solver_v2/solver/stack_search/
 
 ```bash
 python -m pytest tests/test_stack_search.py -q
-# 6 passed
+# 8 passed
 ```
 
 覆盖率报告：
@@ -586,17 +586,21 @@ python scripts/run_wsls_prototype.py
 
 - 混合模板可生成，层数/高度/footprint 收敛；
 - 小柜柱位搜索骨架能产出 placement，并通过 `IndependentGlobalValidator`；
+- 每层 placement 已经接入 `UnifiedSolver._check_candidate_validity_with_reason`（`SolverGate`）；
 - `DeliveryGate` 被真实调用（小合成货量会 REJECT，这是正常门禁行为）；
+- 柱位 beam 与有限 DFS 回溯都已跑通：同一小柜 beam 8 箱、DFS 12 箱；
 - 模板数量、分支数、层数有硬上限，未出现组合爆炸。
 
 ### 15.3 尚未完成
 
-- 柱位搜索仍是**骨架级**：只做柱位 beam，没有完整 DFS 回溯；
-- 每层 placement 仍以“模板层”为单位，未逐层调用生产 `_check_candidate_validity_with_reason`；
-- 14-SKU 全柜搜索/门区/多站尚未接入；
+- 14-SKU 全柜搜索/门区/多站尚未接入；当前小柜 demo 只验证骨架；
+- 柱位搜索的候选位置仍较简单（行/柱位推进），未做完整地面 2D 排布；
 - LNS 修复尚未接线；
 - 未做 14-SKU A/B，不能声称优于当前基线；
 - 默认仍走现有 `UnifiedSolver`，WSLS 不发生产请求。
+
+> 注意：小柜 demo 利用率只有 7% 左右，是因为合成货量很小且柱位排布是骨架；
+> 它只能证明“模板 → 门禁 → 验证器 → gate”链路成立，不能作为效果指标。
 
 ### 15.4 下一步（P2/P3）
 

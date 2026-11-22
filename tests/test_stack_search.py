@@ -113,3 +113,45 @@ def test_all_base_enumeration_finds_mixed_door_templates():
     for t in templates:
         assert t.phase == "DOOR_LAST"
         assert set(t.counts) <= {"SKU-02", "SKU-03", "SKU-04"}
+
+
+def test_column_search_uses_real_precheck_gate():
+    from backend.solver_v2.solver.stack_search.search_driver import SolverGate, solve_columns
+    raw = [
+        {"sku": "A", "name": "A", "w": 1.0, "d": 1.0, "h": 0.5, "weight": 10, "quantity": 4, "requirement": "随意"},
+        {"sku": "B", "name": "B", "w": 0.5, "d": 0.5, "h": 0.25, "weight": 2, "quantity": 8, "requirement": "随意"},
+    ]
+    container = InputAdapter.parse_container({"code": "T", "usable": {"L": 4.0, "W": 4.0, "H": 2.0}, "maxPayloadKg": 1000})
+    cargo = InputAdapter.parse_cargo_list(raw)
+    by = {c.sku_id: c for c in cargo}
+    templates = enumerate_templates(
+        by, "A", ["A", "B"], {c.sku_id: c.quantity.required for c in cargo},
+        container_height=2.0, limits=TemplateLimits(max_layers=4, max_templates=20),
+    )
+    state = solve_columns(container, cargo, templates, max_columns=4, beam_width=4,
+                          gate=SolverGate(container, cargo))
+    assert state is not None
+    assert state.placements
+
+
+def test_column_search_dfs_with_budget():
+    from backend.solver_v2.solver.stack_search.search_driver import (
+        SolverGate, solve_columns_dfs,
+    )
+    raw = [
+        {"sku": "A", "name": "A", "w": 1.0, "d": 1.0, "h": 0.5, "weight": 10, "quantity": 4, "requirement": "随意"},
+        {"sku": "B", "name": "B", "w": 0.5, "d": 0.5, "h": 0.25, "weight": 2, "quantity": 8, "requirement": "随意"},
+    ]
+    container = InputAdapter.parse_container({"code": "T", "usable": {"L": 4.0, "W": 4.0, "H": 2.0}, "maxPayloadKg": 1000})
+    cargo = InputAdapter.parse_cargo_list(raw)
+    by = {c.sku_id: c for c in cargo}
+    templates = enumerate_templates(
+        by, "A", ["A", "B"], {c.sku_id: c.quantity.required for c in cargo},
+        container_height=2.0, limits=TemplateLimits(max_layers=4, max_templates=20),
+    )
+    state = solve_columns_dfs(
+        container, cargo, templates, max_columns=4, node_budget=200,
+        gate=SolverGate(container, cargo),
+    )
+    assert state is not None
+    assert state.placements
