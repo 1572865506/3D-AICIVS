@@ -102,6 +102,7 @@ UnifiedSolver._check_candidate_validity_with_reason
 | WSLS + 2D Guillotine 地面排布 | 192 | 41.02% | valid | REJECT |
 | WSLS 动态窗口/动态模板（小件优先） | 430 | 32.60% | valid | REJECT |
 | WSLS 动态窗口（大件先占位） | 319 | 52.73% | valid | REJECT |
+| WSLS 两阶段分区 5.5m/2.77m | 281 | 42.37% | valid | REJECT |
 
 结论：
 
@@ -110,6 +111,7 @@ UnifiedSolver._check_candidate_validity_with_reason
 - 小件优先动态模板 430 箱，但把 SKU-05/06 挤出；
 - 大件先占位后 319 箱，SKU-05/06 能装，但小件补缝变差；
 - 根因是地面碎片化 + 模板覆盖，不是单一排序能解决；
+- 两阶段大/小件分区仍只有 281 箱，说明柱位抽象与这批货的混合摆放不匹配；
 - **当前 WSLS 原型不具备 14-SKU 竞争力，不能接生产**；
 - 下一步必须先重写地面 2D 排布 + 动态窗口，而不是继续调模板参数。
 
