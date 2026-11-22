@@ -538,3 +538,73 @@ WSLS 不保证全局最优，但它能做到：
 - 失败可回退，而不是一次成型；
 - 空腔在决策阶段被估计，而不是最后才发现；
 - 门禁/验证器仍然唯一权威。
+
+## 15. 当前落地状态（P1/P2）
+
+> 更新：WSLS 核心库已建立，但**未接入生产 UnifiedSolver**。
+
+### 15.1 已实现
+
+```text
+backend/solver_v2/solver/stack_search/
+├── models.py              # LayerSpec / StackTemplate / TemplateLimits
+├── orientations.py        # 从 CargoSKU 生成允许朝向
+├── window.py              # 2–3 SKU 窗口
+├── template_enumerator.py # 混合堆叠模板枚举 + all-base
+├── evaluator.py           # 模板评分
+└── search_driver.py       # 柱位束搜索骨架 + 最终验证器/门禁
+```
+
+测试：
+
+```bash
+python -m pytest tests/test_stack_search.py -q
+# 6 passed
+```
+
+覆盖率报告：
+
+```bash
+python scripts/run_wsls_prototype.py
+```
+
+14-SKU 模板覆盖：
+
+| 组 | 模板 | 跨 SKU | 最大层数 | 最大高度 |
+|:---|:---:|:---:|:---:|:---:|
+| 门封刚性（02/03/04） | 40 | 28 | 6 | 2.628m |
+| 主区刚性（05/08/13） | 40 | 38 | 6 | 1.920m |
+| 门封弹性（14/02/03） | 40 | 28 | 6 | 2.662m |
+
+关键发现：
+
+- 门封混合模板必须以 **SKU-03/04 这类大 footprint 作为 base**；
+- 只用 SKU-02 作底时无法生成“03 在下、02 在上”的混合模板；
+- 因此枚举器必须支持 **多 base SKU**，已实现 `enumerate_all_templates()`。
+
+### 15.2 已验证
+
+- 混合模板可生成，层数/高度/footprint 收敛；
+- 小柜柱位搜索骨架能产出 placement，并通过 `IndependentGlobalValidator`；
+- `DeliveryGate` 被真实调用（小合成货量会 REJECT，这是正常门禁行为）；
+- 模板数量、分支数、层数有硬上限，未出现组合爆炸。
+
+### 15.3 尚未完成
+
+- 柱位搜索仍是**骨架级**：只做柱位 beam，没有完整 DFS 回溯；
+- 每层 placement 仍以“模板层”为单位，未逐层调用生产 `_check_candidate_validity_with_reason`；
+- 14-SKU 全柜搜索/门区/多站尚未接入；
+- LNS 修复尚未接线；
+- 未做 14-SKU A/B，不能声称优于当前基线；
+- 默认仍走现有 `UnifiedSolver`，WSLS 不发生产请求。
+
+### 15.4 下一步（P2/P3）
+
+1. 在 `search_driver` 中接入生产门禁（逐层）；
+2. 加入柱位边界快照 + 有限 DFS 回溯；
+3. 14-SKU 单断面 A/B；
+4. 扩展到全柜，接门封阶段；
+5. 接 LNS；
+6. 通过 A/B/L3 后再考虑 opt-in。
+
+> 当前结论：**模板层/窗口层已证明可行，搜索层还是原型；不能把 7% 小柜 demo 当生产结果。**
