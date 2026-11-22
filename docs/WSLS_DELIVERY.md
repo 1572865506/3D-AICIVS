@@ -100,14 +100,16 @@ UnifiedSolver._check_candidate_validity_with_reason
 | WSLS（K=3，100 柱） | 192 | 41.02% | valid | REJECT |
 | WSLS（全部主区 SKU，100 柱） | 192 | 41.02% | valid | REJECT |
 | WSLS + 2D Guillotine 地面排布 | 192 | 41.02% | valid | REJECT |
-| WSLS 动态窗口/动态模板 | 430 | 32.60% | valid | REJECT |
+| WSLS 动态窗口/动态模板（小件优先） | 430 | 32.60% | valid | REJECT |
+| WSLS 动态窗口（大件先占位） | 319 | 52.73% | valid | REJECT |
 
 结论：
 
 - 不是 `max_columns` 截断；
 - 2D 自由矩形排布仍只有 32 根柱位/192 箱；
-- 动态窗口/动态模板把小 footprint 柱位提到 430 箱，但仍低于 baseline 702 箱；
-- 根因是模板 base footprint 与层数组合覆盖不足，不是“行 vs 矩形”；
+- 小件优先动态模板 430 箱，但把 SKU-05/06 挤出；
+- 大件先占位后 319 箱，SKU-05/06 能装，但小件补缝变差；
+- 根因是地面碎片化 + 模板覆盖，不是单一排序能解决；
 - **当前 WSLS 原型不具备 14-SKU 竞争力，不能接生产**；
 - 下一步必须先重写地面 2D 排布 + 动态窗口，而不是继续调模板参数。
 

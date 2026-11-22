@@ -81,7 +81,8 @@ def solve_floor_dynamic(
                     c for c in cargo
                     if st.remaining.get(c.sku_id, 0) > 0 and _footprint_ok(c, rect, container.Lz)
                 ]
-                bases.sort(key=lambda c: (c.box.x * c.box.y, -st.remaining.get(c.sku_id, 0)))
+                # 大 footprint 先占位，避免小件先把地面切碎，导致 SKU-05/06 无法进入。
+                bases.sort(key=lambda c: (-(c.box.x * c.box.y), -st.remaining.get(c.sku_id, 0)))
                 for base in bases[:5]:
                     for tpl in templates_for(base, rect, st.remaining)[:8]:
                         if any(st.remaining.get(sid, 0) < n for sid, n in tpl.counts.items()):
