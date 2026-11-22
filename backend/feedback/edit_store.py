@@ -65,6 +65,17 @@ class EditStore:
                 """
             )
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_edit_plan ON edit_events(plan_id, created_at)")
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS plan_feedback (
+                    id TEXT PRIMARY KEY, plan_id TEXT NOT NULL DEFAULT '',
+                    chosen_plan_key TEXT NOT NULL, recommended_plan_key TEXT NOT NULL DEFAULT '',
+                    plans_json TEXT, manifest_json TEXT, operator TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL
+                )
+                """
+            )
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_plan_feedback_plan ON plan_feedback(plan_id, created_at)")
             self._ensure_column("edit_events", "context_json", "TEXT")
             self._conn.commit()
 
@@ -103,6 +114,49 @@ class EditStore:
             )
             self._conn.commit()
         return self._row(row)
+
+    def add_plan_feedback(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """记录用户采用的候选方案（隐式/显式采用反馈）。"""
+        chosen = str(payload.get("chosenPlanKey") or payload.get("chosen_plan_key") or "")
+        if not chosen:
+            raise ValueError("CHOSEN_PLAN_REQUIRED")
+        row = {
+            "id": str(payload.get("id") or f"pf_{int(time.time() * 1000)}_{os.urandom(3).hex()}"),
+            "plan_id": str(payload.get("planId") or payload.get("plan_id") or ""),
+            "chosen_plan_key": chosen,
+            "recommended_plan_key": str(payload.get("recommendedPlanKey") or payload.get("recommended_plan_key") or ""),
+            "plans_json": json.dumps(payload.get("plans") or [], ensure_ascii=False),
+            "manifest_json": json.dumps(payload.get("manifestFeatures") or {}, ensure_ascii=False),
+            "operator": str(payload.get("operator") or ""),
+            "created_at": time.time(),
+        }
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO plan_feedback (id,plan_id,chosen_plan_key,recommended_plan_key,plans_json,manifest_json,operator,created_at) "
+                "VALUES (:id,:plan_id,:chosen_plan_key,:recommended_plan_key,:plans_json,:manifest_json,:operator,:created_at)",
+                row,
+            )
+            self._conn.commit()
+        return self._plan_row(row)
+
+    def list_plan_feedback(self, limit: int = 200) -> List[Dict[str, Any]]:
+        limit = max(1, min(int(limit or 200), 500))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM plan_feedback ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._plan_row(dict(r)) for r in rows]
+
+    @staticmethod
+    def _plan_row(row: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(row)
+        for key, target in (("plans_json", "plans"), ("manifest_json", "manifestFeatures")):
+            raw = data.pop(key, None)
+            try:
+                data[target] = json.loads(raw) if raw else ([] if target == "plans" else {})
+            except (TypeError, json.JSONDecodeError):
+                data[target] = [] if target == "plans" else {}
+        return data
 
     def summary(self) -> Dict[str, Any]:
         """编辑事件只读汇总：接受率、动作分布、gate 分布。"""

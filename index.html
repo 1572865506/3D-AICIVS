@@ -7525,7 +7525,9 @@
                 '<div class="ph-plan-tags">' + tags.join('') + '</div>' +
                 (trade ? '<div class="ph-plan-sub">相对推荐：' + trade + '</div>' : '') +
                 '</button>';
-            }).join('');
+            }).join('') +
+            '<button class="btn-chip" id="ph-adopt-plan" onclick="adoptActivePlan()" ' +
+            'style="width:100%;margin-top:5px;border-color:#0d9488;color:#0f766e;font-weight:800;">✅ 采用当前方案（记录反馈）</button>';
           if (panel.style.display === 'none' || !panel.style.display) {
             panel.style.display = 'block';
           }
@@ -7668,6 +7670,53 @@
       } finally {
         window.__planSwitchBusy = false;
         btns.forEach(b => { b.style.opacity = ''; b.style.pointerEvents = ''; });
+      }
+    };
+
+    // P0 采用反馈：记录用户最终采用的候选方案
+    window.adoptActivePlan = async function() {
+      const result = window.lastLoadingResult || {};
+      const metrics = result.metrics || {};
+      const plans = Array.isArray(metrics.plans) ? metrics.plans : [];
+      const plan = plans[activePlanIndex] || plans[0];
+      if (!plan) { showToast('当前没有可采用的候选方案', 'warning', '方案反馈'); return; }
+      const manifest = window.OrderPlanningBridge && window.OrderPlanningBridge.getManifest
+        ? window.OrderPlanningBridge.getManifest() : [];
+      const totalQty = manifest.reduce((n, it) => n + Number(it.quantity || it.qty || 0), 0);
+      const totalCbm = manifest.reduce((n, it) => n + Number(it.w || it.length || 0) *
+        Number(it.d || it.depth || it.width || 0) * Number(it.h || it.height || 0) *
+        Number(it.quantity || it.qty || 0), 0);
+      const payload = {
+        planId: result.solutionId || result.id || '',
+        chosenPlanKey: plan.key,
+        recommendedPlanKey: result.recommendedPlanKey || metrics.recommendedPlanKey || '',
+        plans: plans.map(p => ({
+          key: p.key, label: p.label, profile: p.profile, recommended: !!p.recommended,
+          utilization: p.utilization, placedCount: p.placedCount, rigidRatioPct: p.rigidRatioPct,
+          score: p.score, grade: p.grade, gateVerdict: p.gateVerdict,
+          planQualityScore: p.planQualityScore,
+        })),
+        manifestFeatures: {
+          skuCount: manifest.length, totalQty,
+          totalCbm: Math.round(totalCbm * 1000) / 1000,
+        },
+        operator: 'ui-adopt',
+      };
+      try {
+        const resp = await fetch('/api/v1/feedback/plan-adoption', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok) {
+          showToast('✅ 已记录采用：' + (plan.label || plan.key), 'success', '方案反馈');
+          const btn = document.getElementById('ph-adopt-plan');
+          if (btn) { btn.textContent = '✅ 已采用并记录'; btn.disabled = true; }
+        } else {
+          showToast('采用反馈记录失败：' + (data.error || 'HTTP ' + resp.status), 'warning', '方案反馈');
+        }
+      } catch (e) {
+        showToast('采用反馈记录失败：' + (e && e.message ? e.message : e), 'warning', '方案反馈');
       }
     };
 

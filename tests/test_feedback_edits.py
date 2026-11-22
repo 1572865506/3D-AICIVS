@@ -178,3 +178,37 @@ def test_feedback_summary_route_registered():
     root = Path(__file__).resolve().parents[1]
     text = (root / "backend" / "server.py").read_text(encoding="utf-8")
     assert "/api/v1/feedback/summary" in text
+
+
+def test_plan_adoption_store_and_dataset_conversion(tmp_path: Path):
+    store = EditStore(str(tmp_path / "feedback.db"))
+    try:
+        event = store.add_plan_feedback({
+            "planId": "sol_x", "chosenPlanKey": "main",
+            "recommendedPlanKey": "main",
+            "plans": [{"key": "main", "utilization": 92.2, "recommended": True}],
+            "manifestFeatures": {"skuCount": 15, "totalCbm": 72.6},
+            "operator": "ui-adopt",
+        })
+        assert event["chosen_plan_key"] == "main"
+        rows = store.list_plan_feedback()
+        assert len(rows) == 1
+        assert rows[0]["plans"][0]["key"] == "main"
+    finally:
+        store.close()
+
+
+def test_adoption_records_feed_plan_ranker_dataset():
+    from scripts.build_plan_ranking_dataset import adoption_to_records, build_rows
+    records = adoption_to_records([{
+        "id": "pf1", "plan_id": "sol", "chosen_plan_key": "main",
+        "recommended_plan_key": "main",
+        "plans": [
+            {"key": "main", "utilization": 92.2, "recommended": True},
+            {"key": "alt", "utilization": 90.0, "recommended": False},
+        ],
+        "manifestFeatures": {"skuCount": 15},
+    }])
+    rows = build_rows(records)
+    assert len(rows) == 2
+    assert next(r for r in rows if r["candidate_key"] == "main")["label"] == 1

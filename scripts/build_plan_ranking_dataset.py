@@ -48,6 +48,24 @@ def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
     return rows
 
 
+def adoption_to_records(adoptions: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """把 plan_feedback 采用记录转换为与专家标注一致的结构。"""
+    out = []
+    for item in adoptions:
+        out.append({
+            "annotationId": f"pf_{item.get('id')}",
+            "solutionId": item.get("plan_id"),
+            "chosenPlanKey": item.get("chosen_plan_key"),
+            "recommendedPlanKey": item.get("recommended_plan_key"),
+            "plans": item.get("plans") or [],
+            "manifestFeatures": item.get("manifestFeatures") or {},
+            "rating": "ADOPTED",
+            "annotator": item.get("operator") or "ui-adopt",
+            "timestamp": item.get("created_at"),
+        })
+    return out
+
+
 def build_rows(records: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """将标注记录展开为候选级训练行。没有候选或没有选择时跳过。"""
     out: List[Dict[str, Any]] = []
@@ -89,8 +107,20 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", default=str(DEFAULT_INPUT))
     ap.add_argument("--output", default=str(DEFAULT_OUTPUT))
+    ap.add_argument("--db", default=str(PROJECT_ROOT / "data" / "feedback.db"))
     args = ap.parse_args()
     records = _load_jsonl(Path(args.input))
+    db_path = Path(args.db)
+    if db_path.exists():
+        try:
+            from backend.feedback import EditStore
+            store = EditStore(str(db_path))
+            try:
+                records += adoption_to_records(store.list_plan_feedback(500))
+            finally:
+                store.close()
+        except Exception:
+            pass
     rows = build_rows(records)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)

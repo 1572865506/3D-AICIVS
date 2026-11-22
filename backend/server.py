@@ -358,6 +358,13 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             return
 
         # 测试平台专用 API 路由
+        # P0 采用反馈（显式/隐式候选选择）
+        if path_only == '/api/v1/feedback/plan-adoptions':
+            if self._internal_guard():
+                return
+            self._send_json(200, {'success': True, 'adoptions': EDIT_STORE.list_plan_feedback(200)})
+            return
+
         # P2/P3 反馈汇总（只读）
         if path_only == '/api/v1/feedback/summary':
             if self._internal_guard():
@@ -698,6 +705,20 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 context=_suggest_ctx,
             )
             self._send_json(200, {'success': True, **result})
+            return
+
+        # P0 采用反馈：用户采用某个候选方案
+        if path_only == '/api/v1/feedback/plan-adoption':
+            if self._internal_guard():
+                return
+            try:
+                body = self._read_json_body(max_bytes=MAX_BODY_BYTES)
+                adoption = EDIT_STORE.add_plan_feedback(body)
+                self._send_json(200, {'success': True, 'adoption': adoption})
+            except ValueError as exc:
+                self._send_json(422, {'success': False, 'code': str(exc), 'error': '缺少 chosenPlanKey'})
+            except Exception as exc:
+                self._send_json(400, {'success': False, 'code': 'INVALID_INPUT', 'error': str(exc)})
             return
 
         # P2 人工编辑：校验 + 记录

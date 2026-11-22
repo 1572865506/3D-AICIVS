@@ -31,7 +31,17 @@
 
 ## 3. 数据字典
 
-### 3.1 候选方案反馈（annotations）
+### 3.1 候选方案采用反馈（plan_feedback）
+
+方案对比面板中的“采用当前方案”会记录：
+
+- `chosen_plan_key`、`recommended_plan_key`；
+- 候选特征（利用率、刚性率、gate、评分等）；
+- 货单特征（SKU 数、总 CBM）。
+
+`build_plan_ranking_dataset.py` 会自动合并这些采用记录，与专家标注一起构成候选排序训练集。
+
+### 3.1.1 专家候选反馈（annotations）
 
 关键字段：
 
