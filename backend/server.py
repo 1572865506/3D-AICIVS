@@ -29,6 +29,7 @@ from backend.api.error_response import classify_api_exception
 from backend.api.security import (
     allowed_cors_origin, is_allowed_static_path, is_authorized)
 from backend.api.admin_api import handle_admin_request
+from backend.feedback import EditStore, validate_layout
 from backend.api.request_limits import (
     MAX_BODY_BYTES, SolveGate, validate_alternative_budget,
     validate_alternative_profiles, validate_alternatives,
@@ -45,6 +46,8 @@ ANNOTATIONS_FILE = os.path.join(ANNOTATIONS_DIR, 'annotations.jsonl')
 SOLVE_GATE = SolveGate()
 # AdminStore 是 SaaSStore 的子类：同一连接既服务租户侧，也提供后台聚合查询
 SAAS_STORE = AdminStore()
+# P2：人工编辑事件库（本地 SQLite；SaaS 下走管理员守卫）
+EDIT_STORE = EditStore()
 # 订单级多柜规划：异步任务 + 复用 LoadingAPIService 的 3D job。
 ORDER_PLAN_SERVICE = OrderPlanService(gate=SOLVE_GATE)
 
@@ -355,6 +358,20 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             return
 
         # 测试平台专用 API 路由
+        # P2 人工编辑事件查询
+        if path_only == '/api/v1/feedback/edits':
+            if self._internal_guard():
+                return
+            q = parse_qs(parsed_url.query)
+            plan_id = (q.get('planId') or q.get('plan_id') or [''])[0]
+            limit = (q.get('limit') or ['100'])[0]
+            try:
+                limit_n = int(limit)
+            except ValueError:
+                limit_n = 100
+            self._send_json(200, {'success': True, 'events': EDIT_STORE.list_events(plan_id, limit_n)})
+            return
+
         # 内部工具：测试看板 / 自学习 / 专家标注（SaaS 下仅管理员）
         if path_only.startswith(('/api/v1/harness/', '/api/v1/learning/', '/api/v1/annotations')):
             if self._internal_guard():
@@ -635,6 +652,35 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self._saas_error(400, 'INVALID_INPUT', locale, detail=str(exc))
             return
+        # P2 人工编辑：校验 + 记录
+        if path_only in ('/api/v1/feedback/validate', '/api/v1/feedback/edits'):
+            if self._internal_guard():
+                return
+            try:
+                body = self._read_json_body(max_bytes=MAX_BODY_BYTES)
+            except ValueError as exc:
+                too_large = str(exc) == 'PAYLOAD_TOO_LARGE'
+                self._send_json(413 if too_large else 400, {
+                    'success': False, 'code': 'EDIT_INPUT_INVALID',
+                    'error': '请求体过大' if too_large else str(exc),
+                })
+                return
+            validation = validate_layout(
+                body.get('container') or {},
+                body.get('cargo') or [],
+                body.get('placements') or [],
+            )
+            if path_only == '/api/v1/feedback/validate':
+                self._send_json(200, {'success': True, 'validation': validation})
+                return
+            accepted = bool(validation.get('valid'))
+            event = EDIT_STORE.add_event(body, validation)
+            self._send_json(200 if accepted else 422, {
+                'success': accepted, 'accepted': accepted,
+                'validation': validation, 'event': event,
+            })
+            return
+
         # 内部工具 POST：测试触发 / 中断、专家标注（SaaS 下仅管理员）
         if path_only.startswith(('/api/v1/harness/', '/api/v1/annotations')):
             if self._internal_guard():

@@ -2346,6 +2346,7 @@
   <script src="/frontend/src/visualizationCore.js"></script>
   <script src="/frontend/src/crossSectionSlicer.js"></script>
   <script src="/frontend/src/expertAnnotation.js"></script>
+  <script src="/frontend/src/manualEditor.js"></script>
   <script src="/frontend/src/orderPlannerStyles.js"></script>
   <script src="/frontend/src/orderPlannerRender.js"></script>
   <script src="/frontend/src/orderPlannerUI.js"></script>
@@ -2467,6 +2468,7 @@
           <span>🩺 方案体检</span>
         </button>
 
+        <button class="btn-action-pill secondary" id="btn-manual-edit" onclick="toggleManualEdit()" style="border-color:#0d9488; color:#0f766e; font-weight:700;" title="人工微调箱子位置：选中后微调，保存时走独立验证器">✏️ 人工调整</button>
         <button class="btn-action-pill secondary" id="btn-toggle-expert" onclick="toggleExpertPanel()" style="border-color: #f59e0b; color: #b45309; font-weight:700;">
           <span>🥇 专家评审打标</span>
         </button>
@@ -6536,6 +6538,16 @@
 
       renderer.domElement.addEventListener('dblclick', (e) => handleBoxSelection(e));
       renderer.domElement.addEventListener('click', (e) => {
+        // 0. 人工编辑模式：点击箱子直接选中，等待微调
+        if (window.manualEditor && window.manualEditor.isActive()) {
+          raycaster.setFromCamera(mouse, camera);
+          const editHits = raycaster.intersectObjects(boxMeshes.filter(b => b.visible));
+          if (editHits.length > 0) {
+            window.manualEditor.selectMesh(editHits[0].object);
+            return;
+          }
+        }
+
         // 1. 若专家评审面板打开，点击 3D 箱体直接圈选记录缺陷
         const expertPanel = document.getElementById('expert-annotation-panel');
         const isExpertOpen = expertPanel && expertPanel.style.display !== 'none';
@@ -11159,6 +11171,25 @@
       if (window.expertAnnotation) window.expertAnnotation.setChosenPlan(key);
     };
 
+    window.toggleManualEdit = function() {
+      if (window.manualEditor) window.manualEditor.toggle();
+    };
+    window.manualEditNudge = function(axis, sign) {
+      if (window.manualEditor) window.manualEditor.nudge(axis, sign);
+    };
+    window.manualEditSetStep = function(v) {
+      if (window.manualEditor) window.manualEditor.setStep(v);
+    };
+    window.manualEditSave = function() {
+      if (window.manualEditor) window.manualEditor.save('move');
+    };
+    window.manualEditLock = function() {
+      if (window.manualEditor) window.manualEditor.save('lock');
+    };
+    window.manualEditCancel = function() {
+      if (window.manualEditor) window.manualEditor.cancel();
+    };
+
     window.setExpertScore = function(s) {
       if (window.expertAnnotation) window.expertAnnotation.setScore(s);
     };
@@ -11320,5 +11351,36 @@
       startApp();
     }
   </script>
+  <!-- P2 人工编辑面板 -->
+  <div id="manual-edit-panel" class="glass-card interactive" style="display:none; position:fixed; right:24px; bottom:24px; width:310px; z-index:120; padding:12px; background:#ffffff; border:1.5px solid #14b8a6; box-shadow:0 12px 30px rgba(15,23,42,.18);">
+    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+      <strong style="font-size:12px; color:#0f766e;">✏️ 人工微调</strong>
+      <button class="close-btn" onclick="toggleManualEdit()" style="border:none;background:none;font-size:14px;cursor:pointer;">✕</button>
+    </div>
+    <div id="manual-edit-info" style="font-size:11px; color:#334155; line-height:1.6; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px; margin-bottom:8px; min-height:58px;">点击 3D 箱体选择一个货物</div>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:6px;">
+      <button class="btn-chip" onclick="manualEditNudge('x',-1)">X−</button>
+      <button class="btn-chip" onclick="manualEditNudge('x',1)">X+</button>
+      <button class="btn-chip" onclick="manualEditNudge('y',-1)">Y−</button>
+      <button class="btn-chip" onclick="manualEditNudge('y',1)">Y+</button>
+      <button class="btn-chip" onclick="manualEditNudge('z',-1)">Z−</button>
+      <button class="btn-chip" onclick="manualEditNudge('z',1)">Z+</button>
+    </div>
+    <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+      <span style="font-size:10px;color:#64748b;">步长</span>
+      <select id="manual-edit-step" onchange="manualEditSetStep(this.value)" style="font-size:11px; border:1px solid #cbd5e1; border-radius:6px; padding:3px;">
+        <option value="0.01">1 cm</option>
+        <option value="0.05" selected>5 cm</option>
+        <option value="0.10">10 cm</option>
+      </select>
+      <input id="manual-edit-reason" placeholder="调整原因（可选）" style="flex:1; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; padding:4px;" />
+    </div>
+    <div style="display:flex; gap:6px;">
+      <button id="manual-edit-save" class="btn-island-action primary" onclick="manualEditSave()" style="flex:1; justify-content:center; background:#0d9488; border-color:#0d9488; color:#fff;">保存并校验</button>
+      <button class="btn-island-action" onclick="manualEditCancel()" style="background:#fff; border-color:#cbd5e1; color:#475569;">取消</button>
+      <button class="btn-island-action" onclick="manualEditLock()" style="background:#fff; border-color:#cbd5e1; color:#475569;">锁定</button>
+    </div>
+  </div>
+
 </body>
 </html>

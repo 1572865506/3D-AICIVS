@@ -1,0 +1,209 @@
+/**
+ * manualEditor.js — P2 最小人工编辑模式
+ *
+ * 能力：选中 3D 箱子 → 沿 X/Y/Z 微调 → 保存时走独立验证器 + 记录 edit_event；
+ * 支持锁定事件；旋转/交换留给下一迭代。
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.manualEditor = api;
+})(typeof window !== 'undefined' ? window : globalThis, function (root) {
+  'use strict';
+
+  const state = {
+    active: false,
+    selected: null,
+    before: null,
+    step: 0.05,
+    dirty: false,
+    saving: false,
+  };
+
+  function toast(msg, type) {
+    if (root.showToast) root.showToast(msg, type || 'info');
+  }
+
+  function panel() {
+    return root.document && root.document.getElementById('manual-edit-panel');
+  }
+
+  function toggle(force) {
+    state.active = force === undefined ? !state.active : Boolean(force);
+    const p = panel();
+    if (p) p.style.display = state.active ? 'block' : 'none';
+    const btn = root.document && root.document.getElementById('btn-manual-edit');
+    if (btn) btn.classList.toggle('active', state.active);
+    if (!state.active) cancel();
+    toast(state.active ? '✏️ 人工编辑已开启：点击 3D 箱体选择' : '人工编辑已关闭', 'info');
+    return state.active;
+  }
+
+  function isActive() { return state.active; }
+
+  function poseOf(mesh) {
+    const u = (mesh && mesh.userData) || {};
+    return {
+      x: Number(u.rawX || 0), y: Number(u.rawY || 0), z: Number(u.rawZ || 0),
+      dx: Number(u.rawW || 0), dy: Number(u.rawD || 0), dz: Number(u.rawH || 0),
+      orientation: u.orientation || 'UPRIGHT_NORMAL',
+    };
+  }
+
+  function selectMesh(mesh) {
+    if (!mesh) return;
+    if (state.selected && state.selected !== mesh) restore(state.selected, state.before);
+    state.selected = mesh;
+    state.before = poseOf(mesh);
+    state.dirty = false;
+    render();
+    toast(`已选中 ${mesh.userData.sku || 'SKU'}，可微调后保存`, 'info');
+  }
+
+  function nudge(axis, sign) {
+    if (!state.selected) { toast('请先点击一个 3D 箱体', 'warning'); return; }
+    const delta = state.step * (sign >= 0 ? 1 : -1);
+    const mesh = state.selected;
+    if (axis === 'x') { mesh.position.x -= delta; mesh.userData.rawX += delta; }
+    if (axis === 'y') { mesh.position.z += delta; mesh.userData.rawY += delta; }
+    if (axis === 'z') { mesh.position.y += delta; mesh.userData.rawZ += delta; }
+    state.dirty = true;
+    render();
+  }
+
+  function setStep(value) {
+    const v = Number(value);
+    state.step = Number.isFinite(v) && v > 0 ? v : 0.05;
+  }
+
+  function restore(mesh, pose) {
+    if (!mesh || !pose) return;
+    const current = poseOf(mesh);
+    const dx = pose.x - current.x, dy = pose.y - current.y, dz = pose.z - current.z;
+    mesh.position.x -= dx;
+    mesh.position.z += dy;
+    mesh.position.y += dz;
+    mesh.userData.rawX = pose.x;
+    mesh.userData.rawY = pose.y;
+    mesh.userData.rawZ = pose.z;
+  }
+
+  function cancel() {
+    if (state.selected && state.before) restore(state.selected, state.before);
+    state.selected = null;
+    state.before = null;
+    state.dirty = false;
+    render();
+  }
+
+  function manifestPayload() {
+    const manifest = (root.OrderPlanningBridge && root.OrderPlanningBridge.getManifest)
+      ? root.OrderPlanningBridge.getManifest()
+      : (root.activeManifest || []);
+    return manifest.map(item => ({
+      sku: item.sku || item.skuId || item.id,
+      name: item.name || item.sku || '',
+      w: Number(item.w || item.length || 0),
+      d: Number(item.d || item.depth || item.width || 0),
+      h: Number(item.h || item.height || 0),
+      weight: Number(item.weight || item.weightKg || 0),
+      quantity: Number(item.quantity || item.qty || 0),
+      requirement: item.requirement || '',
+    }));
+  }
+
+  function containerPayload() {
+    const spec = (root.OrderPlanningBridge && root.OrderPlanningBridge.getSpec)
+      ? (root.OrderPlanningBridge.getSpec() || {})
+      : (root.currentSpec || {});
+    return {
+      code: spec.code || '40HQ',
+      usable: { L: spec.intL || 12.032, W: spec.intW || 2.352, H: spec.intH || 2.698 },
+      maxPayloadKg: (spec.maxPayloadTons || 26.5) * 1000,
+    };
+  }
+
+  function placementsPayload() {
+    const boxes = (root.boxMeshes || []).filter(b => b && b.userData && b.userData.isCargoBox);
+    return boxes.map((mesh, i) => {
+      const p = poseOf(mesh);
+      return {
+        placement_id: mesh.userData.objectId || `p_${i}`,
+        sku_id: mesh.userData.sku || '',
+        x: p.x, y: p.y, z: p.z, dx: p.dx, dy: p.dy, dz: p.dz,
+        weight_kg: parseFloat(String(mesh.userData.weight || '0')) || 0,
+        orientation: p.orientation,
+      };
+    });
+  }
+
+  async function save(action) {
+    if (!state.selected) { toast('请先点击一个 3D 箱体', 'warning'); return; }
+    if (state.saving) return;
+    state.saving = true;
+    render();
+    const planId = (root.lastLoadingResult && (root.lastLoadingResult.solutionId || root.lastLoadingResult.id))
+      || (root.activeLoadingJobId || '');
+    const after = poseOf(state.selected);
+    const body = {
+      planId,
+      action: action || (state.dirty ? 'move' : 'lock'),
+      skuId: state.selected.userData.sku || '',
+      boxId: state.selected.userData.objectId || '',
+      before: state.before,
+      after,
+      reason: (root.document.getElementById('manual-edit-reason') || {}).value || '',
+      operator: 'manual-editor',
+      container: containerPayload(),
+      cargo: manifestPayload(),
+      placements: placementsPayload(),
+    };
+    try {
+      const res = await root.fetch('/api/v1/feedback/edits', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.accepted) {
+        state.before = poseOf(state.selected);
+        state.dirty = false;
+        toast('✅ 人工编辑已通过验证并记录', 'success');
+      } else {
+        restore(state.selected, state.before);
+        const msg = data.validation && data.validation.violations && data.validation.violations[0]
+          ? data.validation.violations[0].message : '编辑未通过验证';
+        toast('❌ ' + msg, 'error');
+      }
+    } catch (err) {
+      restore(state.selected, state.before);
+      toast('❌ 编辑保存失败：' + (err.message || err), 'error');
+    } finally {
+      state.saving = false;
+      render();
+    }
+  }
+
+  function render() {
+    const p = panel();
+    if (!p) return;
+    const info = p.querySelector('#manual-edit-info');
+    if (info) {
+      if (!state.selected) {
+        info.textContent = '点击 3D 箱体选择一个货物';
+      } else {
+        const pose = poseOf(state.selected);
+        info.innerHTML = `<strong>${pose.orientation}</strong><br>` +
+          `X ${pose.x.toFixed(3)} · Y ${pose.y.toFixed(3)} · Z ${pose.z.toFixed(3)}<br>` +
+          `尺寸 ${pose.dx.toFixed(3)} × ${pose.dy.toFixed(3)} × ${pose.dz.toFixed(3)} m`;
+      }
+    }
+    const applyBtn = p.querySelector('#manual-edit-save');
+    if (applyBtn) applyBtn.disabled = state.saving || !state.selected;
+  }
+
+  return {
+    init: render, toggle, isActive, selectMesh, nudge, cancel, save,
+    setStep, render,
+    getState: () => ({ ...state, before: state.before ? { ...state.before } : null }),
+  };
+});

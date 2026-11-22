@@ -1,0 +1,79 @@
+"""P2 编辑事件存储 + 布局校验回归。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from backend.feedback import EditStore, validate_layout
+
+CONTAINER = {
+    "code": "40HQ",
+    "usable": {"L": 12.032, "W": 2.352, "H": 2.698},
+    "maxPayloadKg": 26500,
+}
+CARGO = [{
+    "sku": "A", "name": "测试箱", "w": 0.5, "d": 0.4, "h": 0.3,
+    "weight": 10, "quantity": 2, "requirement": "",
+}]
+
+
+def _placement(x=0.0, y=0.0, z=0.0, sku="A"):
+    return {
+        "placement_id": f"p_{x}_{y}_{z}", "sku_id": sku,
+        "x": x, "y": y, "z": z, "dx": 0.5, "dy": 0.4, "dz": 0.3,
+        "weight_kg": 10, "orientation": "UPRIGHT_NORMAL",
+    }
+
+
+def test_validate_layout_accepts_non_overlapping_boxes():
+    result = validate_layout(CONTAINER, CARGO, [_placement(0, 0, 0), _placement(0.6, 0, 0)])
+    assert result["valid"] is True
+    assert result["violationCount"] == 0
+
+
+def test_validate_layout_rejects_overlap():
+    result = validate_layout(CONTAINER, CARGO, [_placement(0, 0, 0), _placement(0.1, 0, 0)])
+    assert result["valid"] is False
+    assert result["violationCount"] >= 1
+
+
+def test_edit_store_roundtrip_and_acceptance(tmp_path: Path):
+    store = EditStore(str(tmp_path / "feedback.db"))
+    try:
+        event = store.add_event({
+            "planId": "plan_1", "action": "move", "skuId": "A", "boxId": "p_1",
+            "before": {"x": 0}, "after": {"x": 0.01}, "reason": "对齐门面",
+            "operator": "tester",
+        }, {"valid": True, "violationCount": 0})
+        assert event["accepted"] is True
+        assert event["plan_id"] == "plan_1"
+        assert event["before"] == {"x": 0}
+        rows = store.list_events("plan_1")
+        assert len(rows) == 1
+        rejected = store.add_event({
+            "planId": "plan_1", "action": "move", "skuId": "A", "boxId": "p_1",
+            "before": {"x": 0.01}, "after": {"x": 9.0},
+        }, {"valid": False, "violationCount": 1})
+        assert rejected["accepted"] is False
+        assert len(store.list_events("plan_1")) == 2
+    finally:
+        store.close()
+
+
+def test_feedback_routes_are_registered():
+    src = Path(__file__).resolve().parents[1] / "backend" / "server.py"
+    text = src.read_text(encoding="utf-8")
+    assert "/api/v1/feedback/edits" in text
+    assert "/api/v1/feedback/validate" in text
+    assert "EDIT_STORE" in text
+
+
+def test_manual_editor_contract_and_feedback_endpoint():
+    root = Path(__file__).resolve().parents[1]
+    editor = (root / "frontend" / "src" / "manualEditor.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    assert "/api/v1/feedback/edits" in editor
+    assert "rawX" in editor and "rawY" in editor and "rawZ" in editor
+    assert 'id="manual-edit-panel"' in index
+    assert "toggleManualEdit" in index
+    assert "manualEditNudge" in index
