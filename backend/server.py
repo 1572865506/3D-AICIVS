@@ -358,6 +358,13 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             return
 
         # 测试平台专用 API 路由
+        # P2/P3 反馈汇总（只读）
+        if path_only == '/api/v1/feedback/summary':
+            if self._internal_guard():
+                return
+            self._send_json(200, {'success': True, 'edits': EDIT_STORE.summary()})
+            return
+
         # P2 人工编辑事件查询
         if path_only == '/api/v1/feedback/edits':
             if self._internal_guard():

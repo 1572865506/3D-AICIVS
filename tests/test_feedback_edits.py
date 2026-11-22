@@ -157,3 +157,24 @@ def test_manual_editor_supports_swap_event():
     assert "swapWithBoxId" in editor
     assert "manualEditSwapSource" in index
     assert "设为交换源" in index
+
+
+def test_edit_store_summary_counts_actions_and_gates(tmp_path: Path):
+    store = EditStore(str(tmp_path / "feedback.db"))
+    try:
+        store.add_event({"planId": "p", "action": "move"}, {"valid": True, "gateVerdict": "WARN"})
+        store.add_event({"planId": "p", "action": "swap"}, {"valid": False, "gateVerdict": "REJECT"})
+        summary = store.summary()
+        assert summary["events"] == 2
+        assert summary["accepted"] == 1
+        assert summary["rejected"] == 1
+        assert summary["actionCounts"] == {"move": 1, "swap": 1}
+        assert summary["gateCounts"] == {"WARN": 1, "REJECT": 1}
+    finally:
+        store.close()
+
+
+def test_feedback_summary_route_registered():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "backend" / "server.py").read_text(encoding="utf-8")
+    assert "/api/v1/feedback/summary" in text

@@ -104,6 +104,33 @@ class EditStore:
             self._conn.commit()
         return self._row(row)
 
+    def summary(self) -> Dict[str, Any]:
+        """编辑事件只读汇总：接受率、动作分布、gate 分布。"""
+        with self._lock:
+            rows = self._conn.execute("SELECT action, accepted, validation_json FROM edit_events").fetchall()
+        total = len(rows)
+        accepted = sum(1 for r in rows if r["accepted"])
+        actions: Dict[str, int] = {}
+        gates: Dict[str, int] = {}
+        for r in rows:
+            action = str(r["action"] or "")
+            actions[action] = actions.get(action, 0) + 1
+            gate = "UNKNOWN"
+            try:
+                val = json.loads(r["validation_json"] or "{}")
+                gate = str(val.get("gateVerdict") or "UNKNOWN")
+            except (TypeError, json.JSONDecodeError):
+                pass
+            gates[gate] = gates.get(gate, 0) + 1
+        return {
+            "events": total,
+            "accepted": accepted,
+            "rejected": total - accepted,
+            "acceptanceRate": round(accepted / total, 4) if total else None,
+            "actionCounts": actions,
+            "gateCounts": gates,
+        }
+
     def list_events(self, plan_id: str = "", limit: int = 100) -> List[Dict[str, Any]]:
         limit = max(1, min(int(limit or 100), 500))
         with self._lock:
