@@ -11241,6 +11241,9 @@
     window.manualEditDelete = function() {
       if (window.manualEditor) window.manualEditor.deleteSelected();
     };
+    window.manualEditAdd = function() {
+      if (window.manualEditor) window.manualEditor.addSelectedSku();
+    };
     window.manualEditSetStep = function(v) {
       if (window.manualEditor) window.manualEditor.setStep(v);
     };
@@ -11420,6 +11423,12 @@
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
       <strong style="font-size:12px; color:#0f766e;">✏️ 人工微调</strong>
       <button class="close-btn" onclick="toggleManualEdit()" style="border:none;background:none;font-size:14px;cursor:pointer;">✕</button>
+    </div>
+    <div style="display:flex; gap:6px; margin-bottom:6px;">
+      <select id="manual-edit-add-sku" style="flex:1; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; padding:4px;">
+        <option value="">无剩余 SKU</option>
+      </select>
+      <button class="btn-island-action" onclick="manualEditAdd()" style="background:#f0fdfa; border-color:#14b8a6; color:#0f766e;">新增</button>
     </div>
     <div id="manual-edit-info" style="font-size:11px; color:#334155; line-height:1.6; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px; margin-bottom:8px; min-height:58px;">点击 3D 箱体选择一个货物</div>
     <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:5px; margin-bottom:6px;">

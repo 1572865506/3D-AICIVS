@@ -20,6 +20,7 @@
     swapSource: null,
     swapInfo: null,
     deleteInfo: null,
+    addInfo: null,
     suggestions: [],
     dirty: false,
     saving: false,
@@ -57,6 +58,7 @@
 
   function selectMesh(mesh) {
     if (!mesh) return;
+    if (state.addInfo && state.addInfo.mesh !== mesh) { restoreAdd(); state.dirty = false; }
     if (state.swapInfo) { restoreSwap(); state.dirty = false; }
     if (state.swapSource && state.swapSource !== mesh) {
       const src = state.swapSource, dst = mesh;
@@ -191,10 +193,82 @@
     state.deleteInfo = null;
   }
 
+  function addSelectedSku() {
+    const select = root.document && root.document.getElementById('manual-edit-add-sku');
+    const skuId = select ? select.value : '';
+    const manifest = (root.OrderPlanningBridge && root.OrderPlanningBridge.getManifest)
+      ? root.OrderPlanningBridge.getManifest() : (root.activeManifest || []);
+    const item = manifest.find(it => String(it.sku || it.skuId || it.id) === skuId);
+    if (!item) { toast('没有可新增的 SKU', 'warning'); return; }
+    const THREE = root.THREE;
+    if (!THREE || !root.cargoGroup) { toast('3D 场景尚未就绪', 'warning'); return; }
+    const color = item.color || '#94a3b8';
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.7, metalness: 0.05 })
+    );
+    mesh.name = 'manual_add_' + Date.now();
+    mesh.userData = {
+      sku: skuId, name: item.name || skuId, weight: String(item.weight || 0) + ' kg',
+      objectId: mesh.name, isCargoBox: true,
+      rawX: 0, rawY: 0, rawZ: 0, rawW: 0, rawD: 0, rawH: 0,
+      orientation: 'UPRIGHT_NORMAL', manualAdded: true,
+    };
+    applyPose(mesh, {
+      x: 0, y: 0, z: 0,
+      dx: Number(item.w || item.length || 0.1),
+      dy: Number(item.d || item.depth || item.width || 0.1),
+      dz: Number(item.h || item.height || 0.1),
+      orientation: 'UPRIGHT_NORMAL',
+    });
+    root.cargoGroup.add(mesh);
+    (root.boxMeshes || []).push(mesh);
+    state.selected = mesh;
+    state.before = poseOf(mesh);
+    state.addInfo = { mesh };
+    state.action = 'add';
+    state.dirty = true;
+    state.suggestions = [];
+    render();
+    toast('已新增 ' + skuId + '，请微调位置后保存校验', 'info');
+  }
+
+  function restoreAdd() {
+    if (!state.addInfo) return;
+    const mesh = state.addInfo.mesh;
+    if (mesh.parent) mesh.parent.remove(mesh);
+    const arr = root.boxMeshes || [];
+    const i = arr.indexOf(mesh);
+    if (i >= 0) arr.splice(i, 1);
+    state.addInfo = null;
+  }
+
+  function refreshAddOptions() {
+    const select = root.document && root.document.getElementById('manual-edit-add-sku');
+    if (!select) return;
+    const manifest = (root.OrderPlanningBridge && root.OrderPlanningBridge.getManifest)
+      ? root.OrderPlanningBridge.getManifest() : [];
+    const counts = {};
+    (root.boxMeshes || []).forEach(m => {
+      const s = m.userData && m.userData.sku;
+      if (s) counts[s] = (counts[s] || 0) + 1;
+    });
+    const current = select.value;
+    const options = manifest
+      .filter(it => Number(it.quantity || it.qty || 0) > (counts[String(it.sku || it.skuId || it.id)] || 0))
+      .map(it => {
+        const sku = String(it.sku || it.skuId || it.id);
+        return `<option value="${sku.replace(/"/g, '&quot;')}">${sku}（剩余 ${Number(it.quantity || 0) - (counts[sku] || 0)}）</option>`;
+      });
+    select.innerHTML = options.length ? options.join('') : '<option value="">无剩余 SKU</option>';
+    if (current && options.some(o => o.indexOf('value="' + current + '"') >= 0)) select.value = current;
+  }
+
   function cancel() {
     if (state.swapInfo) restoreSwap();
     else if (state.selected && state.before) restore(state.selected, state.before);
     if (state.deleteInfo) restoreDelete();
+    if (state.addInfo) restoreAdd();
     state.selected = null;
     state.before = null;
     state.action = 'move';
@@ -292,11 +366,13 @@
         state.action = 'move';
         state.swapInfo = null;
         state.deleteInfo = null;
+        state.addInfo = null;
         state.dirty = false;
         toast('✅ 人工编辑已通过验证并记录', 'success');
       } else {
         if (state.swapInfo) restoreSwap();
         else if (state.deleteInfo) restoreDelete();
+        else if (state.addInfo) restoreAdd();
         else restore(state.selected, state.before);
         const msg = data.validation && data.validation.violations && data.validation.violations[0]
           ? data.validation.violations[0].message : '编辑未通过验证';
@@ -305,6 +381,7 @@
     } catch (err) {
       if (state.swapInfo) restoreSwap();
       else if (state.deleteInfo) restoreDelete();
+      else if (state.addInfo) restoreAdd();
       else restore(state.selected, state.before);
       toast('❌ 编辑保存失败：' + (err.message || err), 'error');
     } finally {
@@ -396,6 +473,7 @@
   }
 
   function render() {
+    refreshAddOptions();
     const p = panel();
     if (!p) return;
     const info = p.querySelector('#manual-edit-info');
@@ -420,7 +498,7 @@
 
   return {
     init: render, toggle, isActive, selectMesh, markSwapSource, nudge, rotate, suggest,
-    deleteSelected, finishSession, cancel, save,
+    deleteSelected, addSelectedSku, finishSession, cancel, save,
     setStep, render,
     getState: () => ({ ...state, before: state.before ? { ...state.before } : null }),
   };

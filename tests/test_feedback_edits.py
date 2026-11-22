@@ -222,3 +222,13 @@ def test_manual_editor_supports_delete_event():
     assert "deleteInfo" in editor
     assert "manualEditDelete" in index
     assert "删除" in index
+
+
+def test_manual_editor_supports_add_event():
+    root = Path(__file__).resolve().parents[1]
+    editor = (root / "frontend" / "src" / "manualEditor.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    assert "addSelectedSku" in editor
+    assert "addInfo" in editor
+    assert "manualEditAdd" in index
+    assert "manual-edit-add-sku" in index
