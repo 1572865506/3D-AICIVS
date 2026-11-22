@@ -16,6 +16,7 @@
     selected: null,
     before: null,
     step: 0.05,
+    action: 'move',
     dirty: false,
     saving: false,
   };
@@ -55,6 +56,7 @@
     if (state.selected && state.selected !== mesh) restore(state.selected, state.before);
     state.selected = mesh;
     state.before = poseOf(mesh);
+    state.action = 'move';
     state.dirty = false;
     render();
     toast(`已选中 ${mesh.userData.sku || 'SKU'}，可微调后保存`, 'info');
@@ -76,22 +78,57 @@
     state.step = Number.isFinite(v) && v > 0 ? v : 0.05;
   }
 
+  function applyPose(mesh, pose) {
+    if (!mesh || !pose) return;
+    const u = mesh.userData || {};
+    u.rawX = Number(pose.x || 0);
+    u.rawY = Number(pose.y || 0);
+    u.rawZ = Number(pose.z || 0);
+    u.rawW = Number(pose.dx || 0);
+    u.rawD = Number(pose.dy || 0);
+    u.rawH = Number(pose.dz || 0);
+    u.orientation = pose.orientation || u.orientation || 'UPRIGHT_NORMAL';
+    const dims = containerPayload().usable;
+    mesh.scale.set(
+      Math.max(0.001, u.rawW - 0.003),
+      Math.max(0.001, u.rawH - 0.003),
+      Math.max(0.001, u.rawD - 0.003)
+    );
+    mesh.position.set(
+      dims.L / 2 - (u.rawX + u.rawW / 2),
+      -dims.H / 2 + (u.rawZ + u.rawH / 2),
+      -dims.W / 2 + (u.rawY + u.rawD / 2)
+    );
+  }
+
+  function rotate() {
+    if (!state.selected) { toast('请先点击一个 3D 箱体', 'warning'); return; }
+    const p = poseOf(state.selected);
+    const next = {
+      ...p,
+      dx: p.dy,
+      dy: p.dx,
+      orientation: p.orientation.includes('ROTATED')
+        ? p.orientation.replace('_ROTATED', '_NORMAL')
+        : p.orientation.replace('_NORMAL', '_ROTATED'),
+    };
+    applyPose(state.selected, next);
+    state.action = 'rotate';
+    state.dirty = true;
+    render();
+    toast('已旋转 90°，保存时校验', 'info');
+  }
+
   function restore(mesh, pose) {
     if (!mesh || !pose) return;
-    const current = poseOf(mesh);
-    const dx = pose.x - current.x, dy = pose.y - current.y, dz = pose.z - current.z;
-    mesh.position.x -= dx;
-    mesh.position.z += dy;
-    mesh.position.y += dz;
-    mesh.userData.rawX = pose.x;
-    mesh.userData.rawY = pose.y;
-    mesh.userData.rawZ = pose.z;
+    applyPose(mesh, pose);
   }
 
   function cancel() {
     if (state.selected && state.before) restore(state.selected, state.before);
     state.selected = null;
     state.before = null;
+    state.action = 'move';
     state.dirty = false;
     render();
   }
@@ -150,7 +187,7 @@
     const totalCbm = cargo.reduce((n, c) => n + Number(c.w) * Number(c.d) * Number(c.h) * Number(c.quantity || 0), 0);
     const body = {
       planId,
-      action: action || (state.dirty ? 'move' : 'lock'),
+      action: action || (state.dirty ? state.action : 'lock'),
       context: {
         manifestSkuCount: cargo.length,
         manifestTotalQty: totalQty,
@@ -176,6 +213,7 @@
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.accepted) {
         state.before = poseOf(state.selected);
+        state.action = 'move';
         state.dirty = false;
         toast('✅ 人工编辑已通过验证并记录', 'success');
       } else {
@@ -212,7 +250,7 @@
   }
 
   return {
-    init: render, toggle, isActive, selectMesh, nudge, cancel, save,
+    init: render, toggle, isActive, selectMesh, nudge, rotate, cancel, save,
     setStep, render,
     getState: () => ({ ...state, before: state.before ? { ...state.before } : null }),
   };

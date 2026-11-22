@@ -110,3 +110,13 @@ def test_manual_editor_sends_context():
     editor = (root / "frontend" / "src" / "manualEditor.js").read_text(encoding="utf-8")
     assert "manifestSkuCount" in editor
     assert "context:" in editor
+
+
+def test_manual_editor_supports_rotation_event():
+    root = Path(__file__).resolve().parents[1]
+    editor = (root / "frontend" / "src" / "manualEditor.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    assert "function rotate()" in editor
+    assert "UPRIGHT_ROTATED" in editor or "_ROTATED" in editor
+    assert "manualEditRotate" in index
+    assert "旋转 90°" in index

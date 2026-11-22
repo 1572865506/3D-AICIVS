@@ -11177,6 +11177,9 @@
     window.manualEditNudge = function(axis, sign) {
       if (window.manualEditor) window.manualEditor.nudge(axis, sign);
     };
+    window.manualEditRotate = function() {
+      if (window.manualEditor) window.manualEditor.rotate();
+    };
     window.manualEditSetStep = function(v) {
       if (window.manualEditor) window.manualEditor.setStep(v);
     };
@@ -11374,6 +11377,9 @@
         <option value="0.10">10 cm</option>
       </select>
       <input id="manual-edit-reason" placeholder="调整原因（可选）" style="flex:1; font-size:11px; border:1px solid #cbd5e1; border-radius:6px; padding:4px;" />
+    </div>
+    <div style="display:flex; gap:6px; margin-bottom:6px;">
+      <button class="btn-island-action" onclick="manualEditRotate()" style="flex:1; justify-content:center; background:#fff; border-color:#cbd5e1; color:#475569;">旋转 90°</button>
     </div>
     <div style="display:flex; gap:6px;">
       <button id="manual-edit-save" class="btn-island-action primary" onclick="manualEditSave()" style="flex:1; justify-content:center; background:#0d9488; border-color:#0d9488; color:#fff;">保存并校验</button>
