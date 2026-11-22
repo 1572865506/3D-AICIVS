@@ -11,7 +11,7 @@ import os
 import json
 import time
 import traceback
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from urllib.parse import parse_qs, urlparse
@@ -62,6 +62,24 @@ def _has_saas_auth_header(headers) -> bool:
 
 def _safe_user(user: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in user.items() if k != 'password_hash'}
+
+def _shadow_plan_ranker(plans: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """P1 影子排序：只读候选 meta，返回模型推荐；默认关闭，不改变交付方案。
+
+    环境变量：
+      AICIVS_PLAN_RANKER=1        使用 data/models/plan_ranker.json
+      AICIVS_PLAN_RANKER=<path>   使用指定模型文件
+    """
+    raw = (os.environ.get('AICIVS_PLAN_RANKER') or '').strip()
+    if not raw:
+        return None
+    path = os.path.join(BASE_DIR, 'data', 'models', 'plan_ranker.json') if raw == '1' else raw
+    try:
+        from backend.solver_v2.evaluation.plan_ranker import load_ranker, shadow_rank
+        return shadow_rank(plans, load_ranker(path))
+    except Exception as exc:
+        return {'enabled': False, 'reason': 'RANKER_ERROR', 'detail': str(exc)}
+
 
 def get_annotations(filter_solution_id=None, filter_rating=None):
     if not os.path.exists(ANNOTATIONS_FILE):
@@ -1085,6 +1103,9 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     result['planScore'] = _plan_public(_chosen_eval)
                     result['plans'] = _plans_meta
                     result['recommendedPlanKey'] = _chosen["key"]
+                    _ranker_shadow = _shadow_plan_ranker(_plans_meta)
+                    if _ranker_shadow is not None:
+                        result['planRanker'] = _ranker_shadow
                     result['scenario'] = _scenario
                     result['selectionNotes'] = (_rank.get("notes") or []) + _alt_skip_notes
                     result['learningSuggestion'] = _learning
