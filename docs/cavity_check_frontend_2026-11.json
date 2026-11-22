@@ -1,0 +1,530 @@
+{
+  "config": {
+    "solver": "UnifiedSolver",
+    "profile": "STRICT_A",
+    "algorithmMode": "unified",
+    "policy": "SAFETY_FIRST",
+    "scenario": "DOOR_THIN_PANEL",
+    "mode": "BALANCED",
+    "timeBudgetSec": 30.0,
+    "container": {
+      "L": 12.029,
+      "W": 2.33,
+      "H": 2.655
+    },
+    "doorOpenStabilityInput": true,
+    "doorOpenStability": true,
+    "doorStepDepth": 0.25,
+    "doorSealConfine": true,
+    "wsls": false,
+    "planRanker": false,
+    "editRanker": false,
+    "placementsByModel": false
+  },
+  "placement_count": 1273,
+  "utilization_pct": 76.97646291264415,
+  "rigid_placed": 1273,
+  "rigid_required": 1471,
+  "delivery_gate": "WARN",
+  "cavity": {
+    "total": 16.965,
+    "count": 30,
+    "categories": {
+      "STRATEGY_ABANDONED": 11.601,
+      "PHYSICALLY_UNAVAILABLE": 5.363
+    },
+    "enclosed": 0.639,
+    "hidden": 0.111,
+    "largest": 1.983,
+    "aggregated": 3.787,
+    "top": [
+      {
+        "box": [
+          11.723,
+          0.0,
+          0.0,
+          12.029,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 1.983,
+        "dims": [
+          0.306,
+          2.33,
+          2.655
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          7.312,
+          0.8,
+          1.4,
+          7.763,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.938,
+        "dims": [
+          0.451,
+          1.53,
+          1.255
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          6.421,
+          1.9,
+          0.5,
+          7.254,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.916,
+        "dims": [
+          0.833,
+          0.43,
+          2.155
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          0.0,
+          0.0,
+          0.5,
+          0.5,
+          0.7,
+          2.655
+        ],
+        "volume_m3": 0.77,
+        "dims": [
+          0.5,
+          0.7,
+          2.155
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          5.668,
+          0.8,
+          1.4,
+          6.019,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.73,
+        "dims": [
+          0.351,
+          1.53,
+          1.255
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          10.746,
+          1.0,
+          1.0,
+          11.043,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.707,
+        "dims": [
+          0.297,
+          1.33,
+          1.655
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          10.149,
+          0.0,
+          1.5,
+          10.618,
+          1.1,
+          2.655
+        ],
+        "volume_m3": 0.619,
+        "dims": [
+          0.469,
+          1.1,
+          1.155
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          3.49,
+          2.2,
+          0.9,
+          4.975,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.535,
+        "dims": [
+          1.485,
+          0.13,
+          1.755
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          8.789,
+          1.2,
+          1.5,
+          9.087,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.429,
+        "dims": [
+          0.298,
+          1.13,
+          1.155
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          1.19,
+          0.0,
+          2.6,
+          2.856,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.4,
+        "dims": [
+          1.666,
+          2.33,
+          0.055
+        ],
+        "category": "PHYSICALLY_UNAVAILABLE",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          9.342,
+          0.0,
+          2.5,
+          10.149,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.387,
+        "dims": [
+          0.807,
+          2.33,
+          0.155
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          11.596,
+          1.3,
+          0.0,
+          11.723,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.377,
+        "dims": [
+          0.127,
+          1.03,
+          2.655
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          6.083,
+          1.8,
+          0.5,
+          6.363,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.37,
+        "dims": [
+          0.28,
+          0.53,
+          2.155
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          8.109,
+          0.0,
+          2.4,
+          8.662,
+          2.1,
+          2.655
+        ],
+        "volume_m3": 0.348,
+        "dims": [
+          0.553,
+          2.1,
+          0.255
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          0.0,
+          2.3,
+          0.0,
+          1.19,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.321,
+        "dims": [
+          1.19,
+          0.03,
+          2.655
+        ],
+        "category": "PHYSICALLY_UNAVAILABLE",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          6.421,
+          0.0,
+          2.5,
+          7.254,
+          1.9,
+          2.655
+        ],
+        "volume_m3": 0.317,
+        "dims": [
+          0.833,
+          1.9,
+          0.155
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          11.171,
+          0.0,
+          0.9,
+          11.596,
+          0.4,
+          2.655
+        ],
+        "volume_m3": 0.306,
+        "dims": [
+          0.425,
+          0.4,
+          1.755
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          3.345,
+          0.0,
+          1.9,
+          3.49,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.278,
+        "dims": [
+          0.145,
+          2.33,
+          0.755
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          7.763,
+          0.8,
+          1.9,
+          7.968,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.262,
+        "dims": [
+          0.205,
+          1.53,
+          0.755
+        ],
+        "category": "STRATEGY_ABANDONED",
+        "constraint": null,
+        "open": true
+      },
+      {
+        "box": [
+          6.019,
+          0.8,
+          0.5,
+          6.083,
+          2.33,
+          2.655
+        ],
+        "volume_m3": 0.225,
+        "dims": [
+          0.064,
+          1.53,
+          2.155
+        ],
+        "category": "PHYSICALLY_UNAVAILABLE",
+        "constraint": null,
+        "open": true
+      }
+    ]
+  },
+  "sku_diagnostics": {
+    "placed_by_sku": {
+      "SKU-01": 1,
+      "SKU-15": 300,
+      "SKU-06": 95,
+      "SKU-05": 60,
+      "SKU-12": 1,
+      "SKU-13": 50,
+      "SKU-07": 125,
+      "SKU-09": 24,
+      "SKU-08": 53,
+      "SKU-11": 10,
+      "SKU-10": 22,
+      "SKU-02": 342,
+      "SKU-03": 90,
+      "SKU-04": 100
+    },
+    "unplaced_by_sku": {
+      "SKU-01": 0,
+      "SKU-02": 158,
+      "SKU-03": 0,
+      "SKU-04": 0,
+      "SKU-05": 40,
+      "SKU-06": 0,
+      "SKU-07": 0,
+      "SKU-08": 0,
+      "SKU-09": 0,
+      "SKU-10": 0,
+      "SKU-11": 0,
+      "SKU-12": 0,
+      "SKU-13": 0,
+      "SKU-14": 674,
+      "SKU-15": 0
+    },
+    "attempts_by_sku": {
+      "SKU-01": 1,
+      "SKU-15": 206,
+      "SKU-06": 15,
+      "SKU-05": 120,
+      "SKU-11": 1136,
+      "SKU-07": 1118,
+      "SKU-10": 748,
+      "SKU-13": 1125,
+      "SKU-08": 2177,
+      "SKU-09": 2238,
+      "SKU-12": 3844,
+      "SKU-03": 18,
+      "SKU-04": 612,
+      "SKU-02": 1220153
+    },
+    "rejections_by_sku": {
+      "SKU-15": {
+        "COLLISION": 8,
+        "INSUFFICIENT_SUPPORT": 26
+      },
+      "SKU-05": {
+        "INSUFFICIENT_SUPPORT": 33,
+        "COLLISION": 25
+      },
+      "SKU-07": {
+        "INSUFFICIENT_SUPPORT": 76,
+        "COLLISION": 1033,
+        "CONSTRAINT_VIOLATION": 4
+      },
+      "SKU-11": {
+        "INSUFFICIENT_SUPPORT": 114,
+        "COLLISION": 1008,
+        "CONSTRAINT_VIOLATION": 4
+      },
+      "SKU-10": {
+        "INSUFFICIENT_SUPPORT": 101,
+        "COLLISION": 621,
+        "CONSTRAINT_VIOLATION": 4
+      },
+      "SKU-13": {
+        "INSUFFICIENT_SUPPORT": 121,
+        "COLLISION": 952,
+        "CONSTRAINT_VIOLATION": 2
+      },
+      "SKU-08": {
+        "INSUFFICIENT_SUPPORT": 274,
+        "COLLISION": 1893,
+        "CONSTRAINT_VIOLATION": 9
+      },
+      "SKU-09": {
+        "INSUFFICIENT_SUPPORT": 301,
+        "COLLISION": 1919,
+        "CONSTRAINT_VIOLATION": 9
+      },
+      "SKU-12": {
+        "INSUFFICIENT_SUPPORT": 575,
+        "COLLISION": 3250,
+        "CONSTRAINT_VIOLATION": 18
+      },
+      "SKU-04": {
+        "INSUFFICIENT_SUPPORT": 330,
+        "COLLISION": 184,
+        "TIPPING_RISK": 18
+      },
+      "SKU-02": {
+        "COLLISION": 1132417,
+        "INSUFFICIENT_SUPPORT": 84498,
+        "TIPPING_RISK": 1243,
+        "CONSTRAINT_VIOLATION": 1744
+      }
+    }
+  }
+}

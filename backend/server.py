@@ -1268,7 +1268,10 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                         'mode': mode_str,
                         'timeBudgetSec': time_budget,
                         'container': {'L': container_spec.Lx, 'W': container_spec.Ly, 'H': container_spec.Lz},
-                        'doorOpenStability': bool(_solve_options.get('door_open_stability')),
+                        'doorOpenStabilityInput': bool(payload.get('doorOpenStability', False)),
+                        'doorOpenStability': bool(
+                            float(_solve_options.get('door_step_depth', 0) or 0) > 0
+                            or _solve_options.get('door_open_stability')),
                         'doorStepDepth': _solve_options.get('door_step_depth'),
                         'doorSealConfine': _solve_options.get('door_seal_confine'),
                         'wsls': False,
