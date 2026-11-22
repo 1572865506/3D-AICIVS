@@ -2739,6 +2739,7 @@
       </div>
       <div id="ph-plans" style="display:none; margin-bottom:8px;"></div>
       <div id="ph-learning" style="display:none; margin-bottom:8px; padding:5px 7px; border-radius:7px; background:#f5f3ff; border:1px dashed #c4b5fd; font-size:10px; color:#5b21b6; line-height:1.45;"></div>
+      <div id="ph-provenance" style="display:none; margin-bottom:8px; padding:6px 8px; border-radius:7px; background:#f8fafc; border:1px solid #e2e8f0; font-size:10px; color:#475569; line-height:1.55;"></div>
       <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
         <span id="ph-grade" style="font-size:26px; font-weight:900; color:#64748b;">—</span>
         <div style="display:flex; flex-direction:column;">
@@ -4859,16 +4860,44 @@
     // --- LOADING RESULT PERSISTENT CACHE ---
     // 结果契约版本：每次 API metrics 结构变化必须 +1（当前 5 = 含多方案评分/对比元数据）。
     // 旧版本缓存一律丢弃，防止"旧引擎结果冒充新结果"直接进入交付。
-    const RESULT_SCHEMA_VERSION = 5;
-    const CACHED_LOADING_RESULT_KEY = '3D_AICIVS_CACHED_LOADING_RESULT_V46_PLANS';
+    const RESULT_SCHEMA_VERSION = 6;
+    // 引擎/配置版本：求解器、门封、门区预留等变化必须手动 +1，旧缓存自动作废。
+    const RESULT_ENGINE_VERSION = 'STRICT_A_0.82';
+    const CACHED_LOADING_RESULT_KEY = '3D_AICIVS_CACHED_LOADING_RESULT_V47_PROVENANCE';
     // 清理历史契约的缓存键（旧结构结果不得再被读取）
-    try { localStorage.removeItem('3D_AICIVS_CACHED_LOADING_RESULT_V42_FLUSH_BULKHEAD'); localStorage.removeItem('3D_AICIVS_CACHED_LOADING_RESULT_V43_GATE'); localStorage.removeItem('3D_AICIVS_CACHED_LOADING_RESULT_V44_HEALTH'); localStorage.removeItem('3D_AICIVS_CACHED_LOADING_RESULT_V45_CAVITY'); } catch (e) {}
+    try {
+      ['3D_AICIVS_CACHED_LOADING_RESULT_V42_FLUSH_BULKHEAD',
+       '3D_AICIVS_CACHED_LOADING_RESULT_V43_GATE',
+       '3D_AICIVS_CACHED_LOADING_RESULT_V44_HEALTH',
+       '3D_AICIVS_CACHED_LOADING_RESULT_V45_CAVITY',
+       '3D_AICIVS_CACHED_LOADING_RESULT_V46_PLANS'].forEach(k => localStorage.removeItem(k));
+    } catch (e) {}
+
+    function currentPackingConfigSignature(manifest, spec, usableDim) {
+      const algoEl = document.getElementById('hud-algo-select');
+      const algorithmMode = (algoEl && algoEl.value) || 'unified';
+      const m = (manifest || []).map(it => `${it.sku}_${it.quantity}_${it.w}x${it.d}x${it.h}_${it.weight}_${it.requirement || ''}`).join('|');
+      return JSON.stringify({
+        engine: RESULT_ENGINE_VERSION,
+        spec: spec ? spec.code : '',
+        usable: usableDim ? [usableDim.length, usableDim.width, usableDim.height] : null,
+        strategy: currentStrategy,
+        gap: currentGap,
+        doorOpenStability: !!isDoorOpenStabilityEnabled,
+        algorithmMode,
+        timeBudgetSec: 30,
+        manifest: m
+      });
+    }
 
     function saveLoadingResultCache(loadingResult, usableDim, manifest, spec) {
       try {
         if (!loadingResult || !Array.isArray(loadingResult.cargo) || loadingResult.cargo.length === 0) return;
         const payload = {
           schemaVersion: RESULT_SCHEMA_VERSION,
+          engineVersion: RESULT_ENGINE_VERSION,
+          configSignature: currentPackingConfigSignature(manifest, spec, usableDim),
+          solverProfile: (loadingResult.metrics && loadingResult.metrics.solver_profile) || '',
           loadingResult: loadingResult,
           usableDim: usableDim,
           manifest: manifest,
@@ -4905,6 +4934,12 @@
           width: currentSpec.intW
         };
         const manifestToUse = (Array.isArray(payload.manifest) && payload.manifest.length > 0) ? payload.manifest : activeManifest;
+        const expectedSignature = currentPackingConfigSignature(activeManifest, currentSpec, usableDim);
+        if (payload.configSignature !== expectedSignature) {
+          console.warn('[3D-AICIVS] 丢弃配置不匹配的算柜缓存（manifest/container/strategy/door/engine 已变化）');
+          clearLoadingResultCache();
+          return false;
+        }
 
         const success = applyBackendLoadingResult(payload.loadingResult, usableDim, manifestToUse, currentSpec);
         if (success) {
@@ -7591,6 +7626,20 @@
       const gate = metrics.delivery_gate || {};
       const warnNames = (gate.checks || []).filter(c => !c.passed).map(c => `${c.id} ${c.name}`);
       warnEl.textContent = warnNames.length ? '⚠ 门禁告警：' + warnNames.join('、') : '✅ 门禁无告警';
+
+      const provEl = document.getElementById('ph-provenance');
+      if (provEl && metrics.algorithm_provenance) {
+        const pv = metrics.algorithm_provenance;
+        const dims = pv.container ? `${pv.container.L}×${pv.container.W}×${pv.container.H}` : '—';
+        provEl.style.display = 'block';
+        provEl.innerHTML =
+          '<div style="font-weight:800;color:#0f172a;">本次结果来源</div>' +
+          `<div>求解器：${pv.solver || '—'} · 配置：${pv.profile || '—'} · 策略：${pv.policy || '—'}</div>` +
+          `<div>容器：${dims} · 时间：${pv.timeBudgetSec || '—'}s · 门开稳定：${pv.doorOpenStability ? '开' : '关'}</div>` +
+          `<div>模型 placements：${pv.placementsByModel ? '是' : '否'} · WSLS：${pv.wsls ? '是' : '否'} · P1：${pv.planRanker ? '开' : '关'} · P3：${pv.editRanker ? '开' : '关'}</div>`;
+      } else if (provEl) {
+        provEl.style.display = 'none';
+      }
 
       // 空腔诊断：把"看得见的洞"按成因翻译成业务可读结论
       const cavInfo = qa.cavities || {};

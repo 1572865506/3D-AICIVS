@@ -145,6 +145,20 @@ algorithmMode = unified
 
 **这不是生产全量 Go 声明。** 在统一容器尺寸语义、决定门开稳定策略并重新验收前，不能把严格 A 的 85% 当作前台生产指标。
 
+## 8. 前端缓存修复
+
+旧问题：`restoreLoadingResultCache()` 只校验 schema，不校验 manifest/容器/策略/门开稳定/算法版本，可能恢复旧结果，导致“视图与 API 不一致/空腔多”。
+
+已修复：
+
+- `RESULT_SCHEMA_VERSION = 6`；
+- 新缓存键 `...V47_PROVENANCE`，旧 V42–V46 自动删除；
+- 缓存写入 `configSignature`（engine/spec/usable/strategy/gap/doorOpenStability/algorithmMode/time/manifest）；
+- 恢复时必须匹配当前配置，否则丢弃并重算；
+- 方案体检显示 `metrics.algorithm_provenance`（求解器/策略/尺寸/时间/门开稳定/模型/WSLS）。
+
+用户如仍看到旧视图：刷新页面 + 使用“清理缓存”按钮。
+
 ## 9. 必须先决策
 
 1. **容器尺寸**：生产 packing 应使用内尺寸 12.029×2.330×2.655；基准需按内尺寸重跑，不能用外尺寸 12.032×2.352×2.698 的 85% 冒充当前台结果。
