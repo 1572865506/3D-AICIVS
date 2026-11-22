@@ -1259,6 +1259,24 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     # 生产基线标记：严格 A（门封顺序 + 门区预留 0.82）
                     result['solverProfile'] = 'STRICT_A'
                     result.setdefault('metrics', {})['solver_profile'] = 'STRICT_A'
+                    _algorithm_provenance = {
+                        'solver': 'UnifiedSolver',
+                        'profile': 'STRICT_A',
+                        'algorithmMode': _algo_mode,
+                        'policy': _policy,
+                        'scenario': (_scenario or {}).get('scenario'),
+                        'mode': mode_str,
+                        'timeBudgetSec': time_budget,
+                        'container': {'L': container_spec.Lx, 'W': container_spec.Ly, 'H': container_spec.Lz},
+                        'doorOpenStability': bool(_solve_options.get('door_open_stability')),
+                        'doorStepDepth': _solve_options.get('door_step_depth'),
+                        'doorSealConfine': _solve_options.get('door_seal_confine'),
+                        'wsls': False,
+                        'planRanker': False,
+                        'editRanker': False,
+                        'placementsByModel': False,
+                    }
+                    _algorithm_provenance['planRanker'] = bool(_ranker_shadow) if '_ranker_shadow' in locals() else False
                     loading_result = DEFAULT_LOADING_API.register_solver_output(
                         solution_id, solution, container_spec, cargo_skus,
                         plan_score=_plan_public(_chosen_eval),
@@ -1267,6 +1285,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                         plan_group_id=solution_id,
                         learning_suggestion=_learning,
                         sequence_report=_chosen.get("sequence_report"),
+                        algorithm_provenance=_algorithm_provenance,
                     )
                     DEFAULT_LOADING_API.register_alternatives(
                         solution_id,
@@ -1283,6 +1302,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     result['loadingJobId'] = solution_id
                     result['loadingApiBase'] = f"/api/v1/loading/{solution_id}"
                     result['sequenceFeasible'] = loading_result['sequence']['feasible']
+                    result.setdefault('metrics', {})['algorithm_provenance'] = _algorithm_provenance
 
                     if is_job_endpoint:
                         result = {

@@ -124,7 +124,8 @@ class LoadingAPIService:
     def register_solver_output(self,job_id,solution,container,cargo,
                                plan_score=None,plans=None,recommended_plan=None,
                                plan_group_id=None,learning_suggestion=None,
-                               store_result: bool = True,sequence_report=None):
+                               store_result: bool = True,sequence_report=None,
+                               algorithm_provenance=None):
         from backend.solver_v2.loading.planner import LoadingStep, LoadingPlan, LoadingDependencyGraph
         if sequence_report is None:
             # 物理可执行装载顺序（拓扑排序）：替换此前"按 placements 枚举下标"的假顺序
@@ -188,7 +189,9 @@ class LoadingAPIService:
             "learning_suggestion": learning_suggestion,
             "delivery_gate": delivery_gate,
             "sku_diagnostics": _sku_diagnostics(solution, cargo),
-            "solver_profile": "STRICT_A"},
+            "solver_profile": "STRICT_A",
+            "algorithm_provenance": algorithm_provenance or {
+                "solver": "UnifiedSolver", "profile": "STRICT_A"}},
             recomposition
         )
         if store_result:
