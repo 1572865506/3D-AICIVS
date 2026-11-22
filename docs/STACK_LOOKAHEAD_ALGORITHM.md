@@ -561,7 +561,7 @@ backend/solver_v2/solver/stack_search/
 
 ```bash
 python -m pytest tests/test_stack_search.py -q
-# 10 passed
+# 11 passed
 ```
 
 覆盖率报告：
@@ -605,7 +605,8 @@ python scripts/run_wsls_prototype.py
 > 它只能证明“模板 → 门禁 → 验证器 → gate”链路成立，不能作为 14-SKU 效果指标。
 > 当前 A/B：baseline 12/WARN，WSLS beam 8/REJECT，WSLS DFS（整柜居中）12/PASS。
 > 同数量但门禁更好，仍不等于 14-SKU 更优。
-> 14-SKU 主区 A/B：baseline 702 箱 / 71.64%，WSLS 192 箱 / 41.02%；当前原型不具备竞争力。
+> 14-SKU 主区 A/B：baseline 702 箱 / 71.64%，WSLS 192 箱 / 41.02%；2D Guillotine 地面排布也仍 192 箱。
+> 当前原型不具备竞争力；根因是模板 base footprint/层数覆盖不足，需重做模板组合 + 动态窗口，而不是继续调排布参数。
 
 ### 15.4 下一步（P2/P3）
 

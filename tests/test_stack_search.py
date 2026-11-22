@@ -193,3 +193,25 @@ def test_wsls_optin_service_returns_solution_and_gate():
     assert state is not None
     assert sol is not None and sol.validation_result.is_valid
     assert gate["verdict"] in ("PASS", "WARN", "REJECT")
+
+
+def test_floor_packer_returns_valid_state():
+    from backend.solver_v2.solver.stack_search.floor_packer import solve_floor
+    from backend.solver_v2.solver.stack_search.search_driver import SolverGate
+    raw = [
+        {"sku": "A", "name": "A", "w": 1.0, "d": 1.0, "h": 0.5, "weight": 10, "quantity": 4, "requirement": "随意"},
+        {"sku": "B", "name": "B", "w": 0.5, "d": 0.5, "h": 0.25, "weight": 2, "quantity": 8, "requirement": "随意"},
+    ]
+    container = InputAdapter.parse_container({"code": "T", "usable": {"L": 4.0, "W": 4.0, "H": 2.0}, "maxPayloadKg": 1000})
+    cargo = InputAdapter.parse_cargo_list(raw)
+    by = {c.sku_id: c for c in cargo}
+    templates = enumerate_templates(
+        by, "A", ["A", "B"], {c.sku_id: c.quantity.required for c in cargo},
+        container_height=2.0, limits=TemplateLimits(max_layers=4, max_templates=20),
+    )
+    state = solve_floor(
+        container, cargo, templates, max_columns=20, beam_width=6,
+        gate=SolverGate(container, cargo),
+    )
+    assert state is not None
+    assert state.placements
