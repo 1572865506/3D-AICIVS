@@ -99,6 +99,8 @@ class TestCandidateRejectionTelemetry(unittest.TestCase):
         
         # Telemetry candidate metrics
         self.assertIsInstance(solution.telemetry.candidates_rejected_by_reason, dict)
+        self.assertIsInstance(solution.telemetry.attempts_by_sku, dict)
+        self.assertIsInstance(solution.telemetry.rejections_by_sku, dict)
         
         # Placement diagnostics
         plc_diag = getattr(solution.telemetry, "placement_diagnostics", {})

@@ -346,6 +346,30 @@ SKU-05 / SKU-07：主区刚性
 - `SKU-14` 是门封弹性/可减少，允许少装，但不得挤占刚性；
 - `SKU-05..13` 是主区刚性，未装就是刚性缺口。
 
+## 7.2 per-SKU 门禁诊断（新增）
+
+`SolverTelemetry` 现在输出：
+
+```python
+telemetry.attempts_by_sku[sku_id]        # 该 SKU 的 candidate 尝试次数
+telemetry.rejections_by_sku[sku_id]      # {reason: count}
+```
+
+14-SKU 严格 A 实测（60s，一次运行）：
+
+| SKU | 已放 | attempts | 主要拒绝 |
+|:---|:---:|:---:|:---|
+| SKU-05 | 96/100 | 50,010 | COLLISION 49,787 / SUPPORT 223 |
+| SKU-06 | 95/95 | 24 | — |
+| SKU-07 | 124/125 | 58,262 | COLLISION 57,168 / SUPPORT 949 |
+| SKU-14 | 122/674 | 321,998 | COLLISION 316,494 / SUPPORT 904 / CONSTRAINT 4,368 |
+
+这证明：
+
+- 未装不是“拒绝一次就丢弃”；
+- SKU-05/07 已经被大量重试；
+- 最终缺口是空间/支撑/碰撞结构问题，不是重试次数不足。
+
 ## 8. 为什么某个 SKU “没装”或“变少”了
 
 按顺序查：

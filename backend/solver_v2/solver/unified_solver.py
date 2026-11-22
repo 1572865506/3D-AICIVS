@@ -722,6 +722,8 @@ class UnifiedSolver:
             candidates_generated=raw_m.get("candidates_evaluated", placed_cnt * 2) + sum(best_rejections.values()),
             candidates_evaluated=raw_m.get("candidates_evaluated", placed_cnt * 2),
             candidates_rejected_by_reason=best_rejections,
+            attempts_by_sku=dict(getattr(self, "_attempts_by_sku", {})),
+            rejections_by_sku={k: dict(v) for k, v in getattr(self, "_rejections_by_sku", {}).items()},
             placement_diagnostics=plc_diagnostics,
             cavity_diagnostics=cav_diagnostics,
             geometry_qa=geom_qa,
@@ -1293,6 +1295,8 @@ class UnifiedSolver:
             getattr(t, "zone_preference", None) == UniversalZone.INNER for t in cargo_list)
         self._curr_payload_weight = 0.0
         self._current_rejection_counts = {}
+        self._attempts_by_sku = {}
+        self._rejections_by_sku = {}
         self._candidates_evaluated_count = 0
         self._tipping_audit_stats = {
             "suspects": 0,
@@ -3871,6 +3875,17 @@ class UnifiedSolver:
                                 anchors.add((round(cell["x"], 4), round(cell["y"], 4), nz1))
                                 anchors.add((nx1, ny1, nz1))
 
+    def _record_sku_rejection(self, sku_id: str, reason: str) -> None:
+        """逐 SKU 拒绝原因；纯诊断，不影响放置。"""
+        if not sku_id:
+            return
+        bucket = getattr(self, "_rejections_by_sku", None)
+        if bucket is None:
+            bucket = {}
+            self._rejections_by_sku = bucket
+        entry = bucket.setdefault(sku_id, {})
+        entry[reason] = entry.get(reason, 0) + 1
+
     def _record_rejection(self, reason: str, rejection_counts: Optional[Dict[str, int]] = None) -> None:
         target = rejection_counts if rejection_counts is not None else getattr(self, "_current_rejection_counts", None)
         if target is not None:
@@ -3891,31 +3906,39 @@ class UnifiedSolver:
         # 边界先判：_has_collision 内部也判边界，但会把"出界"归到 COLLISION 计数，
         # 导致诊断把出界误报为碰撞。此处显式区分，保证拒绝原因可归因。
         eps = 1e-4
+        _sku = str(cand.get("sku_id") or "")
+        if _sku:
+            _attempts = getattr(self, "_attempts_by_sku", None)
+            if _attempts is None:
+                _attempts = {}
+                self._attempts_by_sku = _attempts
+            _attempts[_sku] = _attempts.get(_sku, 0) + 1
         if (cand["x"] < -eps or cand["y"] < -eps or cand["z"] < -eps
                 or cand["x"] + cand["dx"] > self.cL + eps
                 or cand["y"] + cand["dy"] > self.cW + eps
                 or cand["z"] + cand["dz"] > self.cH + eps):
             self._record_rejection("OUT_OF_CONTAINER", rejection_counts)
+            self._record_sku_rejection(_sku, "OUT_OF_CONTAINER")
             return False
 
         if self._has_collision(cand, placements):
-            if rejection_counts is not None and "COLLISION" not in rejection_counts:
-                rejection_counts["COLLISION"] = rejection_counts.get("COLLISION", 0) + 1
+            self._record_rejection("COLLISION", rejection_counts)
+            self._record_sku_rejection(_sku, "COLLISION")
             return False
 
         if not self._has_sufficient_support(cand, placements):
-            if rejection_counts is not None and not any(k in rejection_counts for k in ("INSUFFICIENT_SUPPORT", "UNCONNECTED_SUPPORT_TOPOLOGY")):
-                rejection_counts["INSUFFICIENT_SUPPORT"] = rejection_counts.get("INSUFFICIENT_SUPPORT", 0) + 1
+            self._record_rejection("INSUFFICIENT_SUPPORT", rejection_counts)
+            self._record_sku_rejection(_sku, "INSUFFICIENT_SUPPORT")
             return False
 
         if not self._check_placement_constraints(cand, placements):
-            if rejection_counts is not None and not any(k in rejection_counts for k in ("PAYLOAD_LIMIT_EXCEEDED", "MUST_BE_ON_FLOOR_VIOLATION", "DOOR_ZONE_VIOLATION", "NO_TOP_STACK_VIOLATION", "BEARING_CAPACITY_EXCEEDED", "MAX_STACKING_LAYERS_EXCEEDED")):
-                rejection_counts["CONSTRAINT_VIOLATION"] = rejection_counts.get("CONSTRAINT_VIOLATION", 0) + 1
+            self._record_rejection("CONSTRAINT_VIOLATION", rejection_counts)
+            self._record_sku_rejection(_sku, "CONSTRAINT_VIOLATION")
             return False
 
         if not self._is_placement_tipping_safe(cand, placements):
-            if rejection_counts is not None and "TIPPING_RISK" not in rejection_counts:
-                rejection_counts["TIPPING_RISK"] = rejection_counts.get("TIPPING_RISK", 0) + 1
+            self._record_rejection("TIPPING_RISK", rejection_counts)
+            self._record_sku_rejection(_sku, "TIPPING_RISK")
             return False
 
         return True

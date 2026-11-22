@@ -60,6 +60,9 @@ class SolverTelemetry:
     candidates_generated: int = 0
     candidates_evaluated: int = 0
     candidates_rejected_by_reason: Dict[str, int] = field(default_factory=dict)
+    # 逐 SKU 诊断（不影响放置）：尝试次数 / 拒绝原因
+    attempts_by_sku: Dict[str, int] = field(default_factory=dict)
+    rejections_by_sku: Dict[str, Dict[str, int]] = field(default_factory=dict)
     anchors_generated_by_type: Dict[str, int] = field(default_factory=dict)
     anchors_sampled_by_type: Dict[str, int] = field(default_factory=dict)
     candidates_generated_by_anchor_type: Dict[str, int] = field(default_factory=dict)
@@ -88,6 +91,8 @@ class SolverTelemetry:
             "candidates_generated": self.candidates_generated,
             "candidates_evaluated": self.candidates_evaluated,
             "candidates_rejected_by_reason": self.candidates_rejected_by_reason,
+            "attempts_by_sku": self.attempts_by_sku,
+            "rejections_by_sku": self.rejections_by_sku,
             "anchors_generated_by_type": self.anchors_generated_by_type,
             "anchors_sampled_by_type": self.anchors_sampled_by_type,
             "candidates_generated_by_anchor_type": self.candidates_generated_by_anchor_type,
