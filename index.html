@@ -7606,13 +7606,29 @@
           const agg = Number(cavInfo.aggregated_volume_m3 || 0);
           const shown = (metrics.cavities || []).length;
           const shownNote = shown < (cavInfo.count || 0) ? '（叠加层显示前 ' + shown + ' 处）' : '';
+          const target = 2.0;
           cavHtml =
-            '<div style="font-weight:800;color:#0f172a;margin-bottom:3px;">🕳️ 空腔诊断 ' +
-            total.toFixed(2) + ' m³ · ' + (cavInfo.count || 0) + ' 处' + shownNote + '</div>' +
+            '<div style="font-weight:800;color:' + (total > target ? '#b91c1c' : '#047857') +
+            ';margin-bottom:3px;">🕳️ 空腔诊断 ' + total.toFixed(2) + ' m³ · ' +
+            (cavInfo.count || 0) + ' 处' + shownNote +
+            '（目标 ≤' + target.toFixed(1) + ' m³）</div>' +
             '<div>⬜ 物理不可填：<b>' + phys.toFixed(2) + ' m³</b>（任何朝向都放不进）</div>' +
             '<div>🟧 策略未利用：<b>' + strat.toFixed(2) + ' m³</b></div>' +
             (cons > 0 ? '<div>🟪 业务约束排除：<b>' + cons.toFixed(2) + ' m³</b></div>' : '') +
             (agg > 0.01 ? '<div style="color:#94a3b8;">微碎片聚合：' + agg.toFixed(2) + ' m³</div>' : '');
+          const topCavs = (metrics.cavities || []).slice(0, 3);
+          if (topCavs.length) {
+            cavHtml += '<div style="margin-top:4px;font-weight:700;color:#0f172a;">可处理空腔</div>';
+            topCavs.forEach(function (c, i) {
+              if (!c || !Array.isArray(c.box)) return;
+              const dims = c.dims || [];
+              const dimText = dims.length === 3 ? dims.map(function (d) { return Number(d).toFixed(2); }).join('×') : '';
+              cavHtml += '<div style="display:flex;align-items:center;justify-content:space-between;gap:5px;padding:2px 0;">' +
+                '<span>' + (i + 1) + '. ' + Number(c.volume_m3 || 0).toFixed(2) + 'm³ · ' +
+                (c.category || '') + (dimText ? ' · ' + dimText : '') + '</span>' +
+                '<button class="btn-chip" onclick="fillCavity(' + i + ')" style="border-color:#14b8a6;color:#0f766e;">填腔</button></div>';
+            });
+          }
         }
         const tr = qa.transport || {};
         if (Number(tr.unstable_boxes || 0) > 0) {
@@ -7671,6 +7687,20 @@
         window.__planSwitchBusy = false;
         btns.forEach(b => { b.style.opacity = ''; b.style.pointerEvents = ''; });
       }
+    };
+
+    // 空腔治理：从选中空腔开始新增箱子，人工微调后走统一门禁
+    window.fillCavity = function(index) {
+      const metrics = (window.lastLoadingResult && window.lastLoadingResult.metrics) || {};
+      const cavs = Array.isArray(metrics.cavities) ? metrics.cavities : [];
+      const cav = cavs[index];
+      if (!cav || !Array.isArray(cav.box) || cav.box.length !== 6) {
+        showToast('空腔数据不可用', 'warning', '空腔治理'); return;
+      }
+      if (!window.manualEditor) { showToast('人工编辑模块未加载', 'warning', '空腔治理'); return; }
+      window.manualEditor.toggle(true);
+      window.manualEditor.addSelectedSkuAt({ x: cav.box[0], y: cav.box[1], z: cav.box[2] });
+      showToast('已从空腔位置新增箱子，请微调后保存校验', 'info', '空腔治理');
     };
 
     // P0 采用反馈：记录用户最终采用的候选方案

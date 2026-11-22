@@ -193,7 +193,8 @@
     state.deleteInfo = null;
   }
 
-  function addSelectedSku() {
+  function addSelectedSkuAt(startPose) {
+    const start = startPose || {};
     const select = root.document && root.document.getElementById('manual-edit-add-sku');
     const skuId = select ? select.value : '';
     const manifest = (root.OrderPlanningBridge && root.OrderPlanningBridge.getManifest)
@@ -215,7 +216,7 @@
       orientation: 'UPRIGHT_NORMAL', manualAdded: true,
     };
     applyPose(mesh, {
-      x: 0, y: 0, z: 0,
+      x: Number(start.x || 0), y: Number(start.y || 0), z: Number(start.z || 0),
       dx: Number(item.w || item.length || 0.1),
       dy: Number(item.d || item.depth || item.width || 0.1),
       dz: Number(item.h || item.height || 0.1),
@@ -231,6 +232,10 @@
     state.suggestions = [];
     render();
     toast('已新增 ' + skuId + '，请微调位置后保存校验', 'info');
+  }
+
+  function addSelectedSku() {
+    addSelectedSkuAt(null);
   }
 
   function restoreAdd() {
@@ -498,7 +503,7 @@
 
   return {
     init: render, toggle, isActive, selectMesh, markSwapSource, nudge, rotate, suggest,
-    deleteSelected, addSelectedSku, finishSession, cancel, save,
+    deleteSelected, addSelectedSku, addSelectedSkuAt, finishSession, cancel, save,
     setStep, render,
     getState: () => ({ ...state, before: state.before ? { ...state.before } : null }),
   };
