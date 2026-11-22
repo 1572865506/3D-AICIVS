@@ -35,7 +35,8 @@ def _pose(p: Dict[str, Any]) -> Dict[str, float]:
 
 def suggest_edits(container: Dict[str, Any], cargo: List[Dict[str, Any]],
                   placements: List[Dict[str, Any]], box_id: str,
-                  step: float = 0.05, limit: int = 6) -> Dict[str, Any]:
+                  step: float = 0.05, limit: int = 6,
+                  ranker: Any = None, context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     idx = _find(placements, box_id)
     if idx is None:
         return {"enabled": False, "reason": "BOX_NOT_FOUND", "suggestions": []}
@@ -70,5 +71,9 @@ def suggest_edits(container: Dict[str, Any], cargo: List[Dict[str, Any]],
 
     # 规则排序：优先低重心/靠内紧凑的合法动作；模型接入后替换此排序。
     candidates.sort(key=lambda c: (c["pose"]["z"], c["pose"]["x"], c["pose"]["y"]))
+    ctx = context or {"manifestSkuCount": len(cargo)}
+    if ranker is not None:
+        candidates = ranker.rank_suggestions(candidates, ctx, container)
     return {"enabled": True, "boxId": box_id, "base": _pose(base),
+            "model": "linear_edit" if ranker is not None else "heuristic",
             "suggestions": candidates[:max(1, int(limit or 6))]}

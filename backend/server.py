@@ -665,10 +665,30 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     'error': '请求体过大' if too_large else str(exc),
                 })
                 return
+            _edit_ranker = None
+            _ranker_path = (os.environ.get('AICIVS_EDIT_RANKER') or '').strip()
+            if _ranker_path:
+                try:
+                    from backend.feedback.edit_ranker import load_edit_ranker
+                    _model_path = (os.path.join(BASE_DIR, 'data', 'models', 'edit_ranker.json')
+                                   if _ranker_path == '1' else _ranker_path)
+                    _edit_ranker = load_edit_ranker(_model_path)
+                except Exception:
+                    _edit_ranker = None
+            _suggest_ctx = body.get('context') or {}
+            if not _suggest_ctx:
+                _cargo = body.get('cargo') or []
+                _suggest_ctx = {
+                    'manifestSkuCount': len(_cargo),
+                    'manifestTotalCbm': round(sum(
+                        float(c.get('w', 0)) * float(c.get('d', 0)) * float(c.get('h', 0)) * float(c.get('quantity', 0))
+                        for c in _cargo), 3),
+                }
             result = suggest_edits(
                 body.get('container') or {}, body.get('cargo') or [],
                 body.get('placements') or [], str(body.get('boxId') or body.get('box_id') or ''),
-                step=float(body.get('step') or 0.05),
+                step=float(body.get('step') or 0.05), ranker=_edit_ranker,
+                context=_suggest_ctx,
             )
             self._send_json(200, {'success': True, **result})
             return
