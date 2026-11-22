@@ -126,6 +126,18 @@ UnifiedSolver._check_candidate_validity_with_reason
 
 结论：WSLS 局部重排会把已有刚性/体积丢掉，不能承担局部修复；Hybrid 也 No-Go。
 
+## 2.7 门区局部 WSLS（负结果）
+
+只重排门区 4.24m（门封 02/03/04/14），主区保持严格 A baseline：
+
+| 方案 | 门区放置 | 合并放置 | 利用率 | Validator | Gate |
+|:---|:---:|:---:|:---:|:---:|:---:|
+| baseline | — | 1588 | 85.09% | valid | WARN |
+| 门区 WSLS（floor） | 96 | 872 | 68.21% | valid | REJECT |
+| 门区 WSLS（dynamic） | 0 | — | — | — | — |
+
+结论：门区局部 WSLS 也远低于 baseline；不再尝试 WSLS 局部重排。
+
 ## 3. 未完成/不能声称
 
 - 14-SKU 主区 A/B 已失败（192 vs 702）；全柜搜索未接入；
