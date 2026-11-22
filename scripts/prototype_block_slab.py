@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import copy
+import random
 import sys
 import time
 from pathlib import Path
@@ -37,7 +38,8 @@ from tests.benchmark_suite import get_benchmark_case_1_14sku
 
 def run_slabs(container, cargo, max_slab_depth: float = 1.5,
               depth_candidates=None, block_limit: int = 80,
-              tail_reserve: float = 0.0, verbose: bool = False) -> SolverSolution:
+              tail_reserve: float = 0.0, random_seed: int | None = None,
+              verbose: bool = False) -> SolverSolution:
     t0 = time.time()
     runner = _SingleStrategyRunner(container, cargo, "volume_first", False)
     # 14-SKU 的门封件在生产方案中也会分布到主区；这里让全货参与整块，
@@ -48,6 +50,7 @@ def run_slabs(container, cargo, max_slab_depth: float = 1.5,
     door_rem_ems = []
     main_tensors = list(runner.tensors)
     depths = depth_candidates or [max_slab_depth]
+    rng = random.Random(random_seed) if random_seed is not None else None
     x = 0.0
     slab_count = 0
     while x < main_limit - 0.10:
@@ -72,6 +75,10 @@ def run_slabs(container, cargo, max_slab_depth: float = 1.5,
                 key=lambda b: (b.fill_ratio, round(b.dy / max(1e-6, container.Ly), 3), b.cargo_vol),
                 reverse=True,
             )
+            if rng is not None:
+                head = blocks[:12]
+                rng.shuffle(head)
+                blocks = head + blocks[12:]
             for block in blocks[:12]:
                 if runner._try_place_block(block, x, 0.0, 0.0, PlacementContext.MAIN_WALL):
                     x = round(x + block.dx, 4)
