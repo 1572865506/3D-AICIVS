@@ -4,6 +4,7 @@
 > 配套图：[system-data-flow.png](assets/system-data-flow.png)
 > 生成脚本：`scripts/render_system_data_flow.py`
 > 单 SKU 内部流转（字段/门禁/未装排查）：[SKU_LIFECYCLE.md](SKU_LIFECYCLE.md)
+> 下一步算法方案（柱位模板/前瞻/回溯）：[STACK_LOOKAHEAD_ALGORITHM.md](STACK_LOOKAHEAD_ALGORITHM.md)
 
 ![3D-AICIVS 系统数据流](assets/system-data-flow.png)
 
