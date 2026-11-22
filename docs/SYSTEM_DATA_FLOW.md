@@ -3,6 +3,7 @@
 > 本文按**当前代码路径**整理，不按产品愿景画。
 > 配套图：[system-data-flow.png](assets/system-data-flow.png)
 > 生成脚本：`scripts/render_system_data_flow.py`
+> 单 SKU 内部流转（字段/门禁/未装排查）：[SKU_LIFECYCLE.md](SKU_LIFECYCLE.md)
 
 ![3D-AICIVS 系统数据流](assets/system-data-flow.png)
 
