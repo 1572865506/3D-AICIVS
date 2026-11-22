@@ -278,6 +278,41 @@
     }
   }
 
+  async function finishSession() {
+    const planId = (root.lastLoadingResult && (root.lastLoadingResult.solutionId || root.lastLoadingResult.id))
+      || (root.activeLoadingJobId || '');
+    const result = root.lastLoadingResult || {};
+    const metrics = result.metrics || {};
+    const initialUtil = metrics.utilization_pct ?? result.utilization ?? null;
+    const initialGate = (metrics.delivery_gate && metrics.delivery_gate.verdict)
+      || metrics.gateVerdict || result.gateVerdict || null;
+    const body = {
+      planId,
+      operator: 'manual-editor',
+      initialUtilization: initialUtil,
+      initialGateVerdict: initialGate,
+      container: containerPayload(),
+      cargo: manifestPayload(),
+      placements: placementsPayload(),
+    };
+    try {
+      const res = await root.fetch('/api/v1/feedback/edit-session', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast('✅ 编辑会话已记录：最终利用率 ' +
+          (data.validation && data.validation.utilizationPct) + '% / ' +
+          (data.validation && data.validation.gateVerdict), 'success');
+      } else {
+        toast('编辑会话已记录（最终布局未通过验证）', 'warning');
+      }
+    } catch (err) {
+      toast('编辑会话记录失败：' + (err.message || err), 'error');
+    }
+  }
+
   async function suggest() {
     if (!state.selected) { toast('请先点击一个 3D 箱体', 'warning'); return; }
     const boxId = state.selected.userData.objectId || '';
@@ -346,7 +381,8 @@
   }
 
   return {
-    init: render, toggle, isActive, selectMesh, markSwapSource, nudge, rotate, suggest, cancel, save,
+    init: render, toggle, isActive, selectMesh, markSwapSource, nudge, rotate, suggest,
+    finishSession, cancel, save,
     setStep, render,
     getState: () => ({ ...state, before: state.before ? { ...state.before } : null }),
   };

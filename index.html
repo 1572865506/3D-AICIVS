@@ -11235,6 +11235,9 @@
     window.manualEditSwapSource = function() {
       if (window.manualEditor) window.manualEditor.markSwapSource();
     };
+    window.manualEditFinish = function() {
+      if (window.manualEditor) window.manualEditor.finishSession();
+    };
     window.manualEditSetStep = function(v) {
       if (window.manualEditor) window.manualEditor.setStep(v);
     };
@@ -11444,6 +11447,7 @@
       <button class="btn-island-action" onclick="manualEditCancel()" style="background:#fff; border-color:#cbd5e1; color:#475569;">取消</button>
       <button class="btn-island-action" onclick="manualEditLock()" style="background:#fff; border-color:#cbd5e1; color:#475569;">锁定</button>
     </div>
+    <button class="btn-island-action" onclick="manualEditFinish()" style="width:100%; margin-top:6px; justify-content:center; background:#0f766e; border-color:#0f766e; color:#fff;">完成编辑并记录</button>
   </div>
 
 </body>

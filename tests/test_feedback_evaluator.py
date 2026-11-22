@@ -48,3 +48,19 @@ def test_summarize_empty_inputs_are_safe():
     assert result["groups_with_choice"] == 0
     assert result["agreement_rate"] is None
     assert summarize_edits([])["acceptance_rate"] is None
+
+
+def test_summarize_edit_sessions_uplift_and_transitions():
+    from scripts.evaluate_feedback import summarize_edit_sessions
+    result = summarize_edit_sessions([
+        {"initial_util": 90.0, "final_util": 93.0, "initial_gate": "REJECT",
+         "final_gate": "PASS", "edit_count": 4},
+        {"initial_util": 92.0, "final_util": 94.0, "initial_gate": "WARN",
+         "final_gate": "WARN", "edit_count": 2},
+    ])
+    assert result["sessions"] == 2
+    assert result["avg_initial_utilization"] == 91.0
+    assert result["avg_final_utilization"] == 93.5
+    assert result["avg_utilization_uplift"] == 2.5
+    assert result["gate_transitions"] == {"REJECT->PASS": 1, "WARN->WARN": 1}
+    assert result["avg_edit_count"] == 3.0

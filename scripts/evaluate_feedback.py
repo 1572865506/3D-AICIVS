@@ -82,6 +82,23 @@ def summarize_plan_feedback(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def summarize_edit_sessions(sessions: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
+    items = list(sessions)
+    initial = [float(s.get("initial_util")) for s in items if s.get("initial_util") is not None]
+    final = [float(s.get("final_util")) for s in items if s.get("final_util") is not None]
+    transitions = Counter(f"{s.get('initial_gate') or 'UNKNOWN'}->{s.get('final_gate') or 'UNKNOWN'}" for s in items)
+    edits = [int(s.get("edit_count") or 0) for s in items]
+    return {
+        "sessions": len(items),
+        "avg_initial_utilization": round(sum(initial) / len(initial), 2) if initial else None,
+        "avg_final_utilization": round(sum(final) / len(final), 2) if final else None,
+        "avg_utilization_uplift": (round(sum(final) / len(final) - sum(initial) / len(initial), 2)
+                                   if initial and final else None),
+        "avg_edit_count": round(sum(edits) / len(edits), 2) if edits else None,
+        "gate_transitions": dict(transitions),
+    }
+
+
 def summarize_edits(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     items = list(rows)
     accepted = [r for r in items if r.get("accepted")]
@@ -102,12 +119,26 @@ def main() -> int:
     ap.add_argument("--plans", default=str(PROJECT_ROOT / "data" / "annotations" / "plan_ranking_dataset.jsonl"))
     ap.add_argument("--edits", default=str(PROJECT_ROOT / "data" / "feedback" / "edit_dataset.jsonl"))
     ap.add_argument("--output", default="")
+    ap.add_argument("--db", default=str(PROJECT_ROOT / "data" / "feedback.db"))
     args = ap.parse_args()
     plan_rows = _load_jsonl(Path(args.plans))
     edit_rows = _load_jsonl(Path(args.edits))
+    sessions = []
+    try:
+        db_path = Path(args.db)
+        if db_path.exists():
+            from backend.feedback import EditStore
+            store = EditStore(str(db_path))
+            try:
+                sessions = store.list_edit_sessions(500)
+            finally:
+                store.close()
+    except Exception:
+        sessions = []
     result = {
         "plan_feedback": summarize_plan_feedback(plan_rows),
         "edit_feedback": summarize_edits(edit_rows),
+        "edit_sessions": summarize_edit_sessions(sessions),
     }
     print(json.dumps(result, ensure_ascii=False, indent=2))
     if args.output:

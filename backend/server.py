@@ -358,6 +358,13 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             return
 
         # 测试平台专用 API 路由
+        # P2 编辑会话结果（自动 vs 人工最终）
+        if path_only == '/api/v1/feedback/edit-sessions':
+            if self._internal_guard():
+                return
+            self._send_json(200, {'success': True, 'sessions': EDIT_STORE.list_edit_sessions(200)})
+            return
+
         # P0 采用反馈（显式/隐式候选选择）
         if path_only == '/api/v1/feedback/plan-adoptions':
             if self._internal_guard():
@@ -705,6 +712,30 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 context=_suggest_ctx,
             )
             self._send_json(200, {'success': True, **result})
+            return
+
+        # P2 编辑会话：记录自动方案 → 人工最终方案结果
+        if path_only == '/api/v1/feedback/edit-session':
+            if self._internal_guard():
+                return
+            try:
+                body = self._read_json_body(max_bytes=MAX_BODY_BYTES)
+            except ValueError as exc:
+                too_large = str(exc) == 'PAYLOAD_TOO_LARGE'
+                self._send_json(413 if too_large else 400, {
+                    'success': False, 'code': 'EDIT_INPUT_INVALID',
+                    'error': '请求体过大' if too_large else str(exc),
+                })
+                return
+            validation = validate_layout(
+                body.get('container') or {}, body.get('cargo') or [],
+                body.get('placements') or [],
+            )
+            session = EDIT_STORE.add_edit_session(body, validation)
+            self._send_json(200 if validation.get('valid') else 422, {
+                'success': bool(validation.get('valid')),
+                'validation': validation, 'session': session,
+            })
             return
 
         # P0 采用反馈：用户采用某个候选方案

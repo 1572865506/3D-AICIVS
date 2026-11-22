@@ -76,6 +76,16 @@ class EditStore:
                 """
             )
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_plan_feedback_plan ON plan_feedback(plan_id, created_at)")
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS edit_sessions (
+                    id TEXT PRIMARY KEY, plan_id TEXT NOT NULL DEFAULT '',
+                    initial_util REAL, initial_gate TEXT, final_util REAL, final_gate TEXT,
+                    edit_count INTEGER NOT NULL DEFAULT 0, accepted_count INTEGER NOT NULL DEFAULT 0,
+                    payload_json TEXT, operator TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL
+                )
+                """
+            )
             self._ensure_column("edit_events", "context_json", "TEXT")
             self._conn.commit()
 
@@ -156,6 +166,55 @@ class EditStore:
                 data[target] = json.loads(raw) if raw else ([] if target == "plans" else {})
             except (TypeError, json.JSONDecodeError):
                 data[target] = [] if target == "plans" else {}
+        return data
+
+    def add_edit_session(self, payload: Dict[str, Any], validation: Dict[str, Any]) -> Dict[str, Any]:
+        """记录一次人工编辑会话的最终结果，用于自动 vs 人工 A/B。"""
+        plan_id = str(payload.get("planId") or payload.get("plan_id") or "")
+        with self._lock:
+            counts = self._conn.execute(
+                "SELECT COUNT(*) AS total, SUM(accepted) AS accepted FROM edit_events WHERE plan_id=?",
+                (plan_id,),
+            ).fetchone()
+            total = int(counts["total"] or 0) if counts else 0
+            accepted = int(counts["accepted"] or 0) if counts else 0
+            session = {
+                "id": str(payload.get("id") or f"es_{int(time.time() * 1000)}_{os.urandom(3).hex()}"),
+                "plan_id": plan_id,
+                "initial_util": payload.get("initialUtilization"),
+                "initial_gate": str(payload.get("initialGateVerdict") or ""),
+                "final_util": validation.get("utilizationPct"),
+                "final_gate": str(validation.get("gateVerdict") or ""),
+                "edit_count": total,
+                "accepted_count": accepted,
+                "payload_json": json.dumps(payload, ensure_ascii=False),
+                "operator": str(payload.get("operator") or ""),
+                "created_at": time.time(),
+            }
+            self._conn.execute(
+                "INSERT INTO edit_sessions (id,plan_id,initial_util,initial_gate,final_util,final_gate,edit_count,accepted_count,payload_json,operator,created_at) "
+                "VALUES (:id,:plan_id,:initial_util,:initial_gate,:final_util,:final_gate,:edit_count,:accepted_count,:payload_json,:operator,:created_at)",
+                session,
+            )
+            self._conn.commit()
+        return self._session_row(session)
+
+    def list_edit_sessions(self, limit: int = 200) -> List[Dict[str, Any]]:
+        limit = max(1, min(int(limit or 200), 500))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM edit_sessions ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [self._session_row(dict(r)) for r in rows]
+
+    @staticmethod
+    def _session_row(row: Dict[str, Any]) -> Dict[str, Any]:
+        data = dict(row)
+        raw = data.pop("payload_json", None)
+        try:
+            data["payload"] = json.loads(raw) if raw else {}
+        except (TypeError, json.JSONDecodeError):
+            data["payload"] = {}
         return data
 
     def summary(self) -> Dict[str, Any]:
