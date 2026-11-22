@@ -403,11 +403,16 @@
     const initialUtil = metrics.utilization_pct ?? result.utilization ?? null;
     const initialGate = (metrics.delivery_gate && metrics.delivery_gate.verdict)
       || metrics.gateVerdict || result.gateVerdict || null;
+    const qa = metrics.geometry_qa || {};
+    const cav = qa.cavities || {};
+    const cavCat = cav.category_volume_m3 || {};
     const body = {
       planId,
       operator: 'manual-editor',
       initialUtilization: initialUtil,
       initialGateVerdict: initialGate,
+      initialCavityTotal: Number(cav.total_volume_m3 || 0),
+      initialCavityAbandoned: Number(cavCat.STRATEGY_ABANDONED || 0),
       container: containerPayload(),
       cargo: manifestPayload(),
       placements: placementsPayload(),

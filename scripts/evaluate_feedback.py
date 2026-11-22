@@ -88,12 +88,22 @@ def summarize_edit_sessions(sessions: Iterable[Dict[str, Any]]) -> Dict[str, Any
     final = [float(s.get("final_util")) for s in items if s.get("final_util") is not None]
     transitions = Counter(f"{s.get('initial_gate') or 'UNKNOWN'}->{s.get('final_gate') or 'UNKNOWN'}" for s in items)
     edits = [int(s.get("edit_count") or 0) for s in items]
+    cav0 = [float(s.get("initial_cavity_total")) for s in items if s.get("initial_cavity_total") is not None]
+    cav1 = [float(s.get("final_cavity_total")) for s in items if s.get("final_cavity_total") is not None]
+    ab0 = [float(s.get("initial_cavity_abandoned")) for s in items if s.get("initial_cavity_abandoned") is not None]
+    ab1 = [float(s.get("final_cavity_abandoned")) for s in items if s.get("final_cavity_abandoned") is not None]
     return {
         "sessions": len(items),
         "avg_initial_utilization": round(sum(initial) / len(initial), 2) if initial else None,
         "avg_final_utilization": round(sum(final) / len(final), 2) if final else None,
         "avg_utilization_uplift": (round(sum(final) / len(final) - sum(initial) / len(initial), 2)
                                    if initial and final else None),
+        "avg_initial_cavity_m3": round(sum(cav0) / len(cav0), 4) if cav0 else None,
+        "avg_final_cavity_m3": round(sum(cav1) / len(cav1), 4) if cav1 else None,
+        "avg_cavity_reduction_m3": (round(sum(cav1) / len(cav1) - sum(cav0) / len(cav0), 4)
+                                    if cav0 and cav1 else None),
+        "avg_initial_abandoned_m3": round(sum(ab0) / len(ab0), 4) if ab0 else None,
+        "avg_final_abandoned_m3": round(sum(ab1) / len(ab1), 4) if ab1 else None,
         "avg_edit_count": round(sum(edits) / len(edits), 2) if edits else None,
         "gate_transitions": dict(transitions),
     }

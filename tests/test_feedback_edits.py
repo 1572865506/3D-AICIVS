@@ -232,3 +232,26 @@ def test_manual_editor_supports_add_event():
     assert "addInfo" in editor
     assert "manualEditAdd" in index
     assert "manual-edit-add-sku" in index
+
+
+def test_validate_layout_can_include_cavity_kpi():
+    result = validate_layout(CONTAINER, CARGO, [_placement(0, 0, 0), _placement(0.6, 0, 0)],
+                             include_cavity=True)
+    assert isinstance(result.get("cavity"), dict)
+    assert "totalM3" in result["cavity"]
+    assert "abandonedM3" in result["cavity"]
+
+
+def test_edit_session_stores_cavity_kpi(tmp_path: Path):
+    store = EditStore(str(tmp_path / "feedback.db"))
+    try:
+        session = store.add_edit_session(
+            {"planId": "p", "initialCavityTotal": 5.69, "initialCavityAbandoned": 1.7},
+            {"valid": True, "utilizationPct": 93.0, "gateVerdict": "PASS",
+             "cavity": {"totalM3": 2.0, "abandonedM3": 0.0}},
+        )
+        assert session["initial_cavity_total"] == 5.69
+        assert session["final_cavity_total"] == 2.0
+        assert session["final_cavity_abandoned"] == 0.0
+    finally:
+        store.close()

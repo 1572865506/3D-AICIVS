@@ -64,3 +64,16 @@ def test_summarize_edit_sessions_uplift_and_transitions():
     assert result["avg_utilization_uplift"] == 2.5
     assert result["gate_transitions"] == {"REJECT->PASS": 1, "WARN->WARN": 1}
     assert result["avg_edit_count"] == 3.0
+
+
+def test_summarize_edit_sessions_cavity_reduction():
+    from scripts.evaluate_feedback import summarize_edit_sessions
+    result = summarize_edit_sessions([
+        {"initial_util": 90, "final_util": 93, "initial_gate": "WARN", "final_gate": "PASS",
+         "initial_cavity_total": 5.69, "final_cavity_total": 2.0,
+         "initial_cavity_abandoned": 1.7, "final_cavity_abandoned": 0.0, "edit_count": 3},
+    ])
+    assert result["avg_initial_cavity_m3"] == 5.69
+    assert result["avg_final_cavity_m3"] == 2.0
+    assert result["avg_cavity_reduction_m3"] == -3.69
+    assert result["avg_final_abandoned_m3"] == 0.0

@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from backend.solver_v2.api.adapter import InputAdapter
 from backend.solver_v2.solver.baseline_solver import SolverSolution, SolverTelemetry
+from backend.solver_v2.solver.unified_solver import UnifiedSolver
 from backend.solver_v2.domain.models import (
     Orientation3D,
     Placement,
@@ -81,12 +82,18 @@ class EditStore:
                 CREATE TABLE IF NOT EXISTS edit_sessions (
                     id TEXT PRIMARY KEY, plan_id TEXT NOT NULL DEFAULT '',
                     initial_util REAL, initial_gate TEXT, final_util REAL, final_gate TEXT,
+                    initial_cavity_total REAL, initial_cavity_abandoned REAL,
+                    final_cavity_total REAL, final_cavity_abandoned REAL,
                     edit_count INTEGER NOT NULL DEFAULT 0, accepted_count INTEGER NOT NULL DEFAULT 0,
                     payload_json TEXT, operator TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL
                 )
                 """
             )
             self._ensure_column("edit_events", "context_json", "TEXT")
+            self._ensure_column("edit_sessions", "initial_cavity_total", "REAL")
+            self._ensure_column("edit_sessions", "initial_cavity_abandoned", "REAL")
+            self._ensure_column("edit_sessions", "final_cavity_total", "REAL")
+            self._ensure_column("edit_sessions", "final_cavity_abandoned", "REAL")
             self._conn.commit()
 
     def _ensure_column(self, table: str, column: str, ddl: str) -> None:
@@ -185,6 +192,10 @@ class EditStore:
                 "initial_gate": str(payload.get("initialGateVerdict") or ""),
                 "final_util": validation.get("utilizationPct"),
                 "final_gate": str(validation.get("gateVerdict") or ""),
+                "initial_cavity_total": payload.get("initialCavityTotal"),
+                "initial_cavity_abandoned": payload.get("initialCavityAbandoned"),
+                "final_cavity_total": (validation.get("cavity") or {}).get("totalM3"),
+                "final_cavity_abandoned": (validation.get("cavity") or {}).get("abandonedM3"),
                 "edit_count": total,
                 "accepted_count": accepted,
                 "payload_json": json.dumps(payload, ensure_ascii=False),
@@ -192,8 +203,8 @@ class EditStore:
                 "created_at": time.time(),
             }
             self._conn.execute(
-                "INSERT INTO edit_sessions (id,plan_id,initial_util,initial_gate,final_util,final_gate,edit_count,accepted_count,payload_json,operator,created_at) "
-                "VALUES (:id,:plan_id,:initial_util,:initial_gate,:final_util,:final_gate,:edit_count,:accepted_count,:payload_json,:operator,:created_at)",
+                "INSERT INTO edit_sessions (id,plan_id,initial_util,initial_gate,final_util,final_gate,initial_cavity_total,initial_cavity_abandoned,final_cavity_total,final_cavity_abandoned,edit_count,accepted_count,payload_json,operator,created_at) "
+                "VALUES (:id,:plan_id,:initial_util,:initial_gate,:final_util,:final_gate,:initial_cavity_total,:initial_cavity_abandoned,:final_cavity_total,:final_cavity_abandoned,:edit_count,:accepted_count,:payload_json,:operator,:created_at)",
                 session,
             )
             self._conn.commit()
@@ -276,7 +287,8 @@ class EditStore:
 
 
 def validate_layout(container_payload: Dict[str, Any], cargo_payload: List[Dict[str, Any]],
-                    placements_payload: List[Dict[str, Any]]) -> Dict[str, Any]:
+                    placements_payload: List[Dict[str, Any]],
+                    include_cavity: bool = False) -> Dict[str, Any]:
     """用独立验证器校验客户端提交的完整布局；返回可 JSON 化的结果。"""
     try:
         container = InputAdapter.parse_container(container_payload)
@@ -317,7 +329,7 @@ def validate_layout(container_payload: Dict[str, Any], cargo_payload: List[Dict[
             gate = evaluate_delivery(solution, cargo, container)
         except Exception:
             gate = {}
-        return {
+        out = {
             "valid": bool(result.is_valid),
             "violationCount": len(violations),
             "violations": violations[:20],
@@ -326,5 +338,28 @@ def validate_layout(container_payload: Dict[str, Any], cargo_payload: List[Dict[
             "gateBlockedBy": gate.get("blocked_by") or [],
             "gateWarnings": gate.get("warnings") or [],
         }
+        if include_cavity:
+            try:
+                solver = UnifiedSolver(container)
+                tensors = solver._convert_cargo_skus_to_tensors(cargo)
+                raw = [{
+                    "x": p.position.x, "y": p.position.y, "z": p.position.z,
+                    "dx": p.orientation.dx, "dy": p.orientation.dy, "dz": p.orientation.dz,
+                } for p in placements]
+                cavs = solver._compute_cavity_diagnostics(raw, tensors)
+                totals = {}
+                for c in cavs:
+                    cat = str(c.get("exclusion_category") or "UNKNOWN")
+                    totals[cat] = totals.get(cat, 0.0) + float(c.get("volume") or 0.0)
+                out["cavity"] = {
+                    "totalM3": round(sum(totals.values()), 4),
+                    "abandonedM3": round(totals.get("STRATEGY_ABANDONED", 0.0), 4),
+                    "physicalM3": round(totals.get("PHYSICALLY_UNAVAILABLE", 0.0), 4),
+                    "constraintM3": round(totals.get("CONSTRAINT_EXCLUDED", 0.0), 4),
+                    "count": len(cavs),
+                }
+            except Exception:
+                out["cavity"] = None
+        return out
     except Exception as exc:
         return {"valid": False, "violationCount": 1, "violations": [{"type": "VALIDATION_ERROR", "message": str(exc)}]}

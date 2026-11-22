@@ -729,7 +729,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 return
             validation = validate_layout(
                 body.get('container') or {}, body.get('cargo') or [],
-                body.get('placements') or [],
+                body.get('placements') or [], include_cavity=True,
             )
             session = EDIT_STORE.add_edit_session(body, validation)
             self._send_json(200 if validation.get('valid') else 422, {
@@ -769,6 +769,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 body.get('container') or {},
                 body.get('cargo') or [],
                 body.get('placements') or [],
+                include_cavity=(path_only != '/api/v1/feedback/validate'),
             )
             if path_only == '/api/v1/feedback/validate':
                 self._send_json(200, {'success': True, 'validation': validation})
