@@ -1256,6 +1256,9 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     result['scenario'] = _scenario
                     result['selectionNotes'] = (_rank.get("notes") or []) + _alt_skip_notes
                     result['learningSuggestion'] = _learning
+                    # 生产基线标记：严格 A（门封顺序 + 门区预留 0.82）
+                    result['solverProfile'] = 'STRICT_A'
+                    result.setdefault('metrics', {})['solver_profile'] = 'STRICT_A'
                     loading_result = DEFAULT_LOADING_API.register_solver_output(
                         solution_id, solution, container_spec, cargo_skus,
                         plan_score=_plan_public(_chosen_eval),

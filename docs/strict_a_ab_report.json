@@ -1,0 +1,70 @@
+{
+  "manifest": "14-SKU",
+  "results": [
+    {
+      "variant": "A_strict_a_60s",
+      "time_budget_s": 60.0,
+      "options": {},
+      "elapsed_s": 63.8,
+      "placed": 1588,
+      "utilization_pct": 85.09,
+      "rigid_placed": 1466,
+      "rigid_required": 1471,
+      "rigid_pct": 99.66,
+      "unplaced_by_sku": {
+        "SKU-05": 4,
+        "SKU-07": 1,
+        "SKU-14": 552
+      },
+      "sequence_feasible": true,
+      "gate": "WARN",
+      "gate_blocked_by": [],
+      "gate_warnings": [
+        "DG-016",
+        "DG-020",
+        "DG-021",
+        "DG-014"
+      ],
+      "cavity_total_m3": 8.117,
+      "cavity_abandoned_m3": 4.379,
+      "sku14": 122,
+      "sku05": 96,
+      "sku07": 124
+    },
+    {
+      "variant": "B_strict_a_lns_60s",
+      "time_budget_s": 60.0,
+      "options": {
+        "lns_enabled": true,
+        "lns_budget_s": 60,
+        "lns_rounds": 50
+      },
+      "elapsed_s": 123.9,
+      "placed": 1591,
+      "utilization_pct": 85.14,
+      "rigid_placed": 1466,
+      "rigid_required": 1471,
+      "rigid_pct": 99.66,
+      "unplaced_by_sku": {
+        "SKU-05": 4,
+        "SKU-07": 1,
+        "SKU-14": 549
+      },
+      "sequence_feasible": true,
+      "gate": "WARN",
+      "gate_blocked_by": [],
+      "gate_warnings": [
+        "DG-016",
+        "DG-020",
+        "DG-021",
+        "DG-014"
+      ],
+      "cavity_total_m3": 8.046,
+      "cavity_abandoned_m3": 4.379,
+      "sku14": 125,
+      "sku05": 96,
+      "sku07": 124
+    }
+  ],
+  "note": "controlled A/B on real manifest; not live-user traffic"
+}

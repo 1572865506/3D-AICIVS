@@ -19,6 +19,7 @@ def test_loading_result_exposes_sku_diagnostics():
         "diag_test", solution, container, cargo,
         plan_score={"score": 0}, plans=[], recommended_plan="main",
     )
+    assert result["metrics"]["solver_profile"] == "STRICT_A"
     diag = result["metrics"]["sku_diagnostics"]
     assert set(diag) == {"placed_by_sku", "unplaced_by_sku", "attempts_by_sku", "rejections_by_sku"}
     assert diag["placed_by_sku"].get("A", 0) + diag["unplaced_by_sku"].get("A", 0) == 2

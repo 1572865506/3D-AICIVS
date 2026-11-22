@@ -187,7 +187,8 @@ class LoadingAPIService:
             "plan_group_id": plan_group_id or job_id,
             "learning_suggestion": learning_suggestion,
             "delivery_gate": delivery_gate,
-            "sku_diagnostics": _sku_diagnostics(solution, cargo)},
+            "sku_diagnostics": _sku_diagnostics(solution, cargo),
+            "solver_profile": "STRICT_A"},
             recomposition
         )
         if store_result:

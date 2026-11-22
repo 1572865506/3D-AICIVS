@@ -1,7 +1,7 @@
 # 生产接入评审：人机协同数据飞轮（P0–P3）
 
 > 状态：**评审草案**，未上线。默认所有模型关闭，人工编辑仅本地/内部可用。
-> 关联文档：`docs/HUMAN_IN_THE_LOOP_DATA.md`。
+> 关联文档：`docs/HUMAN_IN_THE_LOOP_DATA.md`、`docs/STRICT_A_PRODUCTION_ACCEPTANCE.md`。
 
 ## 1. 范围
 
