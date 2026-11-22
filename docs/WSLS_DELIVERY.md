@@ -14,6 +14,7 @@ backend/solver_v2/solver/stack_search/
 ├── evaluator.py           # 模板评分
 ├── search_driver.py       # SearchState/ColumnAction + beam/DFS + SolverGate + 居中
 ├── floor_packer.py        # 2D 自由矩形/Guillotine 柱位排布
+├── dynamic_floor.py       # 按自由矩形动态选 base/window/模板
 ├── lns.py                 # 单柱位移除/替换/重建 LNS
 └── service.py             # solve_wsls() opt-in 库入口
 ```
@@ -22,7 +23,7 @@ backend/solver_v2/solver/stack_search/
 
 ```bash
 python -m pytest tests/test_stack_search.py -q
-# 11 passed
+# 12 passed
 ```
 
 原型报告：
@@ -99,12 +100,14 @@ UnifiedSolver._check_candidate_validity_with_reason
 | WSLS（K=3，100 柱） | 192 | 41.02% | valid | REJECT |
 | WSLS（全部主区 SKU，100 柱） | 192 | 41.02% | valid | REJECT |
 | WSLS + 2D Guillotine 地面排布 | 192 | 41.02% | valid | REJECT |
+| WSLS 动态窗口/动态模板 | 430 | 32.60% | valid | REJECT |
 
 结论：
 
 - 不是 `max_columns` 截断；
-- 2D 自由矩形排布也仍只有 32 根柱位/192 箱；
-- 根因是模板 base footprint 与层数组合无法覆盖 702 箱，不是“行 vs 矩形”；
+- 2D 自由矩形排布仍只有 32 根柱位/192 箱；
+- 动态窗口/动态模板把小 footprint 柱位提到 430 箱，但仍低于 baseline 702 箱；
+- 根因是模板 base footprint 与层数组合覆盖不足，不是“行 vs 矩形”；
 - **当前 WSLS 原型不具备 14-SKU 竞争力，不能接生产**；
 - 下一步必须先重写地面 2D 排布 + 动态窗口，而不是继续调模板参数。
 

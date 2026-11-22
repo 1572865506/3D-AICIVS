@@ -29,6 +29,7 @@ def solve_wsls(
     node_budget: int = 500,
     use_lns: bool = True,
     limits: Optional[TemplateLimits] = None,
+    floor_mode: str = "dfs",
 ):
     """运行 WSLS 原型；返回 (state, solution, gate)。失败时 state 为 None。"""
     rem = {c.sku_id: c.quantity.required for c in cargo}
@@ -42,10 +43,30 @@ def solve_wsls(
             limits or TemplateLimits(max_layers=6, max_templates=40, max_branches=4000),
         )
     gate = SolverGate(container, cargo)
-    state = solve_columns_dfs(
-        container, cargo, templates, max_columns=max_columns,
-        node_budget=node_budget, gate=gate,
-    )
+    state = None
+    if floor_mode in ("floor", "dynamic"):
+        try:
+            if floor_mode == "dynamic":
+                from .dynamic_floor import solve_floor_dynamic
+                fs = solve_floor_dynamic(
+                    container, cargo, max_columns=max_columns,
+                    beam_width=beam_width, gate=gate, limits=limits,
+                )
+            else:
+                from .floor_packer import solve_floor
+                fs = solve_floor(
+                    container, cargo, templates, max_columns=max_columns,
+                    beam_width=beam_width, gate=gate,
+                )
+            if fs is not None:
+                state = fs.to_column_state()
+        except Exception:
+            state = None
+    if state is None:
+        state = solve_columns_dfs(
+            container, cargo, templates, max_columns=max_columns,
+            node_budget=node_budget, gate=gate,
+        )
     if state is None:
         state = solve_columns(
             container, cargo, templates, max_columns=max_columns,

@@ -215,3 +215,20 @@ def test_floor_packer_returns_valid_state():
     )
     assert state is not None
     assert state.placements
+
+
+def test_dynamic_floor_packer_synthetic():
+    from backend.solver_v2.solver.stack_search.dynamic_floor import solve_floor_dynamic
+    from backend.solver_v2.solver.stack_search.search_driver import SolverGate
+    raw = [
+        {"sku": "A", "name": "A", "w": 1.0, "d": 1.0, "h": 0.5, "weight": 10, "quantity": 4, "requirement": "随意"},
+        {"sku": "B", "name": "B", "w": 0.5, "d": 0.5, "h": 0.25, "weight": 2, "quantity": 8, "requirement": "随意"},
+    ]
+    container = InputAdapter.parse_container({"code": "T", "usable": {"L": 4.0, "W": 4.0, "H": 2.0}, "maxPayloadKg": 1000})
+    cargo = InputAdapter.parse_cargo_list(raw)
+    state = solve_floor_dynamic(
+        container, cargo, max_columns=20, beam_width=4,
+        gate=SolverGate(container, cargo),
+    )
+    assert state is not None
+    assert state.placements
