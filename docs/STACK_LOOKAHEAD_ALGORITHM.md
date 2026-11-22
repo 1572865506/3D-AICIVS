@@ -588,7 +588,7 @@ python scripts/run_wsls_prototype.py
 - 小柜柱位搜索骨架能产出 placement，并通过 `IndependentGlobalValidator`；
 - 每层 placement 已经接入 `UnifiedSolver._check_candidate_validity_with_reason`（`SolverGate`）；
 - `DeliveryGate` 被真实调用（小合成货量会 REJECT，这是正常门禁行为）；
-- 柱位 beam 与有限 DFS 回溯都已跑通：同一小柜 beam 8 箱、DFS 12 箱；
+- 柱位 beam 与有限 DFS 回溯都已跑通：同一小柜 beam 8 箱 / REJECT，DFS 12 箱 / PASS；
 - 模板数量、分支数、层数有硬上限，未出现组合爆炸。
 
 ### 15.3 尚未完成
@@ -600,7 +600,9 @@ python scripts/run_wsls_prototype.py
 - 默认仍走现有 `UnifiedSolver`，WSLS 不发生产请求。
 
 > 注意：小柜 demo 利用率只有 7% 左右，是因为合成货量很小且柱位排布是骨架；
-> 它只能证明“模板 → 门禁 → 验证器 → gate”链路成立，不能作为效果指标。
+> 它只能证明“模板 → 门禁 → 验证器 → gate”链路成立，不能作为 14-SKU 效果指标。
+> 当前 A/B：baseline 12/WARN，WSLS beam 8/REJECT，WSLS DFS（整柜居中）12/PASS。
+> 同数量但门禁更好，仍不等于 14-SKU 更优。
 
 ### 15.4 下一步（P2/P3）
 

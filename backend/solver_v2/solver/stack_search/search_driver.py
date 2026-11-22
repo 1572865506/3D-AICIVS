@@ -17,6 +17,7 @@ from backend.solver_v2.domain.models import (
 )
 from backend.solver_v2.solver.baseline_solver import SolverSolution, SolverTelemetry
 from backend.solver_v2.validation.delivery_gate import evaluate_delivery
+from backend.solver_v2.loading.sequence_planner import compute_loading_order
 from backend.solver_v2.validation.independent_validator import IndependentGlobalValidator
 
 from .models import StackTemplate
@@ -145,6 +146,34 @@ def _can_fit(state: ColumnState, tpl: StackTemplate, container: ContainerSpec) -
     return state.y + dy <= container.Ly + EPS
 
 
+def _center_state(state: ColumnState, container: ContainerSpec) -> ColumnState:
+    """原型用：把整组柱位平移到柜体中心，避免左侧堆积导致 DG-011。
+
+    只做整体平移，不删箱；平移后仍由验证器/门禁裁决。
+    门区/多站场景不得使用该简化。
+    """
+    if not state.placements:
+        return state
+    xs0 = min(p.position.x for p in state.placements)
+    xs1 = max(p.position.x + p.orientation.dx for p in state.placements)
+    ys0 = min(p.position.y for p in state.placements)
+    ys1 = max(p.position.y + p.orientation.dy for p in state.placements)
+    dx = round((container.Lx - (xs1 - xs0)) / 2.0 - xs0, 4)
+    dy = round((container.Ly - (ys1 - ys0)) / 2.0 - ys0, 4)
+    if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+        return state
+    out = state.clone()
+    out.placements = [
+        Placement(
+            placement_id=p.placement_id, instance_id=p.instance_id, sku_id=p.sku_id,
+            position=Point3D(round(p.position.x + dx, 4), round(p.position.y + dy, 4), p.position.z),
+            orientation=p.orientation, weight_kg=p.weight_kg, context=p.context,
+            step_index=p.step_index,
+        ) for p in state.placements
+    ]
+    return out
+
+
 def _evaluate(state: ColumnState, cargo: Sequence[CargoSKU], container: ContainerSpec) -> Tuple[bool, float, dict]:
     vol = sum(p.orientation.dx * p.orientation.dy * p.orientation.dz for p in state.placements)
     out = SolverSolution(
@@ -154,7 +183,8 @@ def _evaluate(state: ColumnState, cargo: Sequence[CargoSKU], container: Containe
         IndependentGlobalValidator.validate(container, state.placements, cargo),
         SolverTelemetry(runtime_ms=0.0, steps_committed=len(state.placements)),
     )
-    gate = evaluate_delivery(out, cargo, container)
+    seq = compute_loading_order(state.placements, container)
+    gate = evaluate_delivery(out, cargo, container, sequence_report=seq)
     score = out.volume_utilization_pct + 0.05 * sum(1 for p in state.placements)
     return bool(out.validation_result.is_valid), score, gate
 
@@ -203,9 +233,10 @@ def solve_columns(
         states = children[:max(1, beam_width)]
     best: Optional[ColumnState] = None
     for st in states:
-        ok, score, _gate = _evaluate(st, cargo, container)
+        centered = _center_state(st, container)
+        ok, score, _gate = _evaluate(centered, cargo, container)
         if ok and (best is None or score > best.score):
-            best = st
+            best = centered
     return best
 
 
@@ -220,6 +251,8 @@ def to_evaluation(state: ColumnState, cargo: Sequence[CargoSKU], container: Cont
         IndependentGlobalValidator.validate(container, state.placements, cargo),
         SolverTelemetry(runtime_ms=0.0, steps_committed=len(state.placements)),
     )
+    seq = compute_loading_order(state.placements, container)
+    gate = evaluate_delivery(sol, cargo, container, sequence_report=seq)
     return sol, gate, score
 
 
@@ -289,4 +322,6 @@ def solve_columns_dfs(
                 best = st.clone()
 
     dfs(ColumnState(remaining=remaining), 0)
+    if best is not None:
+        best = _center_state(best, container)
     return best

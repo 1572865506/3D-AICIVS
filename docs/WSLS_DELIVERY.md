@@ -1,0 +1,106 @@
+# WSLS 原型交付说明
+
+> 状态：**P1/P2 原型完成，未接入生产**。  
+> 目标不是宣称已解决 14-SKU，而是把“柱位模板 + 2–3 SKU 前瞻 + 门禁 + 回溯”链路做成可运行、可测试、可继续扩展的代码。
+
+## 1. 交付内容
+
+```text
+backend/solver_v2/solver/stack_search/
+├── models.py              # StackTemplate / LayerSpec / TemplateLimits
+├── orientations.py        # 从 CargoSKU 生成允许朝向
+├── window.py              # 2–3 SKU 窗口
+├── template_enumerator.py # 多 base 混合堆叠模板枚举
+├── evaluator.py           # 模板评分
+└── search_driver.py       # 柱位 beam / DFS + SolverGate + 居中
+```
+
+测试：
+
+```bash
+python -m pytest tests/test_stack_search.py -q
+# 8 passed
+```
+
+原型报告：
+
+```bash
+python scripts/run_wsls_prototype.py
+```
+
+方案/算法图：
+
+- `docs/STACK_LOOKAHEAD_ALGORITHM.md`
+- `docs/assets/stack-lookahead-algorithm.png`
+
+## 2. 已证明的能力
+
+### 2.1 混合堆叠模板
+
+14-SKU 覆盖：
+
+| 组 | 模板 | 跨 SKU | 最大层数 | 最大高度 |
+|:---|:---:|:---:|:---:|:---:|
+| 门封刚性（02/03/04） | 40 | 28 | 6 | 2.628m |
+| 主区刚性（05/08/13） | 40 | 38 | 6 | 1.920m |
+| 门封弹性（14/02/03） | 40 | 28 | 6 | 2.662m |
+
+关键点：
+
+- 门封混合模板必须以 SKU-03/04 这类大 footprint 为底；
+- 多 base 枚举已实现，避免“只用 SKU-02 当底”导致 0 混合模板。
+
+### 2.2 逐层真实门禁
+
+`SolverGate` 将每个模板层转成 candidate，调用：
+
+```python
+UnifiedSolver._check_candidate_validity_with_reason
+```
+
+任一层被拒，整根柱位不提交。
+
+### 2.3 柱位搜索
+
+- `solve_columns`：beam 搜索；
+- `solve_columns_dfs`：节点预算 DFS 回溯；
+- 状态 clone 作为快照；
+- 最终过 `IndependentGlobalValidator` + `DeliveryGate + sequence`。
+
+### 2.4 小柜 A/B（仅骨架验证）
+
+同一个小合成货单：
+
+| 方案 | 放置 | 利用率 | Validator | Gate |
+|:---|:---:|:---:|:---:|:---:|
+| 当前 UnifiedSolver | 12 | 7.81% | valid | WARN |
+| WSLS beam | 8 | 7.03% | valid | REJECT |
+| WSLS DFS（整柜居中） | 12 | 7.81% | valid | **PASS** |
+
+解释：
+
+- 这是**极小合成货量**，利用率没有意义；
+- 它证明的是：WSLS 可以产出与 baseline 同数量、但门禁结果更好的布局；
+- 不能据此声称 WSLS 在 14-SKU 更优。
+
+## 3. 未完成/不能声称
+
+- 14-SKU 全柜搜索未接入；
+- 门区/多站/多阶段未接入 WSLS；
+- 柱位地面 2D 排布仍是骨架；
+- LNS 修复未接线；
+- 未做 14-SKU A/B/L3；
+- 默认仍走现有 `UnifiedSolver`，WSLS 不接收生产请求；
+- “整柜居中”只用于原型，不适用于门区/多站。
+
+## 4. 下一步
+
+1. 将 WSLS 接入 14-SKU 主区单断面 A/B；
+2. 加入门区阶段与 Door Closure 模板；
+3. 接 LNS；
+4. 通过 L3/生产评审后再 opt-in。
+
+## 5. 结论
+
+> 已交付一个可运行的 WSLS 原型：模板枚举、窗口、逐层门禁、beam/DFS、验证器/gate 都跑通。  
+> 但它还不是生产算法，也没有证明 14-SKU 提升；下一步必须用真实 14-SKU A/B 决定是否接入。

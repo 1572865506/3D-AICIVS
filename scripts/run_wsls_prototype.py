@@ -20,7 +20,10 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.solver_v2.api.adapter import InputAdapter
 from backend.solver_v2.solver.stack_search import TemplateLimits, enumerate_all_templates, enumerate_templates
+from backend.solver_v2.loading.sequence_planner import compute_loading_order
 from backend.solver_v2.solver.stack_search.search_driver import SolverGate, solve_columns, solve_columns_dfs, to_evaluation
+from backend.solver_v2.solver.unified_solver import UnifiedSolver
+from backend.solver_v2.validation.delivery_gate import evaluate_delivery
 from tests.benchmark_suite import get_benchmark_case_1_14sku
 
 
@@ -68,6 +71,17 @@ def _small_column_demo() -> dict:
         by, "A", ["A", "B"], rem, container_height=2.0,
         limits=TemplateLimits(max_layers=4, max_templates=20, max_branches=1000),
     )
+    baseline = UnifiedSolver(container).solve(cargo, time_budget=3)
+    baseline_gate = evaluate_delivery(
+        baseline, cargo, container,
+        sequence_report=compute_loading_order(baseline.placements, container),
+    )
+    baseline_info = {
+        "placed": baseline.placed_count,
+        "utilization_pct": round(baseline.volume_utilization_pct, 2),
+        "validator_valid": bool(baseline.validation_result.is_valid),
+        "gate": baseline_gate.get("verdict"),
+    }
     state = solve_columns(
         container, cargo, templates, max_columns=4, beam_width=4,
         gate=SolverGate(container, cargo),
@@ -89,6 +103,7 @@ def _small_column_demo() -> dict:
             "gate": dfs_gate.get("verdict"),
         }
     return {
+        "baseline": baseline_info,
         "templates": len(templates),
         "columns": state.columns,
         "placed": len(state.placements),
