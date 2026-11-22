@@ -11183,6 +11183,9 @@
     window.manualEditSuggest = function() {
       if (window.manualEditor) window.manualEditor.suggest();
     };
+    window.manualEditSwapSource = function() {
+      if (window.manualEditor) window.manualEditor.markSwapSource();
+    };
     window.manualEditSetStep = function(v) {
       if (window.manualEditor) window.manualEditor.setStep(v);
     };
@@ -11383,6 +11386,7 @@
     </div>
     <div style="display:flex; gap:6px; margin-bottom:6px;">
       <button class="btn-island-action" onclick="manualEditRotate()" style="flex:1; justify-content:center; background:#fff; border-color:#cbd5e1; color:#475569;">旋转 90°</button>
+      <button class="btn-island-action" onclick="manualEditSwapSource()" style="flex:1; justify-content:center; background:#fff; border-color:#cbd5e1; color:#475569;">设为交换源</button>
       <button class="btn-island-action" onclick="manualEditSuggest()" style="flex:1; justify-content:center; background:#f0fdfa; border-color:#14b8a6; color:#0f766e;">建议</button>
     </div>
     <div id="manual-edit-suggestions" style="font-size:10px; color:#64748b; margin-bottom:6px; min-height:18px;">暂无建议（先选中箱子并点“建议”）</div>

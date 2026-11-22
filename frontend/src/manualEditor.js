@@ -17,6 +17,8 @@
     before: null,
     step: 0.05,
     action: 'move',
+    swapSource: null,
+    swapInfo: null,
     suggestions: [],
     dirty: false,
     saving: false,
@@ -54,14 +56,49 @@
 
   function selectMesh(mesh) {
     if (!mesh) return;
+    if (state.swapInfo) { restoreSwap(); state.dirty = false; }
+    if (state.swapSource && state.swapSource !== mesh) {
+      const src = state.swapSource, dst = mesh;
+      const beforeSrc = poseOf(src), beforeDst = poseOf(dst);
+      const pSrc = poseOf(src), pDst = poseOf(dst);
+      applyPose(src, { ...pSrc, x: pDst.x, y: pDst.y, z: pDst.z });
+      applyPose(dst, { ...pDst, x: pSrc.x, y: pSrc.y, z: pSrc.z });
+      state.swapInfo = { source: src, target: dst, beforeSource: beforeSrc, beforeTarget: beforeDst };
+      state.selected = src;
+      state.before = beforeSrc;
+      state.action = 'swap';
+      state.dirty = true;
+      state.swapSource = null;
+      state.suggestions = [];
+      render();
+      toast('已交换两个箱子的位置，保存时校验', 'info');
+      return;
+    }
     if (state.selected && state.selected !== mesh) restore(state.selected, state.before);
     state.selected = mesh;
     state.before = poseOf(mesh);
     state.action = 'move';
+    state.swapInfo = null;
     state.dirty = false;
     state.suggestions = [];
     render();
     toast(`已选中 ${mesh.userData.sku || 'SKU'}，可微调后保存`, 'info');
+  }
+
+  function markSwapSource() {
+    if (!state.selected) { toast('请先点击一个 3D 箱体', 'warning'); return; }
+    state.swapSource = state.selected;
+    toast('已设为交换源，再点击另一个箱子完成交换', 'info');
+    render();
+  }
+
+  function restoreSwap() {
+    if (!state.swapInfo) return;
+    const info = state.swapInfo;
+    applyPose(info.source, info.beforeSource);
+    applyPose(info.target, info.beforeTarget);
+    state.swapInfo = null;
+    state.swapSource = null;
   }
 
   function nudge(axis, sign) {
@@ -127,7 +164,8 @@
   }
 
   function cancel() {
-    if (state.selected && state.before) restore(state.selected, state.before);
+    if (state.swapInfo) restoreSwap();
+    else if (state.selected && state.before) restore(state.selected, state.before);
     state.selected = null;
     state.before = null;
     state.action = 'move';
@@ -195,10 +233,16 @@
         manifestTotalQty: totalQty,
         manifestTotalCbm: Math.round(totalCbm * 1000) / 1000,
         selectedSku: state.selected.userData.sku || '',
+        swapWithBoxId: state.swapInfo ? (state.swapInfo.target.userData.objectId || '') : '',
+        otherBefore: state.swapInfo ? state.swapInfo.beforeTarget : null,
+        otherAfter: state.swapInfo ? poseOf(state.swapInfo.target) : null,
         container: containerPayload(),
       },
       skuId: state.selected.userData.sku || '',
       boxId: state.selected.userData.objectId || '',
+      swapWithBoxId: state.swapInfo ? (state.swapInfo.target.userData.objectId || '') : '',
+      otherBefore: state.swapInfo ? state.swapInfo.beforeTarget : null,
+      otherAfter: state.swapInfo ? poseOf(state.swapInfo.target) : null,
       before: state.before,
       after,
       reason: (root.document.getElementById('manual-edit-reason') || {}).value || '',
@@ -216,16 +260,17 @@
       if (res.ok && data.accepted) {
         state.before = poseOf(state.selected);
         state.action = 'move';
+        state.swapInfo = null;
         state.dirty = false;
         toast('✅ 人工编辑已通过验证并记录', 'success');
       } else {
-        restore(state.selected, state.before);
+        if (state.swapInfo) restoreSwap(); else restore(state.selected, state.before);
         const msg = data.validation && data.validation.violations && data.validation.violations[0]
           ? data.validation.violations[0].message : '编辑未通过验证';
         toast('❌ ' + msg, 'error');
       }
     } catch (err) {
-      restore(state.selected, state.before);
+      if (state.swapInfo) restoreSwap(); else restore(state.selected, state.before);
       toast('❌ 编辑保存失败：' + (err.message || err), 'error');
     } finally {
       state.saving = false;
@@ -289,9 +334,11 @@
         info.textContent = '点击 3D 箱体选择一个货物';
       } else {
         const pose = poseOf(state.selected);
+        const swap = state.swapInfo ? '<br><span style="color:#0f766e;">已交换：' +
+          (state.swapInfo.target.userData.sku || '') + '</span>' : '';
         info.innerHTML = `<strong>${pose.orientation}</strong><br>` +
           `X ${pose.x.toFixed(3)} · Y ${pose.y.toFixed(3)} · Z ${pose.z.toFixed(3)}<br>` +
-          `尺寸 ${pose.dx.toFixed(3)} × ${pose.dy.toFixed(3)} × ${pose.dz.toFixed(3)} m`;
+          `尺寸 ${pose.dx.toFixed(3)} × ${pose.dy.toFixed(3)} × ${pose.dz.toFixed(3)} m` + swap;
       }
     }
     const applyBtn = p.querySelector('#manual-edit-save');
@@ -299,7 +346,7 @@
   }
 
   return {
-    init: render, toggle, isActive, selectMesh, nudge, rotate, suggest, cancel, save,
+    init: render, toggle, isActive, selectMesh, markSwapSource, nudge, rotate, suggest, cancel, save,
     setStep, render,
     getState: () => ({ ...state, before: state.before ? { ...state.before } : null }),
   };

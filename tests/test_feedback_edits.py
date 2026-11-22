@@ -147,3 +147,13 @@ def test_edit_suggestion_route_and_ui_contract():
     assert "/api/v1/feedback/suggest-edits" in editor
     assert "manualEditSuggest" in index
     assert "/api/v1/feedback/suggest-edits" in server
+
+
+def test_manual_editor_supports_swap_event():
+    root = Path(__file__).resolve().parents[1]
+    editor = (root / "frontend" / "src" / "manualEditor.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    assert "markSwapSource" in editor
+    assert "swapWithBoxId" in editor
+    assert "manualEditSwapSource" in index
+    assert "设为交换源" in index
