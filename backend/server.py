@@ -29,7 +29,7 @@ from backend.api.error_response import classify_api_exception
 from backend.api.security import (
     allowed_cors_origin, is_allowed_static_path, is_authorized)
 from backend.api.admin_api import handle_admin_request
-from backend.feedback import EditStore, validate_layout
+from backend.feedback import EditStore, suggest_edits, validate_layout
 from backend.api.request_limits import (
     MAX_BODY_BYTES, SolveGate, validate_alternative_budget,
     validate_alternative_profiles, validate_alternatives,
@@ -652,6 +652,27 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self._saas_error(400, 'INVALID_INPUT', locale, detail=str(exc))
             return
+        # P3 编辑建议：规则候选 + 独立验证器过滤
+        if path_only == '/api/v1/feedback/suggest-edits':
+            if self._internal_guard():
+                return
+            try:
+                body = self._read_json_body(max_bytes=MAX_BODY_BYTES)
+            except ValueError as exc:
+                too_large = str(exc) == 'PAYLOAD_TOO_LARGE'
+                self._send_json(413 if too_large else 400, {
+                    'success': False, 'code': 'EDIT_INPUT_INVALID',
+                    'error': '请求体过大' if too_large else str(exc),
+                })
+                return
+            result = suggest_edits(
+                body.get('container') or {}, body.get('cargo') or [],
+                body.get('placements') or [], str(body.get('boxId') or body.get('box_id') or ''),
+                step=float(body.get('step') or 0.05),
+            )
+            self._send_json(200, {'success': True, **result})
+            return
+
         # P2 人工编辑：校验 + 记录
         if path_only in ('/api/v1/feedback/validate', '/api/v1/feedback/edits'):
             if self._internal_guard():

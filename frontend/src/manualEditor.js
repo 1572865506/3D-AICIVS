@@ -17,6 +17,7 @@
     before: null,
     step: 0.05,
     action: 'move',
+    suggestions: [],
     dirty: false,
     saving: false,
   };
@@ -58,6 +59,7 @@
     state.before = poseOf(mesh);
     state.action = 'move';
     state.dirty = false;
+    state.suggestions = [];
     render();
     toast(`已选中 ${mesh.userData.sku || 'SKU'}，可微调后保存`, 'info');
   }
@@ -231,6 +233,53 @@
     }
   }
 
+  async function suggest() {
+    if (!state.selected) { toast('请先点击一个 3D 箱体', 'warning'); return; }
+    const boxId = state.selected.userData.objectId || '';
+    const body = {
+      container: containerPayload(), cargo: manifestPayload(),
+      placements: placementsPayload(), boxId, step: state.step,
+    };
+    try {
+      const res = await root.fetch('/api/v1/feedback/suggest-edits', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      state.suggestions = (data.suggestions || []);
+      renderSuggestions();
+      toast(`已生成 ${state.suggestions.length} 条合法建议`, 'info');
+    } catch (err) {
+      toast('建议生成失败：' + (err.message || err), 'error');
+    }
+  }
+
+  function renderSuggestions() {
+    const box = root.document && root.document.getElementById('manual-edit-suggestions');
+    if (!box) return;
+    if (!state.suggestions || !state.suggestions.length) {
+      box.innerHTML = '<span style="color:#94a3b8;">暂无建议（先选中箱子并点“建议”）</span>';
+      return;
+    }
+    box.innerHTML = state.suggestions.map((s, i) => {
+      const p = s.pose || {};
+      const label = String(s.label || s.action || '');
+      return `<button class="btn-chip" data-sug="${i}" style="margin:2px;">${label}</button>`;
+    }).join('');
+    box.querySelectorAll('[data-sug]').forEach(btn => {
+      btn.onclick = () => {
+        const s = state.suggestions[Number(btn.getAttribute('data-sug'))];
+        if (s && s.pose) {
+          applyPose(state.selected, s.pose);
+          state.action = s.action || 'move';
+          state.dirty = true;
+          render();
+          toast('已应用建议，保存时校验', 'info');
+        }
+      };
+    });
+  }
+
   function render() {
     const p = panel();
     if (!p) return;
@@ -250,7 +299,7 @@
   }
 
   return {
-    init: render, toggle, isActive, selectMesh, nudge, rotate, cancel, save,
+    init: render, toggle, isActive, selectMesh, nudge, rotate, suggest, cancel, save,
     setStep, render,
     getState: () => ({ ...state, before: state.before ? { ...state.before } : null }),
   };

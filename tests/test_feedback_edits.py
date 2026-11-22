@@ -120,3 +120,30 @@ def test_manual_editor_supports_rotation_event():
     assert "UPRIGHT_ROTATED" in editor or "_ROTATED" in editor
     assert "manualEditRotate" in index
     assert "旋转 90°" in index
+
+
+def test_suggest_edits_only_returns_valid_candidates():
+    from backend.feedback import suggest_edits
+    placements = [_placement(0, 0, 0), _placement(0.6, 0, 0)]
+    result = suggest_edits(CONTAINER, CARGO, placements, "p_0_0_0", step=0.05)
+    assert result["enabled"] is True
+    assert result["suggestions"]
+    for sug in result["suggestions"]:
+        assert sug["validation"]["valid"] is True
+
+
+def test_suggest_edits_handles_missing_box():
+    from backend.feedback import suggest_edits
+    result = suggest_edits(CONTAINER, CARGO, [_placement(0, 0, 0)], "missing")
+    assert result["enabled"] is False
+    assert result["suggestions"] == []
+
+
+def test_edit_suggestion_route_and_ui_contract():
+    root = Path(__file__).resolve().parents[1]
+    editor = (root / "frontend" / "src" / "manualEditor.js").read_text(encoding="utf-8")
+    index = (root / "index.html").read_text(encoding="utf-8")
+    server = (root / "backend" / "server.py").read_text(encoding="utf-8")
+    assert "/api/v1/feedback/suggest-edits" in editor
+    assert "manualEditSuggest" in index
+    assert "/api/v1/feedback/suggest-edits" in server
