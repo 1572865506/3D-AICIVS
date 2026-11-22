@@ -364,6 +364,9 @@ telemetry.rejections_by_sku[sku_id]      # {reason: count}
 | SKU-07 | 124/125 | 58,262 | COLLISION 57,168 / SUPPORT 949 |
 | SKU-14 | 122/674 | 321,998 | COLLISION 316,494 / SUPPORT 904 / CONSTRAINT 4,368 |
 
+局部交换实验：针对 SKU-05 未装 4 件，扫描有支撑候选、仅移除弹性占位箱（≤4 个），再完整验证；结果 **0 件可修复**。
+说明当前布局下这 4 件是结构性缺口，不是“少试了几次”。
+
 这证明：
 
 - 未装不是“拒绝一次就丢弃”；
