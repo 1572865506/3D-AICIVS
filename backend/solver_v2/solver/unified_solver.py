@@ -2224,9 +2224,8 @@ class UnifiedSolver:
                     is_door_sku = (c.zone_preference == UniversalZone.DOOR or "门" in (getattr(c, 'raw_requirement', '') or ''))
                     if is_door_zone and not is_door_sku:
                         continue
-                    if (getattr(self, "_door_seal_confine", False)
-                            and not getattr(self, "_door_contiguous_mode", False)
-                            and is_door_sku and not getattr(c, 'is_elastic', False)
+                    if (not getattr(self, "_door_contiguous_mode", False)
+                            and is_door_sku
                             and getattr(self, "_door_lockout_x", None) is not None
                             and ax < self._door_lockout_x - 1e-4):
                         continue
@@ -2234,7 +2233,7 @@ class UnifiedSolver:
                         continue
 
                     for o in self._get_permitted_orientations(c):
-                        max_x_bound = (self.cL - 0.04) if is_door_sku or not has_door_skus else hard_door_lockout_x
+                        max_x_bound = (self.cL - 0.04) if is_door_sku or not has_door_skus else getattr(self, "_door_lockout_x", hard_door_lockout_x)
                         max_y_bound = self.cW - 0.02
                         max_z_bound = self.cH - 0.03
                         if (ax + o.dx > max_x_bound + 1e-4 or
@@ -3321,16 +3320,19 @@ class UnifiedSolver:
                 or "门" in (getattr(c_sku, "raw_requirement", "") or "")
             )
             if not is_door_sku:
-                door_zone_len = getattr(self, "_actual_door_zone_len", getattr(self.container, "door_zone_length_m", 0.20) or 0.20)
-                door_lockout_x = round(self.cL - door_zone_len, 4)
+                # 非门货不得进入整个门区预留段（而不仅是最后 0.2m），
+                # 否则会排到门封件之后装载，违反“封柜门最后装”的作业顺序。
+                door_lockout_x = getattr(self, "_door_lockout_x", None)
+                if door_lockout_x is None:
+                    door_zone_len = getattr(self, "_actual_door_zone_len",
+                                            getattr(self.container, "door_zone_length_m", 0.20) or 0.20)
+                    door_lockout_x = round(self.cL - door_zone_len, 4)
                 if cand["x"] + cand["dx"] > door_lockout_x + eps:
                     self._record_rejection("DOOR_ZONE_VIOLATION")
                     return False
-            elif (getattr(self, "_door_seal_confine", False)
-                  and not getattr(self, "_door_contiguous_mode", False)
-                  and not getattr(c_sku, "is_elastic", False)):
-                # 封柜门语义：刚性封门件必须在门区预留段内（不被回填到柜尾/中部）
-                # 低装载连续模式下例外：货量不足以填到门区时，封门货允许从当前前沿连续摆放
+            elif not getattr(self, "_door_contiguous_mode", False):
+                # 封柜门语义（业务硬约束）：所有门封件（含弹性薄板）必须在门区预留段内，
+                # 不允许回填到柜尾/中部；低装载连续模式仅在“非门货已全部放完”时开启。
                 _door_start = getattr(self, "_door_lockout_x", None)
                 if _door_start is not None and cand["x"] + cand["dx"] < _door_start - eps:
                     self._record_rejection("DOOR_SEAL_OUTSIDE_DOOR")
