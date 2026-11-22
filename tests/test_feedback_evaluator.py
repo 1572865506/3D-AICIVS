@@ -1,0 +1,49 @@
+"""反馈评估器：候选选择/编辑事件量化回归。"""
+
+from __future__ import annotations
+
+from scripts.evaluate_feedback import summarize_edits, summarize_plan_feedback
+
+
+def _plan_rows():
+    rows = []
+    for g in range(2):
+        rows.append({
+            "group_id": f"g{g}", "candidate_key": "main", "label": 0,
+            "features": {"utilization": 90.0, "gateVerdict": "WARN", "recommended": True},
+        })
+        rows.append({
+            "group_id": f"g{g}", "candidate_key": "alt", "label": 1,
+            "features": {"utilization": 93.0, "gateVerdict": "PASS", "recommended": False},
+        })
+    return rows
+
+
+def test_summarize_plan_feedback_detects_uplift_and_disagreement():
+    result = summarize_plan_feedback(_plan_rows())
+    assert result["groups_with_choice"] == 2
+    assert result["agreement_rate"] == 0.0
+    assert result["chosen_avg_utilization"] == 93.0
+    assert result["system_avg_utilization"] == 90.0
+    assert result["utilization_uplift"] == 3.0
+    assert result["chosen_gate_counts"]["PASS"] == 2
+
+
+def test_summarize_edits_counts_acceptance_and_actions():
+    rows = [
+        {"action": "move", "accepted": True},
+        {"action": "swap", "accepted": False},
+        {"action": "move", "accepted": True},
+    ]
+    result = summarize_edits(rows)
+    assert result["events"] == 3
+    assert result["accepted"] == 2
+    assert result["acceptance_rate"] == 0.6667
+    assert result["action_counts"] == {"move": 2, "swap": 1}
+
+
+def test_summarize_empty_inputs_are_safe():
+    result = summarize_plan_feedback([])
+    assert result["groups_with_choice"] == 0
+    assert result["agreement_rate"] is None
+    assert summarize_edits([])["acceptance_rate"] is None
