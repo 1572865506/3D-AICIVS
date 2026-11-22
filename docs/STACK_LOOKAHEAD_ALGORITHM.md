@@ -605,6 +605,7 @@ python scripts/run_wsls_prototype.py
 > 它只能证明“模板 → 门禁 → 验证器 → gate”链路成立，不能作为 14-SKU 效果指标。
 > 当前 A/B：baseline 12/WARN，WSLS beam 8/REJECT，WSLS DFS（整柜居中）12/PASS。
 > 同数量但门禁更好，仍不等于 14-SKU 更优。
+> 14-SKU 主区 A/B：baseline 702 箱 / 71.64%，WSLS 192 箱 / 41.02%；当前原型不具备竞争力。
 
 ### 15.4 下一步（P2/P3）
 

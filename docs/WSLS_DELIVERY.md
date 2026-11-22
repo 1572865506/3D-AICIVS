@@ -87,9 +87,27 @@ UnifiedSolver._check_candidate_validity_with_reason
 - 它证明的是：WSLS 可以产出与 baseline 同数量、但门禁结果更好的布局；
 - 不能据此声称 WSLS 在 14-SKU 更优。
 
+## 2.5 14-SKU 主区 A/B（负结果）
+
+把严格 A 的主区单独取出（L=8.272m，仅主区 SKU），同一门禁/验证器：
+
+| 方案 | 放置 | 利用率 | Validator | Gate |
+|:---|:---:|:---:|:---:|:---:|
+| 当前 UnifiedSolver | **702** | **71.64%** | valid | REJECT |
+| WSLS（K=3，12 柱） | 72 | 16.38% | valid | REJECT |
+| WSLS（K=3，100 柱） | 192 | 41.02% | valid | REJECT |
+| WSLS（全部主区 SKU，100 柱） | 192 | 41.02% | valid | REJECT |
+
+结论：
+
+- 不是 `max_columns` 截断；
+- 是柱位地面排布/模板覆盖不足，WSLS 只能放少量柱位；
+- **当前 WSLS 原型不具备 14-SKU 竞争力，不能接生产**；
+- 下一步必须先重写地面 2D 排布 + 动态窗口，而不是继续调模板参数。
+
 ## 3. 未完成/不能声称
 
-- 14-SKU 全柜搜索未接入；
+- 14-SKU 主区 A/B 已失败（192 vs 702）；全柜搜索未接入；
 - 门区/多站/多阶段未接入 WSLS；
 - 柱位地面 2D 排布仍是骨架；
 - LNS 修复未接线；
