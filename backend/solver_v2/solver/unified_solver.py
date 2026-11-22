@@ -1363,7 +1363,10 @@ class UnifiedSolver:
         cross_sec = self.cW * (self.cH - 0.04)
         rigid_door_group = [c for c in door_group if not getattr(c, 'is_elastic', False)]
         door_vol = sum(c.volume_m3 * remaining_qty[c.sku_id] for c in rigid_door_group)
-        est_door_dx = math.ceil((door_vol / max(0.1, cross_sec * 0.75)) * 100) / 100.0 if rigid_door_group else 0.0
+        # 严格 A：门区只预留给“刚性门封必需件”；可选弹性门封不作为预留依据。
+        # 0.85 为 14-SKU 严格 A 实测最优（0.80/0.82/0.85/0.87/0.90/0.95 对照），
+        # 预留过大挤压主区，过小则刚性门封装不下。
+        est_door_dx = math.ceil((door_vol / max(0.1, cross_sec * 0.85)) * 100) / 100.0 if rigid_door_group else 0.0
         door_reserve_ratio = trial_cfg.get("door_reserve_ratio", None)
         if door_group:
             # Discrete modular reservation: calculate discrete thickness of door SKUs (prioritizing rigid ones)
