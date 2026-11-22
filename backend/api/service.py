@@ -77,6 +77,23 @@ class LoadingJobStore:
         return evicted
 
 
+def _sku_diagnostics(solution, cargo):
+    """把 per-SKU 尝试/拒绝/未装从 telemetry/placements 汇总到 API metrics。"""
+    from collections import Counter
+    placed = Counter(p.sku_id for p in solution.placements)
+    required = {c.sku_id: c.quantity.required for c in cargo}
+    telemetry = getattr(solution, "telemetry", None)
+    return {
+        "placed_by_sku": dict(placed),
+        "unplaced_by_sku": {sid: max(0, required.get(sid, 0) - placed.get(sid, 0))
+                            for sid in required},
+        "attempts_by_sku": dict(getattr(telemetry, "attempts_by_sku", {}) or {}),
+        "rejections_by_sku": {
+            k: dict(v) for k, v in (getattr(telemetry, "rejections_by_sku", {}) or {}).items()
+        },
+    }
+
+
 def build_loading_result(job_id,container,cargo,placements,plan,repair_result=None,solver_metrics=None,recomposition=None):
     final_plan=repair_result.updated_loading_plan if repair_result and repair_result.repaired else plan
     repair_groups=repair_result.groups if repair_result and repair_result.repaired else []
@@ -169,7 +186,8 @@ class LoadingAPIService:
             "recommended_plan": recommended_plan,
             "plan_group_id": plan_group_id or job_id,
             "learning_suggestion": learning_suggestion,
-            "delivery_gate": delivery_gate},
+            "delivery_gate": delivery_gate,
+            "sku_diagnostics": _sku_diagnostics(solution, cargo)},
             recomposition
         )
         if store_result:
