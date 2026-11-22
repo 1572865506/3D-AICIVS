@@ -33,6 +33,7 @@
 
   const state = {
     solutionId: '',
+    chosenPlanKey: '',
     rating: 'GOLD', // 'GOLD' | 'SILVER' | 'REJECT'
     score: 92,
     selectedTags: new Set(['EXPERT_APPROVED']),
@@ -51,6 +52,92 @@
       return root.stateManager.solutionId;
     }
     return `sol_${Date.now()}`;
+  }
+
+  function getCandidatePlans() {
+    const result = root.lastLoadingResult || {};
+    return Array.isArray(result.plans) ? result.plans : [];
+  }
+
+  function candidateSummary(plan) {
+    return {
+      key: plan.key || '',
+      label: plan.label || '',
+      profile: plan.profile || '',
+      recommended: Boolean(plan.recommended),
+      score: plan.score ?? null,
+      grade: plan.grade || '',
+      utilization: plan.utilization ?? null,
+      placedCount: plan.placedCount ?? null,
+      rigidRatioPct: plan.rigidRatioPct ?? null,
+      gateVerdict: plan.gateVerdict || '',
+      planQualityScore: plan.planQualityScore ?? null,
+    };
+  }
+
+  function getManifestFeatures() {
+    const manifest = root.activeManifest
+      || (root.stateManager && root.stateManager.activeManifest)
+      || [];
+    if (!Array.isArray(manifest) || !manifest.length) return null;
+    let totalQty = 0, totalCbm = 0, panels = 0, fragile = 0;
+    manifest.forEach(item => {
+      const qty = Number(item.quantity || item.qty || 0);
+      const w = Number(item.w || item.length || 0);
+      const d = Number(item.d || item.depth || item.width || 0);
+      const h = Number(item.h || item.height || 0);
+      totalQty += qty;
+      totalCbm += w * d * h * qty;
+      if (Math.min(w, d, h) > 0 && Math.min(w, d, h) <= 0.10) panels += qty;
+      const name = String(item.name || item.sku || '');
+      if (/玻璃|易碎|fragile|glass/i.test(name)) fragile += qty;
+    });
+    const spec = root.currentSpec || {};
+    return {
+      skuCount: manifest.length,
+      totalQty,
+      totalCbm: Math.round(totalCbm * 1000) / 1000,
+      panelQty: panels,
+      panelRatio: totalQty ? Math.round(panels / totalQty * 10000) / 10000 : 0,
+      fragileQty: fragile,
+      containerCode: spec.code || '',
+      intL: spec.intL ?? null,
+      intW: spec.intW ?? null,
+      intH: spec.intH ?? null,
+    };
+  }
+
+  function syncPlanSelector() {
+    const sel = root.document && root.document.getElementById('expert-chosen-plan');
+    if (!sel) return;
+    const plans = getCandidatePlans();
+    if (!plans.length) {
+      sel.innerHTML = '<option value="">当前方案</option>';
+      sel.disabled = true;
+      state.chosenPlanKey = state.chosenPlanKey || '';
+      return;
+    }
+    sel.disabled = false;
+    const recommended = root.lastLoadingResult && root.lastLoadingResult.recommendedPlanKey;
+    const valid = plans.some(p => p.key === state.chosenPlanKey);
+    if (!valid) {
+      const preferred = plans.find(p => p.key === recommended) || plans.find(p => p.recommended) || plans[0];
+      state.chosenPlanKey = preferred ? preferred.key : '';
+    }
+    sel.innerHTML = plans.map(p => {
+      const label = String(p.label || p.key || '').replace(/[<>&"]/g, '');
+      const util = p.utilization == null ? '—' : Number(p.utilization).toFixed(2) + '%';
+      const gate = p.gateVerdict || '—';
+      return `<option value="${String(p.key || '').replace(/"/g, '&quot;')}">${label} · ${util} · ${gate}</option>`;
+    }).join('');
+    sel.value = state.chosenPlanKey;
+    sel.onchange = () => {
+      state.chosenPlanKey = sel.value;
+      const hint = root.document.getElementById('expert-plan-hint');
+      if (hint) hint.textContent = '已选择候选：' + (sel.options[sel.selectedIndex] || {}).text;
+    };
+    const hint = root.document.getElementById('expert-plan-hint');
+    if (hint && sel.selectedIndex >= 0) hint.textContent = '当前选择：' + sel.options[sel.selectedIndex].text;
   }
 
   function getAnnotationApiUrl() {
@@ -123,6 +210,7 @@
     if (!keepSolution) {
       state.solutionId = '';
     }
+    state.chosenPlanKey = '';
     state.rating = 'GOLD';
     state.score = 92;
     state.selectedTags = new Set(['EXPERT_APPROVED']);
@@ -194,8 +282,13 @@
     updateUI();
 
     const solId = state.solutionId || getCurrentSolutionId();
+    const plans = getCandidatePlans().map(candidateSummary);
     const payload = {
       solutionId: solId,
+      chosenPlanKey: state.chosenPlanKey || '',
+      recommendedPlanKey: (root.lastLoadingResult && root.lastLoadingResult.recommendedPlanKey) || '',
+      plans,
+      manifestFeatures: getManifestFeatures(),
       rating: state.rating,
       score: state.score,
       tags: Array.from(state.selectedTags),
@@ -267,6 +360,7 @@
    * Syncs state with DOM elements and applies clear visual active styling.
    */
   function updateUI() {
+    syncPlanSelector();
     const elRatingGold = document.getElementById('expert-rate-gold');
     const elRatingSilver = document.getElementById('expert-rate-silver');
     const elRatingReject = document.getElementById('expert-rate-reject');
@@ -355,6 +449,10 @@
       selectedTags: Array.from(state.selectedTags),
     }),
     setRating,
+    setChosenPlan: (key) => {
+      state.chosenPlanKey = String(key || '');
+      updateUI();
+    },
     setScore: (score) => {
       state.score = Math.max(0, Math.min(100, Number(score)));
       updateUI();

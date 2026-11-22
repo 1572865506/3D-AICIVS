@@ -2702,7 +2702,16 @@
           <div id="expert-defects-list" style="max-height:85px; overflow-y:auto; border:1px dashed var(--slate-300); border-radius:8px; padding:4px 6px; background:#fafafa;"></div>
         </div>
 
-        <!-- 5. Expert Notes -->
+        <!-- 5. Candidate Plan Selection -->
+        <div style="margin-bottom: 8px;">
+          <div style="font-size:10px; font-weight:800; color:var(--slate-600); margin-bottom:3px;">候选方案选择（用于训练排序模型）</div>
+          <select id="expert-chosen-plan" onchange="setExpertChosenPlan(this.value)" style="width:100%; border-radius:8px; border:1.5px solid #cbd5e1; padding:6px; font-size:11px; background:#ffffff; color:#0f172a;">
+            <option value="">当前方案</option>
+          </select>
+          <div id="expert-plan-hint" style="font-size:10px; color:#64748b; margin-top:3px;">选择你认可/可交付的候选方案</div>
+        </div>
+
+        <!-- 6. Expert Notes -->
         <div>
           <div style="font-size:10px; font-weight:800; color:var(--slate-600); margin-bottom:3px;">评审批注与修改建议</div>
           <textarea id="expert-notes-input" placeholder="请记录驳回原因 (如内部蜂窝空洞、烟囱单列易倒、下层悬空) 或金牌示范依据..." style="width:100%; height:55px; border-radius:8px; border:1.5px solid #cbd5e1; padding:6px; font-size:11px; font-family:inherit; resize:none;" oninput="setExpertNotes(this.value)"></textarea>
@@ -11144,6 +11153,10 @@
 
     window.setExpertRating = function(r) {
       if (window.expertAnnotation) window.expertAnnotation.setRating(r);
+    };
+
+    window.setExpertChosenPlan = function(key) {
+      if (window.expertAnnotation) window.expertAnnotation.setChosenPlan(key);
     };
 
     window.setExpertScore = function(s) {
