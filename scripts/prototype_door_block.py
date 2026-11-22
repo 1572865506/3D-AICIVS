@@ -81,15 +81,34 @@ def main() -> int:
 
     lower_boxes = [_box(p) for p in lower_shifted]
     supported_upper = []
+    placed_boxes = list(lower_boxes)
     for p in upper_shifted:
-        c = _box(p)
-        area = max(1e-9, (c[3] - c[0]) * (c[4] - c[1]))
-        contact = 0.0
+        # 按该 SKU-14 的实际 x/y 找下方支撑面；从高到低尝试，取第一个不碰撞的支撑高度。
+        x0, y0 = p.position.x, p.position.y
+        x1, y1 = x0 + p.orientation.dx, y0 + p.orientation.dy
+        area = max(1e-9, (x1 - x0) * (y1 - y0))
+        surface = {}
         for b in lower_boxes:
-            if abs(b[5] - c[2]) <= 2e-3:
-                contact += _overlap(c[0], c[3], b[0], b[3]) * _overlap(c[1], c[4], b[1], b[4])
-        if contact / area >= 0.70:
-            supported_upper.append(p)
+            if _overlap(x0, x1, b[0], b[3]) <= 0 or _overlap(y0, y1, b[1], b[4]) <= 0:
+                continue
+            top = round(b[5], 4)
+            surface[top] = surface.get(top, 0.0) + _overlap(x0, x1, b[0], b[3]) * _overlap(y0, y1, b[1], b[4])
+        candidates = sorted((z for z, a in surface.items() if a / area >= 0.70), reverse=True)
+        for z in candidates:
+            if z + p.orientation.dz > container.Lz + 1e-4:
+                continue
+            c = (x0, y0, z, x1, y1, z + p.orientation.dz)
+            collision = any(
+                _overlap(c[0], c[3], b[0], b[3]) > 1e-4
+                and _overlap(c[1], c[4], b[1], b[4]) > 1e-4
+                and _overlap(c[2], c[5], b[2], b[5]) > 1e-4
+                for b in placed_boxes
+            )
+            if collision:
+                continue
+            supported_upper.append(_shift(p, dx=0.0, dz=z))
+            placed_boxes.append(c)
+            break
     door_block = lower_shifted + supported_upper
     placements = main + door_block
 
