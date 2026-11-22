@@ -20,12 +20,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from backend.solver_v2.api.adapter import InputAdapter
+from backend.solver_v2.solver.baseline_solver import SolverSolution, SolverTelemetry
 from backend.solver_v2.domain.models import (
     Orientation3D,
     Placement,
     PlacementContext,
     Point3D,
 )
+from backend.solver_v2.validation.delivery_gate import evaluate_delivery
 from backend.solver_v2.validation.independent_validator import IndependentGlobalValidator
 
 DEFAULT_DB = "data/feedback.db"
@@ -161,11 +163,28 @@ def validate_layout(container_payload: Dict[str, Any], cargo_payload: List[Dict[
              "message": str(v.message), "sku_id": getattr(v, "sku_id", "")}
             for v in (result.violations or [])
         ]
+        volume = sum(p.orientation.dx * p.orientation.dy * p.orientation.dz for p in placements)
+        util = round(100.0 * volume / max(1e-9, container.volume), 2)
+        gate = {}
+        try:
+            solution = SolverSolution(
+                "SUCCESS" if result.is_valid else "INVALID",
+                container, placements, len(placements),
+                max(0, sum(c.quantity.required for c in cargo) - len(placements)),
+                util, sum(p.weight_kg for p in placements), result,
+                SolverTelemetry(runtime_ms=0.0, steps_committed=len(placements)),
+            )
+            gate = evaluate_delivery(solution, cargo, container)
+        except Exception:
+            gate = {}
         return {
             "valid": bool(result.is_valid),
             "violationCount": len(violations),
             "violations": violations[:20],
-            "utilizationPct": round(100.0 * sum(p.orientation.dx * p.orientation.dy * p.orientation.dz for p in placements) / max(1e-9, container.volume), 2),
+            "utilizationPct": util,
+            "gateVerdict": gate.get("verdict"),
+            "gateBlockedBy": gate.get("blocked_by") or [],
+            "gateWarnings": gate.get("warnings") or [],
         }
     except Exception as exc:
         return {"valid": False, "violationCount": 1, "violations": [{"type": "VALIDATION_ERROR", "message": str(exc)}]}

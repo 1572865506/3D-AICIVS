@@ -86,12 +86,14 @@ def summarize_edits(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     items = list(rows)
     accepted = [r for r in items if r.get("accepted")]
     actions = Counter(str(r.get("action") or "") for r in items)
+    gates = Counter(((r.get("validation") or {}).get("gateVerdict") or "UNKNOWN") for r in items)
     return {
         "events": len(items),
         "accepted": len(accepted),
         "rejected": len(items) - len(accepted),
         "acceptance_rate": round(len(accepted) / len(items), 4) if items else None,
         "action_counts": dict(actions),
+        "gate_counts": dict(gates),
     }
 
 

@@ -31,15 +31,16 @@ def test_summarize_plan_feedback_detects_uplift_and_disagreement():
 
 def test_summarize_edits_counts_acceptance_and_actions():
     rows = [
-        {"action": "move", "accepted": True},
-        {"action": "swap", "accepted": False},
-        {"action": "move", "accepted": True},
+        {"action": "move", "accepted": True, "validation": {"gateVerdict": "WARN"}},
+        {"action": "swap", "accepted": False, "validation": {"gateVerdict": "REJECT"}},
+        {"action": "move", "accepted": True, "validation": {"gateVerdict": "WARN"}},
     ]
     result = summarize_edits(rows)
     assert result["events"] == 3
     assert result["accepted"] == 2
     assert result["acceptance_rate"] == 0.6667
     assert result["action_counts"] == {"move": 2, "swap": 1}
+    assert result["gate_counts"] == {"WARN": 2, "REJECT": 1}
 
 
 def test_summarize_empty_inputs_are_safe():

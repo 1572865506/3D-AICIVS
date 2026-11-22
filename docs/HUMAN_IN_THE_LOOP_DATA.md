@@ -49,7 +49,7 @@
 - `sku_id`、`box_id`；
 - `before_json` / `after_json`；
 - `context_json`：货单特征、柜型、交换对象等；
-- `validation_json`：独立验证器结果；
+- `validation_json`：独立验证器结果 + 交付门禁 verdict（PASS/WARN/REJECT）；
 - `accepted`：是否通过验证并保留；
 - `operator`、`created_at`。
 
@@ -93,6 +93,7 @@ python scripts/evaluate_feedback.py
 - 编辑：
   - 接受率、动作分布；
   - 自动方案 → 人工最终方案的利用率/刚性率/gate 变化；
+  - 编辑事件的 gate 分布（PASS/WARN/REJECT）；
   - 平均编辑次数/耗时。
 - 最终目标：
   - 加权综合利用率 ≥95%（按体积/货值/客户权重）；
