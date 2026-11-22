@@ -77,3 +77,36 @@ def test_manual_editor_contract_and_feedback_endpoint():
     assert 'id="manual-edit-panel"' in index
     assert "toggleManualEdit" in index
     assert "manualEditNudge" in index
+
+
+def test_edit_store_persists_context(tmp_path: Path):
+    store = EditStore(str(tmp_path / "feedback.db"))
+    try:
+        event = store.add_event({
+            "planId": "p2", "action": "move", "skuId": "A",
+            "before": {"x": 0.0}, "after": {"x": 0.05},
+            "context": {"manifestSkuCount": 15, "selectedSku": "A"},
+        }, {"valid": True})
+        assert event["context"]["manifestSkuCount"] == 15
+    finally:
+        store.close()
+
+
+def test_build_edit_dataset_rows_delta():
+    from scripts.build_edit_dataset import build_rows
+    rows = build_rows([{
+        "id": "e1", "plan_id": "p1", "action": "move", "sku_id": "A",
+        "before": {"x": 0.0, "y": 0.0, "z": 0.0},
+        "after": {"x": 0.05, "y": 0.0, "z": 0.02},
+        "accepted": True, "validation": {"valid": True},
+    }])
+    assert rows[0]["delta"]["x"] == 0.05
+    assert rows[0]["delta"]["z"] == 0.02
+    assert rows[0]["accepted"] is True
+
+
+def test_manual_editor_sends_context():
+    root = Path(__file__).resolve().parents[1]
+    editor = (root / "frontend" / "src" / "manualEditor.js").read_text(encoding="utf-8")
+    assert "manifestSkuCount" in editor
+    assert "context:" in editor

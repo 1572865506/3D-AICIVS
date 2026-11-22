@@ -55,6 +55,7 @@ class EditStore:
                     after_json TEXT,
                     reason TEXT NOT NULL DEFAULT '',
                     validation_json TEXT,
+                    context_json TEXT,
                     accepted INTEGER NOT NULL DEFAULT 0,
                     operator TEXT NOT NULL DEFAULT '',
                     created_at REAL NOT NULL
@@ -62,7 +63,13 @@ class EditStore:
                 """
             )
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_edit_plan ON edit_events(plan_id, created_at)")
+            self._ensure_column("edit_events", "context_json", "TEXT")
             self._conn.commit()
+
+    def _ensure_column(self, table: str, column: str, ddl: str) -> None:
+        cols = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+        if column not in cols:
+            self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
     def close(self) -> None:
         with self._lock:
@@ -81,14 +88,15 @@ class EditStore:
             "after_json": json.dumps(event.get("after"), ensure_ascii=False) if event.get("after") is not None else None,
             "reason": str(event.get("reason") or ""),
             "validation_json": json.dumps(validation, ensure_ascii=False) if validation is not None else None,
+            "context_json": json.dumps(event.get("context"), ensure_ascii=False) if event.get("context") is not None else None,
             "accepted": 1 if accepted else 0,
             "operator": str(event.get("operator") or ""),
             "created_at": time.time(),
         }
         with self._lock:
             self._conn.execute(
-                "INSERT INTO edit_events (id,plan_id,action,sku_id,box_id,before_json,after_json,reason,validation_json,accepted,operator,created_at) "
-                "VALUES (:id,:plan_id,:action,:sku_id,:box_id,:before_json,:after_json,:reason,:validation_json,:accepted,:operator,:created_at)",
+                "INSERT INTO edit_events (id,plan_id,action,sku_id,box_id,before_json,after_json,reason,validation_json,context_json,accepted,operator,created_at) "
+                "VALUES (:id,:plan_id,:action,:sku_id,:box_id,:before_json,:after_json,:reason,:validation_json,:context_json,:accepted,:operator,:created_at)",
                 row,
             )
             self._conn.commit()
@@ -111,7 +119,7 @@ class EditStore:
     @staticmethod
     def _row(row: Any) -> Dict[str, Any]:
         data = dict(row)
-        for key in ("before_json", "after_json", "validation_json"):
+        for key in ("before_json", "after_json", "validation_json", "context_json"):
             raw = data.get(key)
             if isinstance(raw, str) and raw:
                 try:

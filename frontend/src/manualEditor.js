@@ -145,9 +145,19 @@
     const planId = (root.lastLoadingResult && (root.lastLoadingResult.solutionId || root.lastLoadingResult.id))
       || (root.activeLoadingJobId || '');
     const after = poseOf(state.selected);
+    const cargo = manifestPayload();
+    const totalQty = cargo.reduce((n, c) => n + Number(c.quantity || 0), 0);
+    const totalCbm = cargo.reduce((n, c) => n + Number(c.w) * Number(c.d) * Number(c.h) * Number(c.quantity || 0), 0);
     const body = {
       planId,
       action: action || (state.dirty ? 'move' : 'lock'),
+      context: {
+        manifestSkuCount: cargo.length,
+        manifestTotalQty: totalQty,
+        manifestTotalCbm: Math.round(totalCbm * 1000) / 1000,
+        selectedSku: state.selected.userData.sku || '',
+        container: containerPayload(),
+      },
       skuId: state.selected.userData.sku || '',
       boxId: state.selected.userData.objectId || '',
       before: state.before,
@@ -155,7 +165,7 @@
       reason: (root.document.getElementById('manual-edit-reason') || {}).value || '',
       operator: 'manual-editor',
       container: containerPayload(),
-      cargo: manifestPayload(),
+      cargo,
       placements: placementsPayload(),
     };
     try {
