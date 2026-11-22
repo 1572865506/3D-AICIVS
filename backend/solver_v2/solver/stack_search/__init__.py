@@ -6,8 +6,9 @@
 from .models import LayerSpec, StackTemplate, TemplateLimits
 from .template_enumerator import enumerate_all_templates, enumerate_templates
 from .window import Window, select_window
+from .service import solve_wsls
 
 __all__ = [
     "LayerSpec", "StackTemplate", "TemplateLimits",
-    "enumerate_templates", "enumerate_all_templates", "Window", "select_window",
+    "enumerate_templates", "enumerate_all_templates", "Window", "select_window", "solve_wsls",
 ]

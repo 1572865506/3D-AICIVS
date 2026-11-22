@@ -26,6 +26,24 @@ EPS = 1e-4
 GAP = 0.0
 
 
+@dataclass(frozen=True)
+class ColumnAction:
+    """已提交的一根柱位：模板 + 地面位置。"""
+    template: StackTemplate
+    x: float
+    y: float
+
+
+@dataclass
+class SearchState:
+    """WSLS 搜索状态快照（与 ColumnState 同构，显式命名便于扩展）。"""
+    placements: List[Placement] = field(default_factory=list)
+    remaining: Dict[str, int] = field(default_factory=dict)
+    actions: List[ColumnAction] = field(default_factory=list)
+    score: float = 0.0
+    snapshot_id: int = 0
+
+
 @dataclass
 class ColumnState:
     placements: List[Placement] = field(default_factory=list)
@@ -35,12 +53,13 @@ class ColumnState:
     row_depth: float = 0.0
     columns: int = 0
     score: float = 0.0
+    actions: List[ColumnAction] = field(default_factory=list)
 
     def clone(self) -> "ColumnState":
         return ColumnState(
             placements=list(self.placements), remaining=dict(self.remaining),
             x=self.x, y=self.y, row_depth=self.row_depth,
-            columns=self.columns, score=self.score,
+            columns=self.columns, score=self.score, actions=list(self.actions),
         )
 
 
@@ -222,6 +241,7 @@ def solve_columns(
                 if block is None:
                     continue
                 child.placements.extend(block)
+                child.actions.append(ColumnAction(tpl, px, py))
                 child.columns += 1
                 child.score += tpl.total_volume_m3 * 40.0 + tpl.rigid_count * 10.0
                 _advance(child, tpl, container)
@@ -309,6 +329,7 @@ def solve_columns_dfs(
             if block is None:
                 continue
             child.placements.extend(block)
+            child.actions.append(ColumnAction(tpl, px, py))
             child.columns += 1
             child.score = score_state(child)
             _advance(child, tpl, container)

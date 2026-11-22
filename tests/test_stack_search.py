@@ -155,3 +155,41 @@ def test_column_search_dfs_with_budget():
     )
     assert state is not None
     assert state.placements
+
+
+def test_column_lns_returns_rebuilt_state():
+    from backend.solver_v2.solver.stack_search.lns import lns_improve_columns
+    from backend.solver_v2.solver.stack_search.search_driver import (
+        SolverGate, solve_columns_dfs, to_evaluation,
+    )
+    raw = [
+        {"sku": "A", "name": "A", "w": 1.0, "d": 1.0, "h": 0.5, "weight": 10, "quantity": 4, "requirement": "随意"},
+        {"sku": "B", "name": "B", "w": 0.5, "d": 0.5, "h": 0.25, "weight": 2, "quantity": 8, "requirement": "随意"},
+    ]
+    container = InputAdapter.parse_container({"code": "T", "usable": {"L": 4.0, "W": 4.0, "H": 2.0}, "maxPayloadKg": 1000})
+    cargo = InputAdapter.parse_cargo_list(raw)
+    by = {c.sku_id: c for c in cargo}
+    templates = enumerate_templates(
+        by, "A", ["A", "B"], {c.sku_id: c.quantity.required for c in cargo},
+        container_height=2.0, limits=TemplateLimits(max_layers=4, max_templates=20),
+    )
+    gate = SolverGate(container, cargo)
+    state = solve_columns_dfs(container, cargo, templates, max_columns=4, node_budget=200, gate=gate)
+    assert state is not None
+    improved = lns_improve_columns(state, container, cargo, templates, gate=gate)
+    assert improved is not None
+    assert improved.placements
+
+
+def test_wsls_optin_service_returns_solution_and_gate():
+    from backend.solver_v2.solver.stack_search import solve_wsls
+    raw = [
+        {"sku": "A", "name": "A", "w": 1.0, "d": 1.0, "h": 0.5, "weight": 10, "quantity": 4, "requirement": "随意"},
+        {"sku": "B", "name": "B", "w": 0.5, "d": 0.5, "h": 0.25, "weight": 2, "quantity": 8, "requirement": "随意"},
+    ]
+    container = InputAdapter.parse_container({"code": "T", "usable": {"L": 4.0, "W": 4.0, "H": 2.0}, "maxPayloadKg": 1000})
+    cargo = InputAdapter.parse_cargo_list(raw)
+    state, sol, gate = solve_wsls(container, cargo, window_ids=["A", "B"], max_columns=4, node_budget=200)
+    assert state is not None
+    assert sol is not None and sol.validation_result.is_valid
+    assert gate["verdict"] in ("PASS", "WARN", "REJECT")

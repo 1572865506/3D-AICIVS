@@ -12,14 +12,16 @@ backend/solver_v2/solver/stack_search/
 ├── window.py              # 2–3 SKU 窗口
 ├── template_enumerator.py # 多 base 混合堆叠模板枚举
 ├── evaluator.py           # 模板评分
-└── search_driver.py       # 柱位 beam / DFS + SolverGate + 居中
+├── search_driver.py       # SearchState/ColumnAction + beam/DFS + SolverGate + 居中
+├── lns.py                 # 单柱位移除/替换/重建 LNS
+└── service.py             # solve_wsls() opt-in 库入口
 ```
 
 测试：
 
 ```bash
 python -m pytest tests/test_stack_search.py -q
-# 8 passed
+# 10 passed
 ```
 
 原型报告：
@@ -60,11 +62,13 @@ UnifiedSolver._check_candidate_validity_with_reason
 
 任一层被拒，整根柱位不提交。
 
-### 2.3 柱位搜索
+### 2.3 柱位搜索与 LNS
 
+- `SearchState/ColumnAction`：记录柱位模板与位置；
 - `solve_columns`：beam 搜索；
 - `solve_columns_dfs`：节点预算 DFS 回溯；
-- 状态 clone 作为快照；
+- `lns_improve_columns`：按柱位移除/替换/重建，验证通过且评分提升才接受；
+- `solve_wsls`：库级 opt-in 入口；
 - 最终过 `IndependentGlobalValidator` + `DeliveryGate + sequence`。
 
 ### 2.4 小柜 A/B（仅骨架验证）

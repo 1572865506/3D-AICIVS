@@ -552,14 +552,16 @@ backend/solver_v2/solver/stack_search/
 ├── window.py              # 2–3 SKU 窗口
 ├── template_enumerator.py # 混合堆叠模板枚举 + all-base
 ├── evaluator.py           # 模板评分
-└── search_driver.py       # 柱位束搜索骨架 + 最终验证器/门禁
+├── search_driver.py       # SearchState/ColumnAction + beam/DFS + SolverGate
+├── lns.py                 # 单柱位 LNS 原型
+└── service.py             # solve_wsls() opt-in 入口
 ```
 
 测试：
 
 ```bash
 python -m pytest tests/test_stack_search.py -q
-# 8 passed
+# 10 passed
 ```
 
 覆盖率报告：
@@ -595,7 +597,7 @@ python scripts/run_wsls_prototype.py
 
 - 14-SKU 全柜搜索/门区/多站尚未接入；当前小柜 demo 只验证骨架；
 - 柱位搜索的候选位置仍较简单（行/柱位推进），未做完整地面 2D 排布；
-- LNS 修复尚未接线；
+- LNS 只有单柱位替换原型，未接完整 destroy-rebuild；
 - 未做 14-SKU A/B，不能声称优于当前基线；
 - 默认仍走现有 `UnifiedSolver`，WSLS 不发生产请求。
 
