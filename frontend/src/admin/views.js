@@ -323,5 +323,55 @@
     </div>`;
   }
 
-  return { overview, users, userModal, orders, usage, audit, esc, plan: planBadge };
+  function feedback(data) {
+    const summary = (data && data.summary && data.summary.edits) || {};
+    const adoptions = (data && data.adoptions && data.adoptions.adoptions) || [];
+    const edits = (data && data.edits && data.edits.events) || [];
+    const sessions = (data && data.sessions && data.sessions.sessions) || [];
+    const gate = summary.gateCounts || {};
+    const actionRows = Object.entries(summary.actionCounts || {}).map(([k, v]) =>
+      `<span class="pill">${esc(k)} ${num(v)}</span>`).join(' ');
+    const adoptionRows = adoptions.slice(0, 10).map((a) => `<tr>
+      <td class="mono truncate">${esc(a.plan_id)}</td>
+      <td class="mono">${esc(a.chosen_plan_key)}</td>
+      <td class="mono">${esc(a.recommended_plan_key)}</td>
+      <td class="truncate">${esc(a.operator)}</td>
+      <td class="mono">${when(a.created_at)}</td>
+    </tr>`).join('');
+    const editRows = edits.slice(0, 10).map((e) => `<tr>
+      <td class="mono">${esc(e.action)}</td>
+      <td class="mono">${esc(e.sku_id)}</td>
+      <td class="mono truncate">${esc(e.plan_id)}</td>
+      <td>${e.accepted ? '✅' : '❌'}</td>
+      <td class="mono">${esc((e.validation && e.validation.gateVerdict) || '—')}</td>
+      <td class="mono">${when(e.created_at)}</td>
+    </tr>`).join('');
+    const sessionRows = sessions.slice(0, 10).map((s) => `<tr>
+      <td class="mono truncate">${esc(s.plan_id)}</td>
+      <td class="num">${s.initial_util == null ? '—' : Number(s.initial_util).toFixed(2) + '%'}</td>
+      <td class="num">${s.final_util == null ? '—' : Number(s.final_util).toFixed(2) + '%'}</td>
+      <td class="mono">${esc(s.initial_gate || '—')} → ${esc(s.final_gate || '—')}</td>
+      <td class="num">${num(s.edit_count)}</td>
+      <td class="mono">${when(s.created_at)}</td>
+    </tr>`).join('');
+    return `<div class="panel">
+      <div class="panel-head"><h2>反馈概览</h2><span class="spacer"></span><span class="count">编辑 ${num(summary.events)} · 接受率 ${summary.acceptanceRate == null ? '—' : (summary.acceptanceRate * 100).toFixed(1) + '%'}</span></div>
+      <div class="cards">
+        <div class="card"><span>编辑事件</span><strong>${num(summary.events)}</strong></div>
+        <div class="card"><span>接受 / 拒绝</span><strong>${num(summary.accepted)} / ${num(summary.rejected)}</strong></div>
+        <div class="card"><span>采用反馈</span><strong>${num(adoptions.length)}</strong></div>
+        <div class="card"><span>编辑会话</span><strong>${num(sessions.length)}</strong></div>
+      </div>
+      <div class="panel-head"><h3>动作分布</h3><span class="spacer"></span><span class="count">gate: ${esc(JSON.stringify(gate))}</span></div>
+      <div style="padding:8px 0;">${actionRows || '<span class="muted">暂无动作</span>'}</div>
+      <div class="panel-head"><h3>最近采用</h3></div>
+      ${adoptionRows ? `<table><thead><tr><th>方案</th><th>采用</th><th>系统推荐</th><th>操作人</th><th>时间</th></tr></thead><tbody>${adoptionRows}</tbody></table>` : empty('暂无采用反馈')}
+      <div class="panel-head"><h3>最近编辑</h3></div>
+      ${editRows ? `<table><thead><tr><th>动作</th><th>SKU</th><th>方案</th><th>接受</th><th>gate</th><th>时间</th></tr></thead><tbody>${editRows}</tbody></table>` : empty('暂无编辑事件')}
+      <div class="panel-head"><h3>编辑会话 A/B</h3></div>
+      ${sessionRows ? `<table><thead><tr><th>方案</th><th class="num">初始利用率</th><th class="num">最终利用率</th><th>gate</th><th class="num">编辑次数</th><th>时间</th></tr></thead><tbody>${sessionRows}</tbody></table>` : empty('暂无编辑会话')}
+    </div>`;
+  }
+
+  return { overview, users, userModal, orders, usage, audit, feedback, esc, plan: planBadge };
 });

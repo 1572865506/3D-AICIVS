@@ -93,6 +93,8 @@ python scripts/train_edit_ranker.py
 # 反馈效果评估
 python scripts/evaluate_feedback.py
 
+# 运营后台 → 反馈数据（查看采用/编辑/会话/gate 分布）
+
 # 端到端飞轮 smoke（临时库）
 python scripts/run_flywheel_smoke.py
 ```

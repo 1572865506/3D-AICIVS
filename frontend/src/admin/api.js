@@ -101,5 +101,9 @@
     revokeShare: (shareToken) => admin('/shares/revoke', {
       method: 'POST', body: JSON.stringify({ token: shareToken }),
     }),
+    feedbackSummary: () => request('/api/v1/feedback/summary'),
+    feedbackAdoptions: () => request('/api/v1/feedback/plan-adoptions'),
+    feedbackEdits: () => request('/api/v1/feedback/edits?limit=30'),
+    feedbackSessions: () => request('/api/v1/feedback/edit-sessions'),
   };
 });

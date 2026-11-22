@@ -6,7 +6,8 @@
   const $ = (selector) => document.querySelector(selector);
 
   const TITLES = {
-    overview: '运营概览', users: '用户管理', orders: '订单管理', usage: '用量统计', audit: '审计日志',
+    overview: '运营概览', users: '用户管理', orders: '订单管理', usage: '用量统计',
+    audit: '审计日志', feedback: '反馈数据',
   };
 
   const state = {
@@ -78,6 +79,11 @@
         $('#view-root').innerHTML = V.usage(data, state.usage.month, state.usage);
       } else if (state.view === 'audit') {
         $('#view-root').innerHTML = V.audit(await api.audit({ ...state.audit, pageSize: 20 }));
+      } else if (state.view === 'feedback') {
+        const [summary, adoptions, edits, sessions] = await Promise.all([
+          api.feedbackSummary(), api.feedbackAdoptions(), api.feedbackEdits(), api.feedbackSessions(),
+        ]);
+        $('#view-root').innerHTML = V.feedback({ summary, adoptions, edits, sessions });
       }
     } catch (err) {
       handleError(err);
