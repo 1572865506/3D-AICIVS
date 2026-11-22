@@ -128,7 +128,11 @@ UnifiedSolver._check_candidate_validity_with_reason
 3. 接 LNS；
 4. 通过 L3/生产评审后再 opt-in。
 
-## 5. 结论
+## 5. 接入评审
+
+正式评审：`docs/WSLS_INTEGRATION_REVIEW.md`，结论 **No-Go**，不接生产。
+
+## 6. 结论
 
 > 已交付一个可运行的 WSLS 原型：模板枚举、窗口、逐层门禁、beam/DFS、验证器/gate 都跑通。  
 > 但它还不是生产算法，也没有证明 14-SKU 提升；下一步必须用真实 14-SKU A/B 决定是否接入。
