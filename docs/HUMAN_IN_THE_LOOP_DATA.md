@@ -92,6 +92,9 @@ python scripts/train_edit_ranker.py
 
 # 反馈效果评估
 python scripts/evaluate_feedback.py
+
+# 端到端飞轮 smoke（临时库）
+python scripts/run_flywheel_smoke.py
 ```
 
 ## 5. 模型接入原则
