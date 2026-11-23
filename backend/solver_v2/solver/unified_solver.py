@@ -561,7 +561,7 @@ class UnifiedSolver:
             if (len(active_trials) > 1
                     and total_req_count <= 3000
                     and trial_idx < len(active_trials) - 1):
-                trial_cap = max(3.5, remaining_total * 0.50)
+                trial_cap = max(8.0, remaining_total * 0.50)
                 trial_deadline = min(global_deadline - 0.2, time_now + trial_cap)
             else:
                 trial_deadline = min(global_deadline - 0.2, time_now + remaining_total)
@@ -1743,7 +1743,12 @@ class UnifiedSolver:
                         reverse=True
                     )
 
-                    for pat in viable_patterns:
+                    # 仅在门面台阶安全模式下限制单前沿图案尝试数（防止 DOOR_STEP 顶层触发回滚风暴
+                    # 烧光 30s 预算）；非门区及非安全模式保留完整候选池以确保主区密排最优解。
+                    _pat_iter = viable_patterns[:8] if (is_door and self._safety_mode) else viable_patterns
+                    for pat in _pat_iter:
+                        if deadline is not None and time.perf_counter() > deadline - 2.5:
+                            break
                         # Transaction Snapshot before attempting pattern wall
                         tx_snapshot = {
                             "placements_len": len(placements),
@@ -1959,19 +1964,21 @@ class UnifiedSolver:
                             break
                         else:
                             # Transaction Rollback (P0-4: strictly revert _bearing_load to eliminate phantom pressure voids)
-                            del placements[tx_snapshot["placements_len"]:]
-                            for idx, b_load in enumerate(tx_snapshot.get("bearing_loads", [])):
-                                placements[idx]["_bearing_load"] = b_load
-                            for idx, p_load in enumerate(tx_snapshot.get("pressure_loads", [])):
-                                placements[idx]["_pressure_load"] = p_load
-                            remaining_qty.clear()
-                            remaining_qty.update(tx_snapshot["remaining_qty"])
-                            current_x = tx_snapshot["current_x"]
-                            step_idx = tx_snapshot["step_idx"]
-                            zone_counts.clear()
-                            zone_counts.update(tx_snapshot["zone_counts"])
-                            self._curr_payload_weight = tx_snapshot.get("payload_weight", 0.0)
-                            self._rebuild_spatial_index(placements)
+                            _need_rebuild = len(placements) > tx_snapshot["placements_len"]
+                            if _need_rebuild:
+                                del placements[tx_snapshot["placements_len"]:]
+                                for idx, b_load in enumerate(tx_snapshot.get("bearing_loads", [])):
+                                    placements[idx]["_bearing_load"] = b_load
+                                for idx, p_load in enumerate(tx_snapshot.get("pressure_loads", [])):
+                                    placements[idx]["_pressure_load"] = p_load
+                                remaining_qty.clear()
+                                remaining_qty.update(tx_snapshot["remaining_qty"])
+                                current_x = tx_snapshot["current_x"]
+                                step_idx = tx_snapshot["step_idx"]
+                                zone_counts.clear()
+                                zone_counts.update(tx_snapshot["zone_counts"])
+                                self._curr_payload_weight = tx_snapshot.get("payload_weight", 0.0)
+                                self._rebuild_spatial_index(placements)
 
                 if pattern_placed:
                     continue
