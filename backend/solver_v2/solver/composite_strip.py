@@ -908,6 +908,7 @@ class OrientationVariant:
     is_slender: bool        # True if thin / high aspect ratio (dx < 0.20 or dz/dx > 2.2)
     zone_preference: Any = None
     is_elastic: bool = False
+    must_be_on_floor: bool = False
 
 
 @dataclass
@@ -1053,6 +1054,7 @@ class WidthPatternEngine:
                         is_slender=is_slender,
                         zone_preference=c_zp,
                         is_elastic=is_elastic,
+                        must_be_on_floor=bool(must_floor),
                     )
                 )
 
@@ -1097,6 +1099,16 @@ class WidthPatternEngine:
                 seen_geo.add(key)
                 unique_variants.append(v)
 
+        # 刚性优先 + 必须落地优先 + 剩余总体积降序：防止大底面刚性 SKU 被截断饿死
+        unique_variants.sort(
+            key=lambda v: (
+                1 if v.is_elastic else 0,
+                0 if v.must_be_on_floor else 1,
+                -(v.dx * v.dy * v.dz * remaining_qty.get(v.sku_id, 0)),
+            )
+        )
+
+        eff_h = max(0.1, self.cH - 0.04)
         patterns: List[SectionWallPattern] = []
 
         # 1. Single-SKU Patterns
@@ -1116,7 +1128,7 @@ class WidthPatternEngine:
                 if cov < _cov_floor:
                     break
 
-                max_layers = min(v.max_stack, int((self.cH - 0.04) // v.dz))
+                max_layers = min(v.max_stack, int(eff_h // v.dz))
                 if max_layers < 1:
                     continue
 
@@ -1147,7 +1159,14 @@ class WidthPatternEngine:
                     if pid in excluded_pattern_ids:
                         continue
 
-                    score = cov * 60.0 + (col_w * col_spec.col_depth * col_spec.col_height) * 20.0 + (10.0 if not v.is_slender else 0.0)
+                    packed_vol = col_w * col_spec.col_depth * col_spec.col_height
+                    void_vol = max(0.0, col_spec.col_depth * target_width * eff_h - packed_vol)
+                    score = (
+                        cov * 60.0
+                        + packed_vol * 20.0
+                        - void_vol * 25.0
+                        + (10.0 if not v.is_slender else 0.0)
+                    )
                     pat = SectionWallPattern(
                         pattern_id=pid,
                         columns=[col_spec],
@@ -1162,7 +1181,10 @@ class WidthPatternEngine:
                     )
                     patterns.append(pat)
 
-        # 2. Multi-SKU Combinatorial Patterns (Pair complementing)
+        # 2. Multi-SKU Combinatorial Patterns (Pair complementing + 2+1余宽补条)
+        # 每对 (i, j) 最多保留 top-2 组合，全局候选池上限 240；优先 align_ratio>=0.82，无解再降级 0.70。
+        high_align_pairs: List[SectionWallPattern] = []
+        fallback_align_pairs: List[SectionWallPattern] = []
         num_v = len(unique_variants)
         for i in range(num_v):
             v1 = unique_variants[i]
@@ -1171,106 +1193,195 @@ class WidthPatternEngine:
                 continue
 
             max_c1 = min(15, int(target_width // v1.dy))
-            for c1 in range(1, max_c1 + 1):
-                if len(patterns) >= 80:
-                    break
-                w1 = round(c1 * v1.dy, 4)
-                rem_w1 = round(target_width - w1, 4)
-                if rem_w1 < 0.05:
+            for j in range(i + 1, num_v):
+                v2 = unique_variants[j]
+                q2 = remaining_qty.get(v2.sku_id, 0)
+                if q2 <= 0 or v2.dy > target_width:
                     continue
 
-                for j in range(i + 1, num_v):
-                    if len(patterns) >= 80:
-                        break
-                    v2 = unique_variants[j]
-                    q2 = remaining_qty.get(v2.sku_id, 0)
-                    if q2 <= 0 or v2.dy > rem_w1:
-                        continue
+                # 深度同步仅取决于 (v1.dx, v2.dx)，提前到 (i, j) 层计算一次
+                r1, r2, sync_depth, min_depth, align_ratio = self._find_depth_synchronization(
+                    v1.dx, v2.dx, available_x
+                )
+                if align_ratio < 0.70:
+                    continue
 
-                    max_c2 = min(15, int(rem_w1 // v2.dy))
+                is_high_align = align_ratio >= 0.82
+                pair_best: List[SectionWallPattern] = []
+                lz1_max = min(v1.max_stack, int(eff_h // v1.dz))
+                lz2_max = min(v2.max_stack, int(eff_h // v2.dz))
+                if lz1_max < 1 or lz2_max < 1:
+                    continue
+
+                for c1 in range(1, max_c1 + 1):
+                    w1 = round(c1 * v1.dy, 4)
+                    rem_w1 = round(target_width - w1, 4)
+                    if rem_w1 < v2.dy - self.geom_epsilon:
+                        break
+
+                    max_c2 = min(15, int((rem_w1 + self.geom_epsilon) // v2.dy))
                     for c2 in range(1, max_c2 + 1):
                         w2 = round(c2 * v2.dy, 4)
                         tot_w = round(w1 + w2, 4)
                         cov = tot_w / target_width
+                        if cov < 0.78:
+                            continue
 
-                        if cov >= 0.85:
-                            r1, r2, sync_depth, min_depth, align_ratio = self._find_depth_synchronization(
-                                v1.dx, v2.dx, available_x
-                            )
-                            if align_ratio < 0.65:
-                                continue
-
-                            lz1 = min(v1.max_stack, int((self.cH - 0.04) // v1.dz))
-                            lz2 = min(v2.max_stack, int((self.cH - 0.04) // v2.dz))
-
+                        lz1 = lz1_max
+                        tot1 = c1 * r1 * lz1
+                        if tot1 > q1:
+                            lz1 = max(1, q1 // (c1 * r1))
                             tot1 = c1 * r1 * lz1
-                            if tot1 > q1:
-                                lz1 = max(1, q1 // (c1 * r1))
-                                tot1 = c1 * r1 * lz1
 
-                            eff_q2 = (q2 - tot1) if v1.sku_id == v2.sku_id else q2
-                            if eff_q2 <= 0:
-                                continue
+                        eff_q2 = (q2 - tot1) if v1.sku_id == v2.sku_id else q2
+                        if eff_q2 <= 0:
+                            continue
 
+                        lz2 = lz2_max
+                        tot2 = c2 * r2 * lz2
+                        if tot2 > eff_q2:
+                            lz2 = max(1, eff_q2 // (c2 * r2))
                             tot2 = c2 * r2 * lz2
-                            if tot2 > eff_q2:
-                                lz2 = max(1, eff_q2 // (c2 * r2))
-                                tot2 = c2 * r2 * lz2
 
-                            if tot1 <= 0 or tot1 > q1 or tot2 <= 0 or tot2 > eff_q2:
-                                continue
+                        if tot1 <= 0 or tot1 > q1 or tot2 <= 0 or tot2 > eff_q2:
+                            continue
 
-                            col1 = PatternColumnSpec(
-                                variant=v1,
-                                num_cols_y=c1,
-                                num_rows_x=r1,
-                                num_layers_z=lz1,
-                                y_start=0.0,
-                                col_width=w1,
-                                col_depth=round(r1 * v1.dx, 4),
-                                col_height=round(lz1 * v1.dz, 4),
-                                total_cartons=tot1,
-                                total_weight_kg=round(tot1 * v1.weight_kg, 2),
-                            )
-                            col2 = PatternColumnSpec(
-                                variant=v2,
-                                num_cols_y=c2,
-                                num_rows_x=r2,
-                                num_layers_z=lz2,
-                                y_start=w1,
-                                col_width=w2,
-                                col_depth=round(r2 * v2.dx, 4),
-                                col_height=round(lz2 * v2.dz, 4),
-                                total_cartons=tot2,
-                                total_weight_kg=round(tot2 * v2.weight_kg, 2),
-                            )
+                        col1 = PatternColumnSpec(
+                            variant=v1,
+                            num_cols_y=c1,
+                            num_rows_x=r1,
+                            num_layers_z=lz1,
+                            y_start=0.0,
+                            col_width=w1,
+                            col_depth=round(r1 * v1.dx, 4),
+                            col_height=round(lz1 * v1.dz, 4),
+                            total_cartons=tot1,
+                            total_weight_kg=round(tot1 * v1.weight_kg, 2),
+                        )
+                        col2 = PatternColumnSpec(
+                            variant=v2,
+                            num_cols_y=c2,
+                            num_rows_x=r2,
+                            num_layers_z=lz2,
+                            y_start=w1,
+                            col_width=w2,
+                            col_depth=round(r2 * v2.dx, 4),
+                            col_height=round(lz2 * v2.dz, 4),
+                            total_cartons=tot2,
+                            total_weight_kg=round(tot2 * v2.weight_kg, 2),
+                        )
 
-                            pid = f"PAT_P_{v1.sku_id}_{v1.ori_name}_C{c1}_R{r1}+{v2.sku_id}_{v2.ori_name}_C{c2}_R{r2}"
-                            if pid in excluded_pattern_ids:
-                                continue
+                        cols_list = [col1, col2]
+                        sku_counts: Dict[str, int] = {}
+                        sku_counts[v1.sku_id] = sku_counts.get(v1.sku_id, 0) + tot1
+                        sku_counts[v2.sku_id] = sku_counts.get(v2.sku_id, 0) + tot2
+                        final_w = tot_w
+                        final_min_depth = min_depth
+                        final_align = align_ratio
+                        has_slender = v1.is_slender or v2.is_slender
+                        pid = f"PAT_P_{v1.sku_id}_{v1.ori_name}_C{c1}_R{r1}+{v2.sku_id}_{v2.ori_name}_C{c2}_R{r2}"
 
-                            vol1 = col1.col_width * col1.col_depth * col1.col_height
-                            vol2 = col2.col_width * col2.col_depth * col2.col_height
-                            score = (
-                                cov * 70.0
-                                + align_ratio * 30.0
-                                + (vol1 + vol2) * 15.0
-                                - (10.0 if (v1.is_slender or v2.is_slender) else 0.0)
-                            )
+                        # 2+1 余宽补条：消除侧壁 0.08m+ 长条死区（仅在有明显余宽且未满幅时搜索前 12 个高优变体）
+                        rem_w2 = round(target_width - tot_w, 4)
+                        if rem_w2 >= 0.08 and cov < 0.96:
+                            best_col3: Optional[PatternColumnSpec] = None
+                            best_col3_vol = 0.0
+                            for v3 in unique_variants[:12]:
+                                if v3.dy > rem_w2 + self.geom_epsilon or v3.dx > sync_depth + self.geom_epsilon:
+                                    continue
+                                eff_q3 = remaining_qty.get(v3.sku_id, 0) - sku_counts.get(v3.sku_id, 0)
+                                if eff_q3 <= 0:
+                                    continue
+                                r3 = min(6, int((sync_depth + self.geom_epsilon) // v3.dx))
+                                if r3 < 1:
+                                    continue
+                                d3 = round(r3 * v3.dx, 4)
+                                if d3 / max(1e-4, sync_depth) < 0.80:
+                                    continue
+                                c3 = min(15, int((rem_w2 + self.geom_epsilon) // v3.dy))
+                                if c3 < 1:
+                                    continue
+                                lz3 = min(v3.max_stack, int(eff_h // v3.dz))
+                                if lz3 < 1:
+                                    continue
+                                tot3 = c3 * r3 * lz3
+                                if tot3 > eff_q3:
+                                    lz3 = max(1, eff_q3 // (c3 * r3))
+                                    tot3 = c3 * r3 * lz3
+                                if tot3 <= 0 or tot3 > eff_q3:
+                                    continue
+                                w3 = round(c3 * v3.dy, 4)
+                                h3 = round(lz3 * v3.dz, 4)
+                                vol3 = w3 * d3 * h3
+                                if vol3 > best_col3_vol:
+                                    best_col3_vol = vol3
+                                    best_col3 = PatternColumnSpec(
+                                        variant=v3,
+                                        num_cols_y=c3,
+                                        num_rows_x=r3,
+                                        num_layers_z=lz3,
+                                        y_start=tot_w,
+                                        col_width=w3,
+                                        col_depth=d3,
+                                        col_height=h3,
+                                        total_cartons=tot3,
+                                        total_weight_kg=round(tot3 * v3.weight_kg, 2),
+                                    )
+                            if best_col3 is not None:
+                                cols_list.append(best_col3)
+                                sku_counts[best_col3.variant.sku_id] = (
+                                    sku_counts.get(best_col3.variant.sku_id, 0) + best_col3.total_cartons
+                                )
+                                final_w = round(tot_w + best_col3.col_width, 4)
+                                final_min_depth = min(final_min_depth, best_col3.col_depth)
+                                final_align = round(final_min_depth / max(1e-4, sync_depth), 4)
+                                has_slender = has_slender or best_col3.variant.is_slender
+                                pid = f"{pid}+{best_col3.variant.sku_id}_{best_col3.variant.ori_name}_C{best_col3.num_cols_y}_R{best_col3.num_rows_x}"
 
-                            pat = SectionWallPattern(
-                                pattern_id=pid,
-                                columns=[col1, col2],
-                                total_width=tot_w,
-                                flush_depth=sync_depth,
-                                min_col_depth=min_depth,
-                                depth_alignment_ratio=round(align_ratio, 4),
-                                coverage_ratio=round(cov, 4),
-                                score=round(score, 4),
-                                has_slender_columns=(v1.is_slender or v2.is_slender),
-                                sku_counts={v1.sku_id: tot1, v2.sku_id: tot2},
-                            )
-                            patterns.append(pat)
+                        final_cov = final_w / target_width
+                        if final_cov < 0.85:
+                            continue
+                        if pid in excluded_pattern_ids:
+                            continue
+
+                        packed_vol = sum(c.col_width * c.col_depth * c.col_height for c in cols_list)
+                        wall_bbox_vol = sync_depth * target_width * eff_h
+                        void_vol = max(0.0, wall_bbox_vol - packed_vol)
+                        score = (
+                            final_cov * 70.0
+                            + final_align * 30.0
+                            + packed_vol * 15.0
+                            - void_vol * 25.0
+                            - (10.0 if has_slender else 0.0)
+                        )
+
+                        pat = SectionWallPattern(
+                            pattern_id=pid,
+                            columns=cols_list,
+                            total_width=final_w,
+                            flush_depth=sync_depth,
+                            min_col_depth=final_min_depth,
+                            depth_alignment_ratio=final_align,
+                            coverage_ratio=round(final_cov, 4),
+                            score=round(score, 4),
+                            has_slender_columns=has_slender,
+                            sku_counts=sku_counts,
+                        )
+                        pair_best.append(pat)
+
+                if pair_best:
+                    pair_best.sort(key=lambda p: p.score, reverse=True)
+                    target_bucket = high_align_pairs if is_high_align else fallback_align_pairs
+                    target_bucket.extend(pair_best[:2])
+
+        selected_pairs = high_align_pairs if high_align_pairs else fallback_align_pairs
+        if len(selected_pairs) > 200:
+            selected_pairs.sort(key=lambda p: p.score, reverse=True)
+            selected_pairs = selected_pairs[:200]
+        patterns.extend(selected_pairs)
+        if len(patterns) > 240:
+            patterns.sort(key=lambda p: p.score, reverse=True)
+            patterns = patterns[:240]
 
         if support_enabled:
             patterns = self._attach_support_patterns(
@@ -1457,10 +1568,10 @@ class WidthPatternEngine:
         dx2: float,
         max_x: float,
     ) -> Tuple[int, int, float, float, float]:
-        """Finds row counts (r1, r2) minimizing |r1*dx1 - r2*dx2| within max_x."""
+        """Finds row counts (r1, r2) maximizing depth alignment ratio within max_x."""
         best_r1 = 1
         best_r2 = 1
-        best_diff = float("inf")
+        best_key = (-1.0, -float("inf"), -float("inf"))
         best_max_d = max(dx1, dx2)
         best_min_d = min(dx1, dx2)
 
@@ -1476,8 +1587,11 @@ class WidthPatternEngine:
                 diff = cur_max - cur_min
 
                 if cur_max <= max_x + self.geom_epsilon:
-                    if diff < best_diff:
-                        best_diff = diff
+                    ratio = cur_min / max(1e-4, cur_max)
+                    # 优先高对齐率（按 0.01 分桶），同档内选绝对差最小、墙深更紧凑的组合
+                    key = (round(ratio, 2), -round(diff, 4), -round(cur_max, 4))
+                    if key > best_key:
+                        best_key = key
                         best_r1 = r1
                         best_r2 = r2
                         best_max_d = cur_max
