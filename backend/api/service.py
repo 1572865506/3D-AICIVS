@@ -120,6 +120,9 @@ class LoadingAPIService:
         # 按需构建备选的完整 LoadingResult（切换方案时才付序列化成本）。
         self._plans={}
         self._plan_lock=threading.RLock()
+        # 渐进式 job：job_id -> {status,total,cursor,items,error,started_at}
+        self._progress={}
+        self._progress_lock=threading.RLock()
 
     def register_solver_output(self,job_id,solution,container,cargo,
                                plan_score=None,plans=None,recommended_plan=None,
@@ -239,6 +242,73 @@ class LoadingAPIService:
                 "cargo":cargo,
                 "entries":normalized,
             }
+
+    def begin_progress(self, job_id: str, total: int = 0) -> None:
+        with self._progress_lock:
+            self._progress[job_id] = {
+                "status": "RUNNING", "total": int(total or 0), "cursor": 0,
+                "items": [], "error": "", "started_at": time.time(),
+                "last_step": -1, "generation": 0,
+            }
+            # 有界：最多保留 64 个进度会话
+            while len(self._progress) > 64:
+                oldest = next(iter(self._progress))
+                self._progress.pop(oldest, None)
+
+    def push_progress(self, job_id: str, cand: dict) -> None:
+        with self._progress_lock:
+            rec = self._progress.get(job_id)
+            if rec is None or rec["status"] != "RUNNING":
+                return
+            step = int(cand.get("step", len(rec["items"])))
+            sku = str(cand.get("sku_id") or "")
+            # 内部重试/新 trial 会重置 step；清空上一轮，避免把已丢弃 placement 叠加进进度。
+            if step < rec.get("last_step", -1):
+                rec["items"] = []
+                rec["cursor"] = 0
+                rec["generation"] = rec.get("generation", 0) + 1
+            rec["last_step"] = max(step, rec.get("last_step", -1))
+            rec["items"].append({
+                "id": f"plc_{step}_{sku}",
+                "sku": sku,
+                "x": round(float(cand.get("x", 0.0)), 4),
+                "y": round(float(cand.get("y", 0.0)), 4),
+                "z": round(float(cand.get("z", 0.0)), 4),
+                "dx": round(float(cand.get("dx", 0.0)), 4),
+                "dy": round(float(cand.get("dy", 0.0)), 4),
+                "dz": round(float(cand.get("dz", 0.0)), 4),
+                "orientation": str(cand.get("orientation") or ""),
+                "context": str(cand.get("context") or ""),
+            })
+            rec["cursor"] = len(rec["items"])
+
+    def finish_progress(self, job_id: str, error: str = "") -> None:
+        with self._progress_lock:
+            rec = self._progress.get(job_id)
+            if rec is None:
+                return
+            rec["status"] = "FAILED" if error else "COMPLETE"
+            rec["error"] = str(error or "")
+
+    def get_progress(self, job_id: str, cursor: int = 0) -> dict:
+        with self._progress_lock:
+            rec = self._progress.get(job_id)
+            if rec is None:
+                return {"status": "NOT_FOUND", "cursor": 0, "total": 0, "items": [], "error": ""}
+            cursor = max(0, min(int(cursor or 0), len(rec["items"])))
+            return {
+                "status": rec["status"],
+                "cursor": rec["cursor"],
+                "total": rec["total"],
+                "placed": len(rec["items"]),
+                "generation": rec.get("generation", 0),
+                "items": rec["items"][cursor:],
+                "error": rec["error"],
+            }
+
+    def drop_progress(self, job_id: str) -> None:
+        with self._progress_lock:
+            self._progress.pop(job_id, None)
 
     def _handle_plans(self,job_id,record,rest):
         """GET /loading/{job}/plans 与 /loading/{job}/plans/{idx}。"""

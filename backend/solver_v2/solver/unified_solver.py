@@ -379,6 +379,8 @@ class UnifiedSolver:
         # 保留的是"已经算完的 trial 结果"，不额外重算；评分与选择在
         # backend/solver_v2/evaluation 层完成（求解与比较解耦）。
         self._candidate_plans: List[Dict[str, Any]] = []
+        # 渐进式推演：仅在 opt-in 时传入；回调异常不得影响求解。
+        self._progress_callback = (options or {}).get("progress_callback")
         try:
             self._keep_candidates = max(0, int((options or {}).get("keep_candidates", 0) or 0))
         except (TypeError, ValueError):
@@ -535,6 +537,10 @@ class UnifiedSolver:
             active_trials = trials[:4]
         else:
             active_trials = trials
+
+        # 渐进式推演必须单 trial：否则多个试算的 placement 会叠加到同一进度流。
+        if getattr(self, "_progress_callback", None) is not None and (options or {}).get("progress_single_trial", True):
+            active_trials = active_trials[:1]
 
         default_budget = self._default_time_budget(total_req_count)
         max_time_budget = float(time_budget or default_budget)
@@ -1110,6 +1116,13 @@ class UnifiedSolver:
                 max_z=round(cand["z"] + cand["dz"], 4),
             )
             self._spatial_idx.insert(f"item_{len(placements)}_{cand['x']}_{cand['y']}_{cand['z']}", aabb, cand)
+
+        cb = getattr(self, "_progress_callback", None)
+        if cb is not None:
+            try:
+                cb(dict(cand))
+            except Exception:
+                pass
 
     def _rebuild_spatial_index(self, placements: List[Dict]) -> None:
         self._spatial_idx = SpatialIndex(cell_size=0.5)

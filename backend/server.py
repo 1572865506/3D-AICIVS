@@ -10,6 +10,7 @@ import sys
 import os
 import json
 import time
+import threading
 import traceback
 from typing import Any, Dict, List, Optional
 from http.server import HTTPServer, SimpleHTTPRequestHandler
@@ -528,6 +529,22 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             self.wfile.write(json.dumps({'status': 'ok', 'total': len(items), 'annotations': items}, ensure_ascii=False).encode('utf-8'))
             return
 
+        # 渐进式推演进度（轮询）
+        if path_only.startswith('/api/v1/loading/') and path_only.endswith('/progress'):
+            _parts = [p for p in path_only.split('/') if p]
+            _job_id = _parts[3] if len(_parts) >= 4 else ''
+            _q = parse_qs(parsed_url.query)
+            try:
+                _cursor = int((_q.get('cursor') or ['0'])[0])
+            except (TypeError, ValueError):
+                _cursor = 0
+            self._send_json(200, {
+                'success': True,
+                'jobId': _job_id,
+                **DEFAULT_LOADING_API.get_progress(_job_id, _cursor),
+            })
+            return
+
         loading_response = DEFAULT_LOADING_API.dispatch(self.path)
         if loading_response is not None:
             status, payload = loading_response
@@ -960,6 +977,108 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(json.dumps({'status': 'error', 'message': f'货单解析失败: {e}'}, ensure_ascii=False).encode('utf-8'))
             return
+
+        # 渐进式推演：后台 job，立即返回 job_id；进度走 /loading/{id}/progress。
+        # 仅 opt-in，不改变原同步 /loading/jobs。
+        if (path_only == '/api/v1/loading/jobs/progressive'
+                and os.environ.get('AICIVS_PROGRESSIVE_EXPERIMENT') == '1'):
+            try:
+                body = self._read_json_body(max_bytes=MAX_BODY_BYTES)
+            except ValueError as exc:
+                too_large = str(exc) == 'PAYLOAD_TOO_LARGE'
+                self._send_json(413 if too_large else 400, {
+                    'success': False, 'code': 'INPUT_INVALID',
+                    'error': '请求体过大' if too_large else str(exc),
+                })
+                return
+            try:
+                from backend.solver_v2.evaluation import detect_scenario
+                from backend.solver_v2.evaluation.product import build_product_options
+                from backend.solver_v2.solver.unified_solver import UnifiedSolver
+                from backend.solver_v2.validation.config_precheck import precheck_manifest
+                from backend.solver_v2.validation.delivery_gate import evaluate_delivery
+
+                raw_container = body.get('container') or body.get('containerSpec', {})
+                raw_manifest = body.get('manifest') or body.get('cargo') or body.get('sku', [])
+                container_spec = InputAdapter.parse_container(raw_container)
+                cargo_skus = InputAdapter.parse_cargo_list(raw_manifest)
+                validate_manifest_size(cargo_skus)
+                time_budget = validate_time_budget(body.get('timeBudgetSec', 30.0))
+                mode_str = str(body.get('mode', 'BALANCED')).upper()
+                seed = validate_seed(body.get('randomSeed', 42))
+                _scenario = detect_scenario(cargo_skus, container_spec,
+                                            requested_policy=body.get('policy') or body.get('planStrategy'))
+                _policy = _scenario['policy']
+                _solve_options = build_product_options(cargo_skus, policy=_policy, payload=body)
+                _pre = precheck_manifest(cargo_skus, container_spec, options=_solve_options)
+                if _pre['errors']:
+                    _first = _pre['errors'][0]
+                    self._send_json(422, {
+                        'success': False, 'code': _first.get('code', 'CONFIG_UNSATISFIABLE'),
+                        'error': '；'.join(e['message'] for e in _pre['errors'][:5]),
+                    })
+                    return
+                if not SOLVE_GATE.try_acquire():
+                    self._send_json(429, {
+                        'success': False, 'code': 'SOLVER_BUSY',
+                        'error': '求解器正在处理其他任务，请稍后重试',
+                    })
+                    return
+                job_id = f"sol_{int(time.time()*1000)}_{os.urandom(4).hex()}"
+                DEFAULT_LOADING_API.begin_progress(
+                    job_id, sum(c.quantity.required for c in cargo_skus))
+
+                _prov = {
+                    'solver': 'UnifiedSolver', 'profile': 'STRICT_A',
+                    'algorithmMode': 'unified', 'policy': _policy,
+                    'scenario': _scenario.get('scenario'), 'mode': mode_str,
+                    'timeBudgetSec': time_budget,
+                    'container': {'L': container_spec.Lx, 'W': container_spec.Ly, 'H': container_spec.Lz},
+                    'doorOpenStability': bool(float(_solve_options.get('door_step_depth', 0) or 0) > 0
+                                              or _solve_options.get('door_open_stability')),
+                    'doorStepDepth': _solve_options.get('door_step_depth'),
+                    'progressive': True,
+                    'wsls': False, 'placementsByModel': False,
+                }
+
+                def _worker():
+                    try:
+                        solver = UnifiedSolver(container_spec)
+                        _solve_options['progress_callback'] = (
+                            lambda cand: DEFAULT_LOADING_API.push_progress(job_id, cand))
+                        _solve_options['progress_single_trial'] = True
+                        solution = solver.solve(
+                            cargo_skus, mode=mode_str, seed=seed,
+                            time_budget=time_budget, options=_solve_options,
+                        )
+                        sequence = compute_loading_order(solution.placements, container_spec)
+                        gate = evaluate_delivery(solution, cargo_skus, container_spec,
+                                                 sequence_report=sequence)
+                        DEFAULT_LOADING_API.register_solver_output(
+                            job_id, solution, container_spec, cargo_skus,
+                            plan_score={'score': 0}, plans=[], recommended_plan='main',
+                            plan_group_id=job_id, algorithm_provenance={
+                                **_prov, 'gate': gate.get('verdict')},
+                        )
+                        DEFAULT_LOADING_API.finish_progress(job_id)
+                    except Exception as exc:
+                        DEFAULT_LOADING_API.finish_progress(job_id, str(exc))
+                        print('[PROGRESSIVE] failed:', exc)
+                    finally:
+                        SOLVE_GATE.release()
+
+                threading.Thread(target=_worker, daemon=True, name='aicivs-progressive').start()
+                self._send_json(200, {
+                    'success': True, 'job_id': job_id, 'status': 'running',
+                    'result_url': f'/api/v1/loading/{job_id}',
+                    'progress_url': f'/api/v1/loading/{job_id}/progress',
+                })
+                return
+            except Exception as exc:
+                self._send_json(400, {
+                    'success': False, 'code': 'INPUT_INVALID', 'error': str(exc),
+                })
+                return
 
         if self.path in ('/api/v1/pack', '/api/v2/pack', '/api/v1/loading/jobs'):
             try:
