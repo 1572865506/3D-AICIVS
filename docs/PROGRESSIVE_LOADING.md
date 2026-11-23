@@ -1,8 +1,9 @@
 # 渐进式算柜推演（实验）
 
-> 状态：**实验，不默认暴露**。  
+> 状态：**实验，默认关闭**。  
 > 开关：`AICIVS_PROGRESSIVE_EXPERIMENT=1`  
-> 默认：关闭；原 `/api/v1/loading/jobs` 与“演示装柜”不受影响。
+> 前端：HUD 勾选“实时推演”；接口未开启时自动回退同步算柜。  
+> 原 `/api/v1/loading/jobs` 与“演示装柜”不受影响。
 
 ## 1. 目标
 
@@ -21,16 +22,32 @@ GET /api/v1/loading/{id}
   -> 最终完整结果
 ```
 
-## 3. 为什么现在不能默认开
+## 3. 已改为快照协议
 
-实测问题：
+不再每个 `_add_placement` 累加一条，而是：
 
-- solver 多 trial/内部重试会调用 `_add_placement`，但部分 placement 会被丢弃；
-- 进度流出现重复/重置：50 箱货单曾出现 380 箱；
-- 加 generation 重置后又只保留最后 2 箱；
-- 最终 `IndependentGlobalValidator`/DeliveryGate 未完成前，进度不是交付结果。
+```text
+trial 开始 -> reset（清空/generation+1）
+每 0.25s 或 trial 结束 -> snapshot（当前完整 placement 列表）
+GET progress -> 返回当前快照（items 覆盖）
+完成 -> 最终 /loading/{id}
+```
 
-结论：不能把当前 progress 当“真实装柜结果”展示。
+已验证：
+
+```text
+50 箱小货单：最终 placed=50（不再 380）
+14-SKU 10s：405 → 485 → 801 → ... → 1431，单调增加，无重复
+```
+
+仍然不能默认开的原因：
+
+- 快照是当前 trial 的中间态，最终 `/loading/{id}` 可能与之不同；
+- 前端必须用 generation 覆盖，并在最终结果到达时对账；
+- 只有单 trial 渐进模式（`progress_single_trial`），不是完整多 trial 语义；
+- 最终交付仍以 `IndependentGlobalValidator`/DeliveryGate 为准。
+
+结论：可以用于“推演演示”，不能把中间快照当交付结果。
 
 ## 4. 正确做法
 
@@ -46,13 +63,21 @@ LNS/compaction 修改 -> update/remove 事件
 
 前端按事件做增量更新，最终用 `/loading/{id}` 对账。
 
-## 5. 现阶段可用
+## 5. 使用方式
+
+```bash
+AICIVS_PROGRESSIVE_EXPERIMENT=1 python3 backend/server.py 18080 127.0.0.1
+```
+
+前端 HUD 勾选“实时推演”。
+
+## 6. 现阶段可用
 
 - 算完后点“演示装柜”：现有 `packingAnimation`，稳定；
 - 按装载顺序播放，支持暂停/停止/倍速/镜头跟随；
 - 不需要改 solver/API。
 
-## 6. 下一步
+## 7. 下一步
 
 1. 在 `_solve_single_trial` 的 trial 边界发 `reset/commit`；
 2. 只在最终 best trial 上发 `add`；

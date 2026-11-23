@@ -381,6 +381,8 @@ class UnifiedSolver:
         self._candidate_plans: List[Dict[str, Any]] = []
         # 渐进式推演：仅在 opt-in 时传入；回调异常不得影响求解。
         self._progress_callback = (options or {}).get("progress_callback")
+        self._last_progress_emit = 0.0
+        self._progress_trial = 0
         try:
             self._keep_candidates = max(0, int((options or {}).get("keep_candidates", 0) or 0))
         except (TypeError, ValueError):
@@ -557,7 +559,14 @@ class UnifiedSolver:
             # 放置；曾尝试按剩余试算均分，导致 SINGLE-SKU-MASS 从 73.8% 跌到 21.1%。
             # 该用例对机器负载敏感（实测 63~84%），基准侧用显式预算+放宽容差处理。
             trial_deadline = min(global_deadline - 0.2, time_now + remaining_total)
+            self._progress_trial = trial_idx
+            if self._progress_callback is not None:
+                try:
+                    self._progress_callback({"type": "reset", "trial": trial_idx, "placed": 0})
+                except Exception:
+                    pass
             trial_placements, trial_raw_metrics = self._solve_single_trial(tensor_cargo_list, trial_cfg, deadline=trial_deadline)
+            self._emit_progress_snapshot(trial_placements, trial_idx, force=True)
 
             val_result = IndependentGlobalValidator.validate(
                 container=self.container,
@@ -1073,6 +1082,25 @@ class UnifiedSolver:
 
         return cur_h, total_placed, step_idx
 
+    def _emit_progress_snapshot(self, placements: List[Dict], trial: int, force: bool = False) -> None:
+        """推送当前 placement 快照；只用于渐进式推演，异常不影响求解。"""
+        cb = getattr(self, "_progress_callback", None)
+        if cb is None:
+            return
+        now = time.perf_counter()
+        if not force and (now - getattr(self, "_last_progress_emit", 0.0)) < 0.25:
+            return
+        self._last_progress_emit = now
+        try:
+            cb({
+                "type": "snapshot",
+                "trial": int(trial),
+                "placed": len(placements),
+                "placements": [dict(p) for p in placements],
+            })
+        except Exception:
+            pass
+
     def _add_placement(self, cand: Dict, placements: List[Dict]) -> None:
         placements.append(cand)
         cand_weight = cand.get("weight_kg", 0.0)
@@ -1117,12 +1145,7 @@ class UnifiedSolver:
             )
             self._spatial_idx.insert(f"item_{len(placements)}_{cand['x']}_{cand['y']}_{cand['z']}", aabb, cand)
 
-        cb = getattr(self, "_progress_callback", None)
-        if cb is not None:
-            try:
-                cb(dict(cand))
-            except Exception:
-                pass
+        self._emit_progress_snapshot(placements, getattr(self, "_progress_trial", 0))
 
     def _rebuild_spatial_index(self, placements: List[Dict]) -> None:
         self._spatial_idx = SpatialIndex(cell_size=0.5)

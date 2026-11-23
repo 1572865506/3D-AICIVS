@@ -255,6 +255,45 @@ class LoadingAPIService:
                 oldest = next(iter(self._progress))
                 self._progress.pop(oldest, None)
 
+    @staticmethod
+    def _compact_progress_item(cand: dict) -> dict:
+        step = int(cand.get("step", 0))
+        sku = str(cand.get("sku_id") or "")
+        return {
+            "id": f"plc_{step}_{sku}", "sku": sku,
+            "x": round(float(cand.get("x", 0.0)), 4),
+            "y": round(float(cand.get("y", 0.0)), 4),
+            "z": round(float(cand.get("z", 0.0)), 4),
+            "dx": round(float(cand.get("dx", 0.0)), 4),
+            "dy": round(float(cand.get("dy", 0.0)), 4),
+            "dz": round(float(cand.get("dz", 0.0)), 4),
+            "orientation": str(cand.get("orientation") or ""),
+            "context": str(cand.get("context") or ""),
+        }
+
+    def apply_progress_event(self, job_id: str, event: dict) -> None:
+        """commit-aware 快照：reset 清空，snapshot 覆盖当前试算。"""
+        with self._progress_lock:
+            rec = self._progress.get(job_id)
+            if rec is None:
+                return
+            typ = str(event.get("type") or "")
+            if typ == "reset":
+                rec["items"] = []
+                rec["cursor"] = 0
+                rec["generation"] = rec.get("generation", 0) + 1
+                rec["status"] = "RUNNING"
+                rec["trial"] = int(event.get("trial", 0))
+                return
+            if typ != "snapshot":
+                return
+            placements = event.get("placements") or []
+            rec["items"] = [self._compact_progress_item(p) for p in placements]
+            rec["cursor"] = len(rec["items"])
+            rec["placed"] = len(rec["items"])
+            rec["status"] = "RUNNING"
+            rec["trial"] = int(event.get("trial", 0))
+
     def push_progress(self, job_id: str, cand: dict) -> None:
         with self._progress_lock:
             rec = self._progress.get(job_id)
@@ -295,14 +334,15 @@ class LoadingAPIService:
             rec = self._progress.get(job_id)
             if rec is None:
                 return {"status": "NOT_FOUND", "cursor": 0, "total": 0, "items": [], "error": ""}
-            cursor = max(0, min(int(cursor or 0), len(rec["items"])))
             return {
                 "status": rec["status"],
                 "cursor": rec["cursor"],
                 "total": rec["total"],
                 "placed": len(rec["items"]),
                 "generation": rec.get("generation", 0),
-                "items": rec["items"][cursor:],
+                "trial": rec.get("trial", 0),
+                # 快照模式：始终返回当前完整快照，前端按 generation 覆盖。
+                "items": list(rec["items"]),
                 "error": rec["error"],
             }
 

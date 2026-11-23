@@ -2425,6 +2425,11 @@
             <option value="proto_ems_flex6" style="color:#0f172a;">原型 · 双向EMS+混高块 (6向放开)</option>
           </select>
         </div>
+        <label title="实验：算柜过程中增量显示 placement；服务端未开启时自动回退" style="display:flex; align-items:center; gap:4px; font-size:10px; color:#475569; white-space:nowrap;">
+          <input type="checkbox" id="hud-progressive-toggle" style="accent-color:#0f766e;" />
+          实时推演
+        </label>
+        <span id="progressive-status" style="font-size:10px; color:#0f766e; white-space:nowrap;"></span>
 
         <!-- Clean Cache Quick Action Icon Button -->
         <button class="btn-header-icon" id="btn-clean-cache" onclick="clearAllAppCaches()" title="一键清理所有本地计算与状态缓存并重置">
@@ -5501,6 +5506,10 @@
     let cameraMode = 'ortho';
     let cameraTransitionToken = 0;
     let containerGroup, cargoGroup, cavityGroup, doorLeftGroup, doorRightGroup;
+    let progressCargoGroup = null;
+    let progressMeshes = new Map();
+    let progressGeneration = -1;
+    let progressBoxGeometry = null;
     let cavityOverlayEnabled = true;
     let foregroundCutawayMat, solidBackMat, frameSolidMat, steelFloorMat;
     let sunLight, ambientLight, hemiLight, fillLight1, fillLight2, groundMesh, contactShadowPlane, steelNormalMap;
@@ -7800,8 +7809,68 @@
     };
 
     // BLK-007D adapter commit. Layout geometry is authoritative in LoadingResult.scene.objects.
+    function clearProgressCargo() {
+      if (!progressCargoGroup || !containerGroup) return;
+      disposeObject3D(progressCargoGroup);
+      containerGroup.remove(progressCargoGroup);
+      progressCargoGroup = null;
+      progressMeshes.clear();
+      progressGeneration = -1;
+      progressBoxGeometry = null;
+    }
+
+    function renderProgressSnapshot(progress, usableDim) {
+      if (!containerGroup || !window.THREE || !usableDim) return;
+      const items = Array.isArray(progress && progress.items) ? progress.items : [];
+      const generation = Number(progress && progress.generation) || 0;
+      if (!progressCargoGroup || generation !== progressGeneration) {
+        clearProgressCargo();
+        progressCargoGroup = new THREE.Group();
+        progressCargoGroup.name = 'PROGRESS_CARGO';
+        containerGroup.add(progressCargoGroup);
+        progressGeneration = generation;
+      }
+      if (!progressBoxGeometry) progressBoxGeometry = new THREE.BoxGeometry(1, 1, 1);
+      const live = new Set();
+      const manifestMap = new Map((activeManifest || []).map(item => [item.sku, item]));
+      items.forEach(item => {
+        const id = item.id || `${item.sku}_${item.x}_${item.y}_${item.z}`;
+        live.add(id);
+        let mesh = progressMeshes.get(id);
+        if (!mesh) {
+          const itemColor = (manifestMap.get(item.sku) && manifestMap.get(item.sku).color) || 0x3b82f6;
+          mesh = new THREE.Mesh(progressBoxGeometry, new THREE.MeshStandardMaterial({
+            color: itemColor, transparent: true, opacity: 0.72, roughness: 0.8, metalness: 0.0
+          }));
+          mesh.name = 'progress_' + id;
+          progressCargoGroup.add(mesh);
+          progressMeshes.set(id, mesh);
+        }
+        mesh.position.set(
+          usableDim.length / 2 - (Number(item.x) + Number(item.dx) / 2),
+          -usableDim.height / 2 + (Number(item.z) + Number(item.dz) / 2),
+          -usableDim.width / 2 + (Number(item.y) + Number(item.dy) / 2)
+        );
+        mesh.scale.set(
+          Math.max(0.001, Number(item.dx) - 0.002),
+          Math.max(0.001, Number(item.dz) - 0.002),
+          Math.max(0.001, Number(item.dy) - 0.002)
+        );
+      });
+      for (const [id, mesh] of Array.from(progressMeshes.entries())) {
+        if (!live.has(id)) {
+          if (mesh.parent) mesh.parent.remove(mesh);
+          if (mesh.material && mesh.material.dispose) mesh.material.dispose();
+          progressMeshes.delete(id);
+        }
+      }
+      const statusEl = document.getElementById('progressive-status');
+      if (statusEl) statusEl.textContent = `推演 ${progress.placed || items.length}/${progress.total || '?'}`;
+    }
+
     function applyBackendLoadingResult(loadingResult, usableDim, activeManifest, currentSpec) {
       if (!loadingResult || loadingResult.version !== 'BLK007C') return false;
+      clearProgressCargo();
       if (packingAnimationState) cancelPackingAnimation({ restore: false });
       // 多方案：主记录 id 绑定对比组；备选记录（__plan_N）沿用同一 job 的对比组。
       const _plans = (loadingResult.metrics && loadingResult.metrics.plans) || [];
@@ -8211,7 +8280,7 @@
         } else {
           updateBackendStatus('OFFLINE', true);
         }
-        loadingResult = await window.BLK007D.calculate({
+        const _payload = {
           solverVersion: 'v2',
           algorithmMode: (document.getElementById('hud-algo-select') && document.getElementById('hud-algo-select').value) || 'unified',
           mode: currentStrategy === 'mec' ? 'MAX_COMPACT' : 'BALANCED',
@@ -8227,7 +8296,28 @@
             rearZoneLengthM: 1.0
           },
           sku: activeManifest
-        }, { signal: activePackingAbortController.signal });
+        };
+        const _progressive = !!(document.getElementById('hud-progressive-toggle') || {}).checked;
+        let _progressiveError = null;
+        if (_progressive && window.BLK007D.calculateProgressive) {
+          try {
+            loadingResult = await window.BLK007D.calculateProgressive(
+              _payload,
+              progress => renderProgressSnapshot(progress, usableDim),
+              { signal: activePackingAbortController.signal }
+            );
+          } catch (err) {
+            _progressiveError = err;
+            clearProgressCargo();
+            // 实验接口未开启（404）或不可用：回退同步计算，不影响生产。
+            if (!(err && (err.status === 404 || err.status === 405))) throw err;
+            console.warn('[3D-AICIVS] 渐进式接口不可用，回退同步算柜:', err.message || err);
+          }
+        }
+        if (!loadingResult) {
+          loadingResult = await window.BLK007D.calculate(
+            _payload, { signal: activePackingAbortController.signal });
+        }
         if (thisEpoch < currentSolutionEpoch || requestedRevision !== manifestRevision) {
           console.warn('[3D-AICIVS] 请求已被后续任务取代，终止渲染');
           calculationStatus = window.ManifestWorkflow.CalculationStatus.DIRTY;
@@ -8235,6 +8325,7 @@
           return;
         }
       } catch (err) {
+        clearProgressCargo();
         const errorType = err && err.type ? err.type : 'NETWORK_ERROR';
         if (errorType === 'ABORTED' || (err && err.message && (err.message.includes('终止') || err.message.includes('abort') || err.message.includes('AbortError')))) {
           console.log('[3D-AICIVS] 算柜任务已取消/终止');

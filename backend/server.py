@@ -1045,7 +1045,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     try:
                         solver = UnifiedSolver(container_spec)
                         _solve_options['progress_callback'] = (
-                            lambda cand: DEFAULT_LOADING_API.push_progress(job_id, cand))
+                            lambda event: DEFAULT_LOADING_API.apply_progress_event(job_id, event))
                         _solve_options['progress_single_trial'] = True
                         solution = solver.solve(
                             cargo_skus, mode=mode_str, seed=seed,

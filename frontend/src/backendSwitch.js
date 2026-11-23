@@ -184,6 +184,47 @@
     });
   }
 
+  // 渐进式推演：后端实验接口；404/不可用时由调用方回退同步 calculate。
+  async function getProgress(jobId, cursor, options) {
+    return requestJson(
+      `/loading/${encodeURIComponent(jobId)}/progress?cursor=${encodeURIComponent(cursor || 0)}`,
+      { signal: options && options.signal }, 15000);
+  }
+
+  async function createProgressiveJob(payload, options) {
+    const result = await requestJson('/loading/jobs/progressive', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      signal: options && options.signal
+    }, LOADING_JOB_TIMEOUT_MS);
+    if (!result || typeof result.job_id !== 'string') throw new BackendError(ErrorType.INVALID_RESULT, 'Progressive job has no job_id');
+    return result.job_id;
+  }
+
+  async function calculateProgressive(payload, onProgress, options = {}) {
+    const jobId = await createProgressiveJob(payload, options);
+    let lastGeneration = -1;
+    let lastPlaced = -1;
+    for (;;) {
+      if (options.signal && options.signal.aborted) {
+        throw new BackendError(ErrorType.ABORTED || 'ABORTED', '用户已终止算柜推演');
+      }
+      const progress = await getProgress(jobId, 0, options);
+      const generation = Number(progress.generation || 0);
+      const placed = Number(progress.placed || 0);
+      if (generation !== lastGeneration || placed !== lastPlaced || (progress.items || []).length) {
+        if (typeof onProgress === 'function') onProgress(progress);
+        lastGeneration = generation;
+        lastPlaced = placed;
+      }
+      if (progress.status === 'FAILED') {
+        throw new BackendError(ErrorType.SERVER_ERROR, progress.error || '渐进式推演失败');
+      }
+      if (progress.status === 'COMPLETE') break;
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+    return getResult(jobId, options);
+  }
+
   function animationFrames(result) {
     return validateLoadingResult(result).animation.frames.map(frame => ({
       step: frame.step, objects: frame.objects.slice(), from: frame.from.slice(), to: frame.to.slice(),
@@ -219,5 +260,6 @@
 
   return { CalculationMode, BackendStatus, ErrorType, BackendError, getMode, configuredBase,
     validateLoadingResult, requestJson, checkHealth, createJob, getResult, getPlan, getHighlight,
-    loadMock, calculate, sceneObjects, animationFrames, cargoDetail, cargoExportRows };
+    loadMock, calculate, calculateProgressive, getProgress, sceneObjects,
+    animationFrames, cargoDetail, cargoExportRows };
 });
