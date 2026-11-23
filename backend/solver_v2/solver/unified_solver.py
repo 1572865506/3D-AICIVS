@@ -555,10 +555,16 @@ class UnifiedSolver:
                 break
 
             remaining_total = max(2.0, global_deadline - time_now)
-            # 单个试算独占剩余预算：超大批量（>5000 件）必须让首个试算跑满才能完成
-            # 放置；曾尝试按剩余试算均分，导致 SINGLE-SKU-MASS 从 73.8% 跌到 21.1%。
-            # 该用例对机器负载敏感（实测 63~84%），基准侧用显式预算+放宽容差处理。
-            trial_deadline = min(global_deadline - 0.2, time_now + remaining_total)
+            # 预算公平分片：常规货单（<=3000件）且存在多试算时，单个试算最多占用
+            # 剩余预算的 50%（保底 3.5s），防止首个试算独占 30s 饿死后续 trial 择优；
+            # 超大批量（>3000件，如 SINGLE-SKU-MASS 6776箱）仍保持独占保护。
+            if (len(active_trials) > 1
+                    and total_req_count <= 3000
+                    and trial_idx < len(active_trials) - 1):
+                trial_cap = max(8.0, remaining_total * 0.50)
+                trial_deadline = min(global_deadline - 0.2, time_now + trial_cap)
+            else:
+                trial_deadline = min(global_deadline - 0.2, time_now + remaining_total)
             self._progress_trial = trial_idx
             if self._progress_callback is not None:
                 try:
@@ -1558,6 +1564,134 @@ class UnifiedSolver:
         lat_pct = abs(100.0 * (my / total_w) / max(1e-9, self.cW) - 50.0)
         return round(long_pct + 2.0 * lat_pct, 3)
 
+    def _fill_wall_recess_cavities(
+        self,
+        pat: Any,
+        pat_start_x: float,
+        max_zone_x: float,
+        sku_group: List[UniversalCargoTensor],
+        companion_pool: List[UniversalCargoTensor],
+        target_zone: UniversalZone,
+        remaining_qty: Dict[str, int],
+        placements: List[Dict],
+        zone_counts: Dict[str, int],
+        step_idx: int,
+        deadline: Optional[float] = None,
+    ) -> Tuple[int, int]:
+        """墙内短列凹槽即时回填：在推进 current_x 前，回收短列前方与 flush_depth 之间的矩形阶梯空腔。
+
+        输入：已提交的 SectionWallPattern 及前沿范围、剩余库存与放置列表。
+        输出：(新放置箱数, 更新后的 step_idx)。
+        被谁调用：_solve_single_trial PASS 1 图案墙提交后（仅非门区）。
+        """
+        if pat.min_col_depth >= pat.flush_depth - 0.12:
+            return 0, step_idx
+
+        seen_ids: Set[str] = set()
+        recess_pool: List[UniversalCargoTensor] = []
+        for c in list(sku_group) + list(companion_pool):
+            if c.sku_id in seen_ids:
+                continue
+            seen_ids.add(c.sku_id)
+            if remaining_qty.get(c.sku_id, 0) > 0 and not getattr(c, "is_elastic", False):
+                recess_pool.append(c)
+        if not recess_pool:
+            return 0, step_idx
+
+        recess_pool.sort(
+            key=lambda c: (
+                1 if getattr(c, "must_be_on_floor", False) else 0,
+                remaining_qty.get(c.sku_id, 0) / max(1, c.quantity_required),
+                c.volume_m3 * remaining_qty.get(c.sku_id, 0),
+            ),
+            reverse=True,
+        )
+
+        placed_total = 0
+        z_name = "INNER" if target_zone == UniversalZone.INNER else "MIDDLE"
+        wall_end_x = min(max_zone_x, round(pat_start_x + pat.flush_depth, 4))
+        max_z_bound = round(self.cH - 0.03, 4)
+
+        for col in pat.columns:
+            if float(getattr(col, "x_offset", 0.0) or 0.0) > 1e-6:
+                continue
+            gap_x0 = round(pat_start_x + col.col_depth, 4)
+            gap_dx = round(wall_end_x - gap_x0, 4)
+            if gap_dx < 0.12:
+                continue
+            gap_y0 = round(col.y_start, 4)
+            gap_y1 = min(round(self.cW - 0.02, 4), round(col.y_start + col.col_width, 4))
+            gap_dy = round(gap_y1 - gap_y0, 4)
+            if gap_dy < 0.12:
+                continue
+
+            cur_y = gap_y0
+            while cur_y < gap_y1 - 0.05:
+                if deadline is not None and time.perf_counter() > deadline - 1.0:
+                    break
+                rem_w = round(gap_y1 - cur_y, 4)
+                best_choice = None
+                best_vol = 0.0
+                for cand_sku in recess_pool:
+                    rem_q = remaining_qty.get(cand_sku.sku_id, 0)
+                    if rem_q <= 0:
+                        continue
+                    for o in self._get_permitted_orientations(cand_sku):
+                        if o.dx <= gap_dx + 1e-4 and o.dy <= rem_w + 1e-4 and o.dz <= max_z_bound + 1e-4:
+                            nx = max(1, int((gap_dx + 1e-4) // o.dx))
+                            ny = max(1, int((rem_w + 1e-4) // o.dy))
+                            max_layers = (cand_sku.max_stack_layers or 1) if getattr(cand_sku, "must_be_on_floor", False) else (cand_sku.max_stack_layers or 99)
+                            if not getattr(cand_sku, "allow_stacking_on_top", True):
+                                max_layers = 1
+                            nz = max(1, min(max_layers, int((max_z_bound + 1e-4) // o.dz)))
+                            cnt = min(rem_q, nx * ny * nz)
+                            vol = cnt * o.dx * o.dy * o.dz
+                            if vol > best_vol:
+                                best_vol = vol
+                                best_choice = (cand_sku, o, nx, ny, nz)
+
+                if best_choice is None:
+                    break
+
+                cand_sku, o, nx, ny, nz = best_choice
+                placed_strip = 0
+                for lz in range(nz):
+                    cz = round(lz * o.dz, 4)
+                    if cz + o.dz > max_z_bound + 1e-4:
+                        break
+                    for rx in range(nx):
+                        cx = round(gap_x0 + rx * o.dx, 4)
+                        if cx + o.dx > wall_end_x + 1e-4:
+                            break
+                        for cy in range(ny):
+                            if remaining_qty.get(cand_sku.sku_id, 0) <= 0:
+                                break
+                            cy_pos = round(cur_y + cy * o.dy, 4)
+                            if cy_pos + o.dy > gap_y1 + 1e-4:
+                                break
+                            cand_pos = {
+                                "sku_id": cand_sku.sku_id,
+                                "x": cx, "y": cy_pos, "z": cz,
+                                "dx": o.dx, "dy": o.dy, "dz": o.dz,
+                                "weight_kg": cand_sku.weight_kg,
+                                "orientation": o.name,
+                                "step": step_idx,
+                                "tag": "RECESS_FILL",
+                                "context": "MAIN_WALL",
+                            }
+                            if self._check_candidate_validity_with_reason(cand_pos, placements):
+                                self._add_placement(cand_pos, placements)
+                                remaining_qty[cand_sku.sku_id] -= 1
+                                step_idx += 1
+                                placed_strip += 1
+                                placed_total += 1
+                                zone_counts[z_name] = zone_counts.get(z_name, 0) + 1
+                if placed_strip == 0:
+                    break
+                cur_y = round(cur_y + ny * o.dy, 4)
+
+        return placed_total, step_idx
+
     def _solve_single_trial(self, cargo_list: List[UniversalCargoTensor], trial_cfg: Dict[str, Any], deadline: Optional[float] = None) -> Tuple[List[Dict], Dict]:
         self._sku_tensor_map = {c.sku_id: c for c in cargo_list}
         # 是否存在"平放仅顶层"SKU：不存在时跳过第6条覆盖层扫描（否则每个 z>0 候选
@@ -1769,36 +1903,6 @@ class UnifiedSolver:
                 if avail_x <= 0.05:
                     break
 
-                # --- STEP 0: Corner Anchor for single small pieces in INNER/MIDDLE zone ---
-                if (target_zone == UniversalZone.INNER and current_x < 0.05) or (target_zone == UniversalZone.MIDDLE and any(c.quantity_required <= 2 and remaining_qty[c.sku_id] > 0 for c in active_skus)):
-                    corner_skus = [c for c in active_skus if c.quantity_required <= 2]
-                    for c_sku in corner_skus:
-                        if remaining_qty[c_sku.sku_id] <= 0:
-                            continue
-                        c_oris = self._get_permitted_orientations(c_sku)
-                        for o in c_oris:
-                            cand_pos = {
-                                "sku_id": c_sku.sku_id,
-                                "x": round(current_x, 4),
-                                "y": 0.0 if not placements else round(max(p['y'] + p['dy'] for p in placements if abs(p['x'] - current_x) < 0.05 and p['z'] < 0.05), 4) if any(abs(p['x'] - current_x) < 0.05 and p['z'] < 0.05 for p in placements) else 0.0,
-                                "z": 0.0,
-                                "dx": o.dx, "dy": o.dy, "dz": o.dz,
-                                "weight_kg": c_sku.weight_kg,
-                                "orientation": o.name,
-                                "step": step_idx,
-                                "tag": "CORNER_ANCHOR",
-                                "context": "FOUNDATION"
-                            }
-                            if cand_pos["y"] + cand_pos["dy"] > self.cW - 0.02:
-                                continue
-                            if self._check_candidate_validity_with_reason(cand_pos, placements):
-                                self._add_placement(cand_pos, placements)
-                                remaining_qty[c_sku.sku_id] -= 1
-                                step_idx += 1
-                                z_name = "INNER" if target_zone == UniversalZone.INNER else "MIDDLE"
-                                zone_counts[z_name] = zone_counts.get(z_name, 0) + 1
-                                break
-
                 # --- STEP 1: Attempt Section-Width Pattern (WidthPatternEngine) ---
                 has_any_rigid_remaining = any(
                     remaining_qty.get(c.sku_id, 0) > 0 and not getattr(c, 'is_elastic', False)
@@ -1844,7 +1948,7 @@ class UnifiedSolver:
                         support_variants=_support_variants,
                     )
                     # Filter patterns with high coverage (adaptive threshold: step down if tight constraints reduce combinations)
-                    cov_threshold = 0.80 if (is_door or any(c.sku_id == "SKU-03" or getattr(c, 'must_be_on_floor', False) for c in pattern_pool)) else 0.84
+                    cov_threshold = 0.80 if (is_door or any(getattr(c, 'must_be_on_floor', False) for c in pattern_pool)) else 0.84
                     viable_patterns = [p for p in cand_patterns if p.coverage_ratio >= cov_threshold]
                     if not viable_patterns and cand_patterns:
                         # Fallback stepped threshold to prevent premature fallback to greedy column
@@ -1894,7 +1998,12 @@ class UnifiedSolver:
                         reverse=True
                     )
 
-                    for pat in viable_patterns:
+                    # 仅在门面台阶安全模式下限制单前沿图案尝试数（防止 DOOR_STEP 顶层触发回滚风暴
+                    # 烧光 30s 预算）；非门区及非安全模式保留完整候选池以确保主区密排最优解。
+                    _pat_iter = viable_patterns[:8] if (is_door and self._safety_mode) else viable_patterns
+                    for pat in _pat_iter:
+                        if deadline is not None and time.perf_counter() > deadline - 2.5:
+                            break
                         # Transaction Snapshot before attempting pattern wall
                         tx_snapshot = {
                             "placements_len": len(placements),
@@ -1915,6 +2024,8 @@ class UnifiedSolver:
                         )
                         _door_snap = is_door and not _door_face_safe
                         pat_start_x = round(max_zone_x - pat.flush_depth, 4) if (_door_snap and round(current_x + pat.flush_depth, 4) >= max_zone_x - 0.08) else current_x
+                        # 记录本墙非支撑列的最终顶面高度，供跨列等高平面合并接力使用
+                        col_top_profiles: List[Tuple[float, float, float, float]] = []  # (y0, y1, col_depth, top_h)
 
                         for col in pat.columns:
                             col_y = round(col.y_start, 4)
@@ -2038,9 +2149,53 @@ class UnifiedSolver:
                                     sort_mode=sort_mode,
                                 )
                                 wall_items += relay_cnt
+                                if not _is_support_col:
+                                    col_top_profiles.append((
+                                        col_y,
+                                        round(col_y + col.col_width, 4),
+                                        col.col_depth,
+                                        round(col_h, 4),
+                                    ))
 
                             if not pat_success:
                                 break
+
+                        # 跨列等高顶面合并接力：将相邻 |h_i - h_j| <= 0.005 的列合并为宽平面，
+                        # 释放宽底面刚性件（单列不够宽时无法上顶）的上层空间。
+                        if pat_success and not is_door and len(col_top_profiles) >= 2:
+                            col_top_profiles.sort(key=lambda t: t[0])
+                            idx_p = 0
+                            while idx_p < len(col_top_profiles):
+                                y_lo, y_hi, min_d, h_ref = col_top_profiles[idx_p]
+                                merged_cnt = 1
+                                while idx_p + 1 < len(col_top_profiles):
+                                    ny0, ny1, nd, nh = col_top_profiles[idx_p + 1]
+                                    if abs(ny0 - y_hi) <= 0.02 and abs(nh - h_ref) <= 0.005:
+                                        y_hi = ny1
+                                        min_d = min(min_d, nd)
+                                        merged_cnt += 1
+                                        idx_p += 1
+                                    else:
+                                        break
+                                if merged_cnt >= 2 and h_ref < self.cH - 0.15:
+                                    _, cross_cnt, step_idx = self._relay_headroom_for_profile(
+                                        current_x=pat_start_x,
+                                        base_y=y_lo,
+                                        strip_l=round(min_d, 4),
+                                        strip_w=round(y_hi - y_lo, 4),
+                                        base_h=h_ref,
+                                        sku_group=sku_group,
+                                        companion_pool=companion_pool,
+                                        is_door=is_door,
+                                        target_zone=target_zone,
+                                        remaining_qty=remaining_qty,
+                                        placements=placements,
+                                        zone_counts=zone_counts,
+                                        step_idx=step_idx,
+                                        sort_mode=sort_mode,
+                                    )
+                                    wall_items += cross_cnt
+                                idx_p += 1
 
                         if (pat_success and wall_items > 0
                                 and getattr(pat, "support_depth", 0.0) > 0):
@@ -2055,25 +2210,42 @@ class UnifiedSolver:
 
                         if pat_success and wall_items > 0:
                             # Successfully committed pattern wall transaction!
+                            # 墙内短列凹槽即时回填：消除因列深差产生的墙间阶梯空腔
+                            if not is_door and pat.min_col_depth < pat.flush_depth - 0.12:
+                                _, step_idx = self._fill_wall_recess_cavities(
+                                    pat=pat,
+                                    pat_start_x=pat_start_x,
+                                    max_zone_x=max_zone_x,
+                                    sku_group=sku_group,
+                                    companion_pool=companion_pool,
+                                    target_zone=target_zone,
+                                    remaining_qty=remaining_qty,
+                                    placements=placements,
+                                    zone_counts=zone_counts,
+                                    step_idx=step_idx,
+                                    deadline=deadline,
+                                )
                             current_x = round(pat_start_x + pat.flush_depth, 4)
                             walls_count += 1
                             pattern_placed = True
                             break
                         else:
                             # Transaction Rollback (P0-4: strictly revert _bearing_load to eliminate phantom pressure voids)
-                            del placements[tx_snapshot["placements_len"]:]
-                            for idx, b_load in enumerate(tx_snapshot.get("bearing_loads", [])):
-                                placements[idx]["_bearing_load"] = b_load
-                            for idx, p_load in enumerate(tx_snapshot.get("pressure_loads", [])):
-                                placements[idx]["_pressure_load"] = p_load
-                            remaining_qty.clear()
-                            remaining_qty.update(tx_snapshot["remaining_qty"])
-                            current_x = tx_snapshot["current_x"]
-                            step_idx = tx_snapshot["step_idx"]
-                            zone_counts.clear()
-                            zone_counts.update(tx_snapshot["zone_counts"])
-                            self._curr_payload_weight = tx_snapshot.get("payload_weight", 0.0)
-                            self._rebuild_spatial_index(placements)
+                            _need_rebuild = len(placements) > tx_snapshot["placements_len"]
+                            if _need_rebuild:
+                                del placements[tx_snapshot["placements_len"]:]
+                                for idx, b_load in enumerate(tx_snapshot.get("bearing_loads", [])):
+                                    placements[idx]["_bearing_load"] = b_load
+                                for idx, p_load in enumerate(tx_snapshot.get("pressure_loads", [])):
+                                    placements[idx]["_pressure_load"] = p_load
+                                remaining_qty.clear()
+                                remaining_qty.update(tx_snapshot["remaining_qty"])
+                                current_x = tx_snapshot["current_x"]
+                                step_idx = tx_snapshot["step_idx"]
+                                zone_counts.clear()
+                                zone_counts.update(tx_snapshot["zone_counts"])
+                                self._curr_payload_weight = tx_snapshot.get("payload_weight", 0.0)
+                                self._rebuild_spatial_index(placements)
 
                 if pattern_placed:
                     continue
@@ -2503,12 +2675,76 @@ class UnifiedSolver:
                 if _door_end_added > 0:
                     walls_count += 1
 
+            # INNER 防饥饿兜底：不打碎 x=0 首墙的前提下，确保 INNER 刚性小件（如 qty<=2）
+            # 在进入 MIDDLE 挤占后区之前，于现有后区顶面/侧壁或前沿安全落位（0 饥饿保证）。
+            if target_zone == UniversalZone.INNER:
+                starved_inner = [
+                    c for c in inner_group
+                    if not getattr(c, 'is_elastic', False)
+                    and remaining_qty.get(c.sku_id, 0) == c.quantity_required
+                    and c.quantity_required > 0
+                ]
+                for s_sku in starved_inner:
+                    s_oris = self._get_permitted_orientations(s_sku)
+                    placed_s = False
+                    # 优先尝试已有后区箱顶面与前沿地面
+                    z_tops = sorted({0.0} | {
+                        round(p['z'] + p['dz'], 4) for p in placements
+                        if p['x'] < max_zone_x
+                    })
+                    x_cands = sorted({round(current_x, 4), 0.0} | {
+                        round(p['x'], 4) for p in placements
+                    } | {
+                        round(p['x'] + p['dx'], 4) for p in placements
+                    })
+                    for o in s_oris:
+                        if placed_s:
+                            break
+                        y_cands = sorted({0.0, round(self.cW - 0.02 - o.dy, 4)} | {
+                            round(p['y'], 4) for p in placements
+                        } | {
+                            round(p['y'] + p['dy'], 4) for p in placements
+                        })
+                        for cz in z_tops:
+                            if placed_s or cz + o.dz > self.cH - 0.03 + 1e-4:
+                                continue
+                            for cx in x_cands:
+                                if placed_s or cx < 0.0 or cx + o.dx > max_zone_x + 1e-4:
+                                    continue
+                                for cy in y_cands:
+                                    if cy < 0.0 or cy + o.dy > self.cW - 0.02 + 1e-4:
+                                        continue
+                                    cand_s = {
+                                        "sku_id": s_sku.sku_id,
+                                        "x": cx, "y": cy, "z": cz,
+                                        "dx": o.dx, "dy": o.dy, "dz": o.dz,
+                                        "weight_kg": s_sku.weight_kg,
+                                        "orientation": o.name,
+                                        "step": step_idx,
+                                        "tag": "MAIN_WALL",
+                                        "context": "MAIN_WALL",
+                                    }
+                                    if self._check_candidate_validity_with_reason(cand_s, placements):
+                                        self._add_placement(cand_s, placements)
+                                        remaining_qty[s_sku.sku_id] -= 1
+                                        step_idx += 1
+                                        zone_counts["INNER"] = zone_counts.get("INNER", 0) + 1
+                                        if cx + o.dx > current_x:
+                                            current_x = round(cx + o.dx, 4)
+                                        placed_s = True
+                                        break
+
         # 低装载连续模式只适用于门区阶段本身；PASS4 回填必须恢复封门件门区约束，
         # 否则一旦门区阶段进入连续模式，后续回填会把封门件散落到柜尾/中部。
         self._door_contiguous_mode = False
 
         # PASS 4: All-Space 3D Spatial Grid Cavity Backfilling (Iterative)
+        # 预留至少 2.2s 给 PASS 4.5 刚性空腔救援与 PASS 4.6 弹性回填，避免 PASS 4 吃光预算
+        _pass4_deadline = (deadline - 2.2) if deadline is not None else None
+        placed_in_round = 0
         for round_idx in range(10):
+            if _pass4_deadline is not None and time.perf_counter() > _pass4_deadline:
+                break
             placed_in_round = 0
             unplaced = [c for c in cargo_list if remaining_qty[c.sku_id] > 0]
             if not unplaced:
@@ -2564,7 +2800,7 @@ class UnifiedSolver:
                 _anchor_iter = sorted(list(anchors), key=lambda pt: (pt[0], pt[2], pt[1]))
 
             for ax, ay, az in _anchor_iter:
-                if deadline is not None and time.perf_counter() > deadline:
+                if _pass4_deadline is not None and time.perf_counter() > _pass4_deadline:
                     break
                 if ax >= self.cL - 0.04 or ay >= self.cW - 0.02 or az >= self.cH - 0.03:
                     continue
@@ -2694,9 +2930,13 @@ class UnifiedSolver:
         _rigid_pass4_exhausted = (placed_in_round == 0)
         _placements_before_45 = len(placements)
 
-        # PASS 4.5: Residual Rigid Forward-Anchoring Channel (Anti-Starvation)
-        # Guarantees 0-starvation for rigid items by anchoring against rigid cargo walls or top surfaces in door/rear zones.
-        unplaced_rigid_skus = [c for c in cargo_list if not getattr(c, 'is_elastic', False) and remaining_qty.get(c.sku_id, 0) > 0]
+        # PASS 4.5: Support-Surface Clustered Cavity Rescue Channel (Anti-Starvation + Budget-Fair)
+        # 按既有支撑面 (z, x, y) 聚类（覆盖 z=0 自由区与全柜高层顶面），正反向贴边 + 微块扩展，
+        # 统一使用 self._door_lockout_x 门区锁定边界，并为单 SKU 设检查与时间上限防止饿死。
+        unplaced_rigid_skus = [
+            c for c in cargo_list
+            if not getattr(c, 'is_elastic', False) and remaining_qty.get(c.sku_id, 0) > 0
+        ]
         if unplaced_rigid_skus:
             placed_counts_now: Dict[str, int] = {}
             for p in placements:
@@ -2704,198 +2944,160 @@ class UnifiedSolver:
             unplaced_rigid_skus.sort(
                 key=lambda c: (
                     0 if placed_counts_now.get(c.sku_id, 0) == 0 else 1,
-                    -getattr(c, 'volume', 0.0)
+                    -(c.volume_m3 * remaining_qty.get(c.sku_id, 0)),
+                    -c.volume_m3,
                 )
             )
             self._rebuild_spatial_index(placements)
+
+            has_door_skus_all = any(
+                getattr(c, 'zone_preference', None) == UniversalZone.DOOR
+                or "门" in (getattr(c, 'raw_requirement', '') or '')
+                for c in cargo_list
+            )
+            door_lockout_x = getattr(self, "_door_lockout_x", round(self.cL - 0.20, 4))
+            x_origin = round(getattr(self, "_x_start_offset", 0.0), 4)
+            max_y_bound = round(self.cW - 0.02, 4)
+            max_z_bound = round(self.cH - 0.03, 4)
+
             for c_rem in unplaced_rigid_skus:
+                if remaining_qty.get(c_rem.sku_id, 0) <= 0:
+                    continue
+                if deadline is not None and time.perf_counter() > deadline:
+                    break
+
+                is_door_sku = (
+                    getattr(c_rem, 'zone_preference', None) == UniversalZone.DOOR
+                    or "门" in (getattr(c_rem, 'raw_requirement', '') or '')
+                )
+                must_floor = bool(getattr(c_rem, 'must_be_on_floor', False))
                 c_oris = self._get_permitted_orientations(c_rem)
-                # Prioritize same-sku anchors and ground anchors first to build compact columns
-                potential_anchors = [p for p in reversed(placements) if p.get('sku_id') == c_rem.sku_id] + [p for p in reversed(placements) if p.get('sku_id') != c_rem.sku_id]
-                while remaining_qty.get(c_rem.sku_id, 0) > 0:
-                    if deadline is not None and time.perf_counter() > deadline:
+                if not c_oris:
+                    continue
+
+                # 统一门区锁定边界：非门区 SKU 严格留在 door_lockout_x 内，门区 SKU 留在门区内
+                if is_door_sku:
+                    x_min_lim = 0.0 if getattr(self, "_door_contiguous_mode", False) else door_lockout_x
+                    x_max_lim = round(self.cL - 0.04, 4)
+                elif has_door_skus_all:
+                    x_min_lim = x_origin
+                    x_max_lim = round(door_lockout_x, 4)
+                else:
+                    x_min_lim = x_origin
+                    x_max_lim = round(self.cL - 0.04, 4)
+
+                tag_val = "DOOR_SEAL" if is_door_sku else "RESIDUAL_ANCHOR"
+                ctx_val = "DOOR_SEAL" if is_door_sku else "MAIN_WALL"
+                sku_t0 = time.perf_counter()
+                _p45_end = (deadline - 1.0) if deadline is not None else (sku_t0 + 1.5)
+                sku_deadline = min(_p45_end, sku_t0 + 1.5)
+                sku_checks = 0
+                max_sku_checks = 15000
+
+                # 最多 3 轮：每轮放完新箱后会刷新支撑面，支持多层续叠
+                for _rescue_round in range(3):
+                    if (remaining_qty.get(c_rem.sku_id, 0) <= 0
+                            or sku_checks >= max_sku_checks
+                            or time.perf_counter() > sku_deadline):
                         break
-                    placed_rigid_item = False
+
+                    # 按高度层聚类支撑顶面 (z_top -> [(x0, y0, x1, y1)])
+                    z_surfaces: Dict[float, List[Tuple[float, float, float, float]]] = {0.0: []}
+                    for p in placements:
+                        px0, py0 = round(p["x"], 4), round(p["y"], 4)
+                        px1, py1 = round(p["x"] + p["dx"], 4), round(p["y"] + p["dy"], 4)
+                        if px1 < x_min_lim - 0.05 or px0 > x_max_lim + 0.05:
+                            continue
+                        z_surfaces[0.0].append((px0, py0, px1, py1))
+                        if not must_floor:
+                            zt = round(p["z"] + p["dz"], 3)
+                            if 0.01 < zt < max_z_bound - 0.05:
+                                z_surfaces.setdefault(zt, []).append((px0, py0, px1, py1))
+
+                    placed_this_round = 0
                     for o in c_oris:
-                        if placed_rigid_item:
+                        if (remaining_qty.get(c_rem.sku_id, 0) <= 0
+                                or sku_checks >= max_sku_checks
+                                or time.perf_counter() > sku_deadline):
                             break
-                        has_door_skus_all = any(
-                            getattr(c, 'zone_preference', None) == UniversalZone.DOOR or "门" in (getattr(c, 'raw_requirement', '') or '')
-                            for c in cargo_list
+                        if o.dy > max_y_bound + 1e-4 or o.dz > max_z_bound + 1e-4:
+                            continue
+
+                        x_hi = round(x_max_lim - o.dx, 4)
+                        if x_hi < x_min_lim - 1e-4:
+                            continue
+                        y_hi = round(max_y_bound - o.dy, 4)
+                        is_tipping_risk = (2.0 * o.dx) / max(1e-4, o.dz) < 1.5 - 1e-4
+                        rev_x = is_door_sku or is_tipping_risk
+
+                        valid_zs = sorted(
+                            z for z in z_surfaces.keys()
+                            if z + o.dz <= max_z_bound + 1e-4
                         )
-                        is_door_allowed = (
-                            getattr(c_rem, 'zone_preference', None) == UniversalZone.DOOR
-                            or "门" in (getattr(c_rem, 'raw_requirement', '') or '')
-                            or not has_door_skus_all
-                            or (2.0 * o.dx) / max(1e-4, o.dz) < 1.5 - 1e-4
-                        )
-                        if is_door_allowed:
-                            max_lz = min(getattr(c_rem, 'max_stack_layers', None) or 99, int((self.cH - 0.04) // o.dz))
-                            door_zone_len = getattr(self, "_actual_door_zone_len", getattr(self.container, "door_zone_length_m", 0.20) or 0.20) if has_door_skus_all else 0.0
-                            is_door_sku = (getattr(c_rem, 'zone_preference', None) == UniversalZone.DOOR or "门" in (getattr(c_rem, 'raw_requirement', '') or ''))
-                            # Priority 1: Direct physical contacts against existing placements
-                            for p in potential_anchors:
-                                if remaining_qty[c_rem.sku_id] <= 0:
-                                    break
-                                if deadline is not None and time.perf_counter() > deadline:
-                                    break
-                                px_lead = round(p["x"] - o.dx, 4)
-                                max_x_lim = self.cL - 0.04 - o.dx if (is_door_sku or not has_door_skus_all) else self.cL - door_zone_len - o.dx - 0.005
-                                pos_cands = []
-                                if 0.0 <= px_lead <= max_x_lim + 1e-4:
-                                    y_cands = [round(p["y"], 4), round(p["y"] + (p["dy"] - o.dy) / 2.0, 4), round(p["y"] + p["dy"] - o.dy, 4)]
-                                    max_cols_y = int((self.cW - 0.02) // o.dy)
-                                    for cy_idx in range(max_cols_y):
-                                        y_cands.append(round(cy_idx * o.dy, 4))
-                                    y_cands = sorted(list(set(y_cands)))
-                                    max_layers_z = min(max_lz, int((self.cH - 0.04) // o.dz))
-                                    for cy in y_cands:
-                                        for cz_idx in range(max_layers_z):
-                                            pos_cands.append((px_lead, cy, round(cz_idx * o.dz, 4)))
-
-                                if p["sku_id"] == c_rem.sku_id:
-                                    px_same = round(p["x"], 4)
-                                    if 0.0 <= px_same <= max_x_lim + 1e-4:
-                                        pos_cands.append((px_same, round(p["y"], 4), round(p["z"] + p["dz"], 4)))
-                                        pos_cands.append((px_same, round(p["y"] + p["dy"], 4), round(p["z"], 4)))
-                                        pos_cands.append((px_same, round(p["y"] - o.dy, 4), round(p["z"], 4)))
-
-                                for cx, cy, cz in pos_cands:
-                                    if cy < -1e-4 or cy + o.dy > self.cW - 0.02 + 1e-4:
-                                        continue
-                                    if cz < -1e-4 or cz + o.dz > self.cH - 0.04 + 1e-4:
-                                        continue
-                                    cand_res = {
-                                        "sku_id": c_rem.sku_id,
-                                        "x": cx, "y": cy, "z": cz,
-                                        "dx": o.dx, "dy": o.dy, "dz": o.dz,
-                                        "weight_kg": c_rem.weight_kg,
-                                        "orientation": o.name,
-                                        "step": step_idx,
-                                        "tag": "DOOR_SEAL" if is_door_sku else "RESIDUAL_ANCHOR",
-                                        "context": "DOOR_SEAL" if is_door_sku else "MAIN_WALL",
-                                    }
-                                    if self._check_candidate_validity_with_reason(cand_res, placements):
-                                        self._add_placement(cand_res, placements)
-                                        remaining_qty[c_rem.sku_id] -= 1
-                                        step_idx += 1
-                                        placed_rigid_item = True
-                                        potential_anchors.insert(0, cand_res)
-                                        if remaining_qty[c_rem.sku_id] <= 0:
-                                            break
-                                if remaining_qty[c_rem.sku_id] <= 0:
-                                    break
-
-                            if remaining_qty[c_rem.sku_id] <= 0:
+                        for cz in valid_zs:
+                            if (remaining_qty.get(c_rem.sku_id, 0) <= 0
+                                    or sku_checks >= max_sku_checks
+                                    or time.perf_counter() > sku_deadline):
                                 break
 
-                            # Priority 2: Fallback door zone scanning
-                            door_x_list = []
-                            curr_dx = round(self.cL - 0.04 - o.dx, 4) if (is_door_sku or not has_door_skus_all) else round(self.cL - door_zone_len - o.dx - 0.005, 4)
-                            min_door_x = max(0.0, round(curr_dx - 1.5, 4))
-                            while curr_dx >= min_door_x:
-                                door_x_list.append(round(curr_dx, 4))
-                                curr_dx -= 0.05
-                            door_x_list = sorted(list(set(door_x_list)), reverse=True)
+                            cand_pts: Set[Tuple[float, float]] = set()
+                            rects = z_surfaces[cz]
+                            if cz <= 1e-4:
+                                cand_pts.add((x_min_lim, 0.0))
+                                cand_pts.add((x_min_lim, y_hi))
+                                cand_pts.add((x_hi, 0.0))
+                                cand_pts.add((x_hi, y_hi))
+                                for rx0, ry0, rx1, ry1 in rects:
+                                    # 正反向贴边：前后左右 4 向紧贴既有货墙
+                                    for cx, cy in (
+                                        (round(rx0 - o.dx, 4), ry0),
+                                        (round(rx0 - o.dx, 4), round(ry1 - o.dy, 4)),
+                                        (rx1, ry0),
+                                        (rx1, round(ry1 - o.dy, 4)),
+                                        (rx0, ry1),
+                                        (rx0, round(ry0 - o.dy, 4)),
+                                        (round(rx1 - o.dx, 4), ry1),
+                                        (round(rx1 - o.dx, 4), round(ry0 - o.dy, 4)),
+                                        (rx1, 0.0),
+                                        (rx1, y_hi),
+                                        (round(rx0 - o.dx, 4), 0.0),
+                                        (round(rx0 - o.dx, 4), y_hi),
+                                    ):
+                                        if x_min_lim - 1e-4 <= cx <= x_hi + 1e-4 and -1e-4 <= cy <= y_hi + 1e-4:
+                                            cand_pts.add((max(x_min_lim, cx), max(0.0, cy)))
+                            else:
+                                # 高层支撑顶面：取每个顶面正反向 4 角点 + 跨箱相邻顶面交界
+                                for rx0, ry0, rx1, ry1 in rects:
+                                    for cx, cy in (
+                                        (rx0, ry0),
+                                        (round(rx1 - o.dx, 4), ry0),
+                                        (rx0, round(ry1 - o.dy, 4)),
+                                        (round(rx1 - o.dx, 4), round(ry1 - o.dy, 4)),
+                                        (rx0, 0.0),
+                                        (rx0, y_hi),
+                                        (round(rx1 - o.dx, 4), 0.0),
+                                        (round(rx1 - o.dx, 4), y_hi),
+                                    ):
+                                        if x_min_lim - 1e-4 <= cx <= x_hi + 1e-4 and -1e-4 <= cy <= y_hi + 1e-4:
+                                            cand_pts.add((max(x_min_lim, cx), max(0.0, cy)))
 
-                            door_y_list = [0.0]
-                            curr_dy = 0.0
-                            while curr_dy + o.dy <= self.cW - 0.02:
-                                door_y_list.append(round(curr_dy, 4))
-                                curr_dy += max(0.05, min(o.dy, 0.15))
-                            door_y_list.append(round(self.cW - 0.02 - o.dy, 4))
-                            door_y_list = sorted(list(set(door_y_list)))
+                            if not cand_pts:
+                                continue
 
-                            for door_x in door_x_list:
-                                if deadline is not None and time.perf_counter() > deadline:
+                            ordered_pts = sorted(
+                                cand_pts,
+                                key=lambda pt: (
+                                    -pt[0] if rev_x else pt[0],
+                                    0 if (pt[1] <= 0.02 or abs(pt[1] - y_hi) <= 0.02) else 1,
+                                    pt[1],
+                                ),
+                            )
+
+                            for cx, cy in ordered_pts:
+                                if (remaining_qty.get(c_rem.sku_id, 0) <= 0
+                                        or sku_checks >= max_sku_checks
+                                        or time.perf_counter() > sku_deadline):
                                     break
-                                for lz_step in range(max_lz):
-                                    cz_door = round(lz_step * o.dz, 4)
-                                    if cz_door + o.dz > self.cH - 0.04:
-                                        break
-                                    for cy_door in door_y_list:
-                                        if deadline is not None and time.perf_counter() > deadline:
-                                            break
-                                        if remaining_qty[c_rem.sku_id] <= 0:
-                                            break
-                                        cand_res = {
-                                            "sku_id": c_rem.sku_id,
-                                            "x": door_x, "y": cy_door, "z": cz_door,
-                                            "dx": o.dx, "dy": o.dy, "dz": o.dz,
-                                            "weight_kg": c_rem.weight_kg,
-                                            "orientation": o.name,
-                                            "step": step_idx,
-                                            "tag": "DOOR_SEAL" if getattr(c_rem, 'zone_preference', None) == UniversalZone.DOOR else "RESIDUAL_ANCHOR",
-                                            "context": "DOOR_SEAL" if getattr(c_rem, 'zone_preference', None) == UniversalZone.DOOR else "MAIN_WALL",
-                                        }
-                                        if self._check_candidate_validity_with_reason(cand_res, placements):
-                                            self._add_placement(cand_res, placements)
-                                            remaining_qty[c_rem.sku_id] -= 1
-                                            step_idx += 1
-                                            placed_rigid_item = True
-                                            potential_anchors.append(cand_res)
-                                            break
-                                    if remaining_qty[c_rem.sku_id] <= 0 or placed_rigid_item:
-                                        break
-                                if remaining_qty[c_rem.sku_id] <= 0 or placed_rigid_item:
-                                    break
-
-                        if remaining_qty[c_rem.sku_id] <= 0 or placed_rigid_item:
-                            break
-
-                        # 2. Next attempt anchoring to existing placed boxes with comprehensive face and edge contacts
-                        is_door_item = (getattr(c_rem, 'zone_preference', None) == UniversalZone.DOOR or "门" in (getattr(c_rem, 'raw_requirement', '') or ''))
-                        for other in potential_anchors:
-                            if deadline is not None and time.perf_counter() > deadline:
-                                break
-                            is_slender = (2.0 * o.dx / max(1e-4, o.dz)) < 1.5 - 1e-4
-                            cand_coords = [
-                                # Bottom/Floor contacts
-                                (round(other["x"] - o.dx, 4), round(other["y"], 4), 0.0),
-                                (round(other["x"], 4), round(other["y"], 4), 0.0),
-                                (round(other["x"], 4), round(other["y"] + other["dy"], 4), 0.0),
-                                (round(other["x"], 4), round(other["y"] - o.dy, 4), 0.0),
-                                (round(other["x"], 4), round(self.cW - 0.02 - o.dy, 4), 0.0),
-                                (round(other["x"] - o.dx, 4), round(self.cW - 0.02 - o.dy, 4), 0.0),
-                                (round(other["x"] + other["dx"], 4), round(other["y"], 4), 0.0),
-                                (round(other["x"] + other["dx"] - o.dx, 4), round(other["y"], 4), 0.0),
-                                (round(other["x"] + other["dx"], 4), round(other["y"] + other["dy"] - o.dy, 4), 0.0),
-                                (round(other["x"] - o.dx, 4), round(other["y"] + other["dy"] - o.dy, 4), 0.0),
-                                # Stacking on top
-                                (round(other["x"], 4), round(other["y"], 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"] - o.dx, 4), round(other["y"], 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"], 4), round(other["y"] + other["dy"] - o.dy, 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"] + other["dx"] - o.dx, 4), round(other["y"], 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"] + other["dx"] - o.dx, 4), round(other["y"] + other["dy"] - o.dy, 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"], 4), round(self.cW - 0.02 - o.dy, 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"] - o.dx, 4), round(self.cW - 0.02 - o.dy, 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"] + other["dx"] - o.dx, 4), round(self.cW - 0.02 - o.dy, 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"] + other["dx"], 4), round(other["y"], 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"] + other["dx"], 4), round(other["y"] + other["dy"] - o.dy, 4), round(other["z"] + other["dz"], 4)),
-                                (round(other["x"], 4), 0.0, round(other["z"] + other["dz"], 4)),
-                                (round(other["x"] + other["dx"] - o.dx, 4), 0.0, round(other["z"] + other["dz"], 4)),
-                                # Lateral contacts at same z
-                                (round(other["x"], 4), round(other["y"] + other["dy"], 4), round(other["z"], 4)),
-                                (round(other["x"], 4), round(other["y"] - o.dy, 4), round(other["z"], 4)),
-                                (round(other["x"] - o.dx, 4), round(other["y"] + other["dy"], 4), round(other["z"], 4)),
-                                (round(other["x"] - o.dx, 4), round(other["y"] - o.dy, 4), round(other["z"], 4)),
-                            ]
-                            if not is_slender:
-                                cand_coords.extend([
-                                    (round(other["x"] + other["dx"], 4), round(other["y"], 4), round(other["z"], 4)),
-                                    (round(other["x"] + other["dx"], 4), round(other["y"] + other["dy"], 4), round(other["z"], 4)),
-                                    (round(other["x"] + other["dx"], 4), round(other["y"] - o.dy, 4), round(other["z"], 4)),
-                                ])
-                            for cx, cy, cz in cand_coords:
-                                if cx < 0.0 or cy < 0.0 or cz < 0.0:
-                                    continue
-                                door_zone_len = getattr(self.container, "door_zone_length_m", 1.5) if any(
-                                    getattr(c, "zone_preference", None) == UniversalZone.DOOR or "门" in (getattr(c, "raw_requirement", "") or "")
-                                    for c in cargo_list
-                                ) else 0.0
-                                max_x_lim = self.cL - 0.02 if is_door_item else (self.cL - door_zone_len - 0.005)
-                                if cx + o.dx > max_x_lim or cy + o.dy > self.cW - 0.02 or cz + o.dz > self.cH - 0.04:
-                                    continue
                                 cand_res = {
                                     "sku_id": c_rem.sku_id,
                                     "x": cx, "y": cy, "z": cz,
@@ -2903,144 +3105,66 @@ class UnifiedSolver:
                                     "weight_kg": c_rem.weight_kg,
                                     "orientation": o.name,
                                     "step": step_idx,
-                                    "tag": "RESIDUAL_ANCHOR",
-                                    "context": "MAIN_WALL",
+                                    "tag": tag_val,
+                                    "context": ctx_val,
                                 }
-                                if self._check_candidate_validity_with_reason(cand_res, placements):
-                                    self._add_placement(cand_res, placements)
-                                    remaining_qty[c_rem.sku_id] -= 1
-                                    step_idx += 1
-                                    placed_rigid_item = True
-                                    potential_anchors.append(cand_res)
-                                    # Try placing consecutive copies along Y or X if remaining_qty > 0
-                                    cur_c = cand_res
-                                    while remaining_qty[c_rem.sku_id] > 0:
-                                        next_placed = False
-                                        # Try next along Y
-                                        next_y = round(cur_c["y"] + cur_c["dy"], 4)
-                                        if next_y + o.dy <= self.cW - 0.02:
-                                            next_cand = {
+                                sku_checks += 1
+                                if not self._check_candidate_validity_with_reason(cand_res, placements):
+                                    continue
+
+                                self._add_placement(cand_res, placements)
+                                remaining_qty[c_rem.sku_id] -= 1
+                                step_idx += 1
+                                placed_this_round += 1
+
+                                # 命中空位后沿 Y -> X -> Z 微块扩展，尽量吃满当前支撑面/空腔
+                                max_cy = max(1, min(int((max_y_bound - cy + 1e-4) // o.dy), 10))
+                                max_rx = max(1, min(int((x_max_lim - cx + 1e-4) // o.dx), 6))
+                                max_lz = 1 if must_floor else max(1, min(
+                                    c_rem.max_stack_layers or 10,
+                                    int((max_z_bound - cz + 1e-4) // o.dz),
+                                    8,
+                                ))
+                                for lz_e in range(max_lz):
+                                    if remaining_qty[c_rem.sku_id] <= 0 or sku_checks >= max_sku_checks:
+                                        break
+                                    ez = round(cz + lz_e * o.dz, 4)
+                                    if ez + o.dz > max_z_bound + 1e-4:
+                                        break
+                                    for rx_e in range(max_rx):
+                                        if remaining_qty[c_rem.sku_id] <= 0 or sku_checks >= max_sku_checks:
+                                            break
+                                        ex = round(cx + rx_e * o.dx, 4)
+                                        if ex + o.dx > x_max_lim + 1e-4:
+                                            break
+                                        for cy_e in range(max_cy):
+                                            if lz_e == 0 and rx_e == 0 and cy_e == 0:
+                                                continue
+                                            if remaining_qty[c_rem.sku_id] <= 0 or sku_checks >= max_sku_checks:
+                                                break
+                                            ey = round(cy + cy_e * o.dy, 4)
+                                            if ey + o.dy > max_y_bound + 1e-4:
+                                                break
+                                            cell = {
                                                 "sku_id": c_rem.sku_id,
-                                                "x": cur_c["x"], "y": next_y, "z": cur_c["z"],
+                                                "x": ex, "y": ey, "z": ez,
                                                 "dx": o.dx, "dy": o.dy, "dz": o.dz,
                                                 "weight_kg": c_rem.weight_kg,
                                                 "orientation": o.name,
                                                 "step": step_idx,
-                                                "tag": "RESIDUAL_ANCHOR",
-                                                "context": "MAIN_WALL",
+                                                "tag": tag_val,
+                                                "context": ctx_val,
                                             }
-                                            if self._check_candidate_validity_with_reason(next_cand, placements):
-                                                self._add_placement(next_cand, placements)
+                                            sku_checks += 1
+                                            if self._check_candidate_validity_with_reason(cell, placements):
+                                                self._add_placement(cell, placements)
                                                 remaining_qty[c_rem.sku_id] -= 1
                                                 step_idx += 1
-                                                potential_anchors.append(next_cand)
-                                                cur_c = next_cand
-                                                next_placed = True
-                                        if not next_placed:
-                                            break
-                                    break
-                            if placed_rigid_item:
-                                break
+                                                placed_this_round += 1
+                                            elif rx_e == 0 and cy_e == 0 and lz_e > 0:
+                                                break
 
-                        # 3. If neighbor anchors didn't place it, perform a fast anchor-aligned scan
-                        if not placed_rigid_item:
-                            is_door_item = (getattr(c_rem, 'zone_preference', None) == UniversalZone.DOOR or "门" in (getattr(c_rem, 'raw_requirement', '') or ''))
-                            door_zone_len = getattr(self.container, "door_zone_length_m", 1.5) if any(
-                                getattr(c, "zone_preference", None) == UniversalZone.DOOR or "门" in (getattr(c, "raw_requirement", "") or "")
-                                for c in cargo_list
-                            ) else 0.0
-                            if is_door_item:
-                                x_search_start = max(0.0, self.cL - 4.5)
-                                x_search_end = self.cL - o.dx - 0.02
-                            else:
-                                x_search_start = 0.0
-                                x_search_end = self.cL - door_zone_len - o.dx - 0.005
-
-                            # Collect existing placement boundaries as high-affinity candidates
-                            x_cands = set([0.0, max(0.0, round(x_search_end, 4))])
-                            y_cands = set([0.0, round(self.cW - 0.02 - o.dy, 4)])
-                            z_cands = set([0.0])
-                            # Sample placements to bound search space and maintain sub-minute performance
-                            # Ensure support surfaces with sufficient vertical headroom across the container are included
-                            headroom_support_anchors = [
-                                p for p in potential_anchors 
-                                if round(p["z"] + p["dz"], 4) + o.dz <= self.cH - 0.04
-                            ]
-                            same_sku_anchors = [p for p in potential_anchors if p.get('sku_id') == c_rem.sku_id]
-                            sample_pool = potential_anchors if len(potential_anchors) <= 150 else (
-                                same_sku_anchors[:50] +
-                                headroom_support_anchors[-50:] +
-                                potential_anchors[-60:] +
-                                [p for p in potential_anchors if abs(p["z"]) < 1e-3][-40:] +
-                                potential_anchors[::max(1, len(potential_anchors) // 50)]
-                            )
-                            for p in sample_pool:
-                                ex0 = round(p["x"] - o.dx, 4)
-                                ex_align = round(p["x"], 4)
-                                ex1 = round(p["x"] + p["dx"], 4)
-                                ex1_sub = round(p["x"] + p["dx"] - o.dx, 4)
-                                for cx in (ex0, ex_align, ex1, ex1_sub):
-                                    if x_search_start <= cx <= x_search_end:
-                                        x_cands.add(cx)
-
-                                ey0 = round(p["y"] - o.dy, 4)
-                                ey_align = round(p["y"], 4)
-                                ey1 = round(p["y"] + p["dy"], 4)
-                                ey1_sub = round(p["y"] + p["dy"] - o.dy, 4)
-                                for cy in (ey0, ey_align, ey1, ey1_sub):
-                                    if 0.0 <= cy and cy + o.dy <= self.cW - 0.02:
-                                        y_cands.add(cy)
-
-                                ez1 = round(p["z"] + p["dz"], 4)
-                                if ez1 + o.dz <= self.cH - 0.04:
-                                    z_cands.add(ez1)
-
-                            # Also include regular grid steps along container walls for y
-                            for step_y in [round(i * 0.1, 4) for i in range(int(self.cW / 0.1))]:
-                                if step_y + o.dy <= self.cW - 0.02:
-                                    y_cands.add(step_y)
-
-                            is_tipping_risk = (2.0 * o.dx) / max(1e-4, o.dz) < 1.5 - 1e-4
-                            sorted_x = sorted(list(x_cands), reverse=True if (is_door_item or is_tipping_risk) else False)
-                            sorted_y = sorted(list(y_cands))
-                            sorted_z = sorted(list(z_cands))
-
-                            lattice_attempts = 0
-                            max_lattice_attempts = 3000
-                            for sz in sorted_z:
-                                if deadline is not None and time.perf_counter() > deadline:
-                                    break
-                                for sx in sorted_x:
-                                    if deadline is not None and time.perf_counter() > deadline:
-                                        break
-                                    for sy in sorted_y:
-                                        lattice_attempts += 1
-                                        if lattice_attempts > max_lattice_attempts:
-                                            break
-                                        cand_res = {
-                                            "sku_id": c_rem.sku_id,
-                                            "x": sx, "y": sy, "z": sz,
-                                            "dx": o.dx, "dy": o.dy, "dz": o.dz,
-                                            "weight_kg": c_rem.weight_kg,
-                                            "orientation": o.name,
-                                            "step": step_idx,
-                                            "tag": "RESIDUAL_LATTICE",
-                                            "context": "MAIN_WALL",
-                                        }
-                                        if self._check_candidate_validity_with_reason(cand_res, placements):
-                                            self._add_placement(cand_res, placements)
-                                            remaining_qty[c_rem.sku_id] -= 1
-                                            step_idx += 1
-                                            placed_rigid_item = True
-                                            potential_anchors.append(cand_res)
-                                            break
-                                    if placed_rigid_item or lattice_attempts > max_lattice_attempts:
-                                        break
-                                if placed_rigid_item or lattice_attempts > max_lattice_attempts:
-                                    break
-                            if placed_rigid_item:
-                                break
-                    if not placed_rigid_item:
+                    if placed_this_round == 0:
                         break
 
         # PASS 4.6: Elastic Cavity Re-fill (Fill remaining voids with elastic cargo after rigid items)
