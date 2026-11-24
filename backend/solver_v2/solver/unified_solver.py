@@ -1205,9 +1205,19 @@ class UnifiedSolver:
         for sku in ordered:
             if rem_qty.get(sku.sku_id, 0) <= 0:
                 continue
-            # 平放优先（顶层覆盖层更省高度、覆盖面积更大），其次按高度升序
-            oris = sorted(self._get_permitted_orientations(sku),
-                          key=lambda o: (not getattr(o, "is_flat", False), o.dz))
+            # 平放优先（顶层覆盖层更省高度、覆盖面积更大）；门面安全下优先大 dx 以提高 SF=2*dx/H 上限
+            _el_door_safe = bool(
+                getattr(self, "_door_open_stability", False)
+                or float(getattr(self, "_door_step_depth", 0.0) or 0.0) > 0
+            )
+            oris = sorted(
+                self._get_permitted_orientations(sku),
+                key=lambda o: (
+                    not getattr(o, "is_flat", False),
+                    -o.dx if _el_door_safe else 0.0,
+                    o.dz,
+                ),
+            )
             if not oris:
                 continue
             is_door_el = (
@@ -1222,7 +1232,42 @@ class UnifiedSolver:
             else:
                 ix_start = 0
             el_tag = "DOOR_SEAL" if is_door_el else "GAP_FILL"
-            for ix in range(ix_start, nx):
+
+            # 预建 2D 网格候选支撑高度表（O(P) 一次构建 + 增量更新），替代内层 O(nx*ny*P) 扫描
+            cell_levels: Dict[Tuple[int, int], Set[float]] = {}
+            def _register_box_levels(bx0: float, by0: float, bx1: float, by1: float, bz1: float) -> None:
+                i0 = max(ix_start, int(math.floor((bx0 + 1e-6) / step_xy)))
+                i1 = min(nx - 1, int(math.floor((bx1 - 1e-6) / step_xy)))
+                j0 = max(0, int(math.floor((by0 + 1e-6) / step_xy)))
+                j1 = min(ny - 1, int(math.floor((by1 - 1e-6) / step_xy)))
+                z_top = round(bz1, 4)
+                for ii in range(i0, i1 + 1):
+                    for jj in range(j0, j1 + 1):
+                        s = cell_levels.get((ii, jj))
+                        if s is None:
+                            cell_levels[(ii, jj)] = {0.0, z_top}
+                        else:
+                            s.add(z_top)
+
+            x_min_sweep = round(ix_start * step_xy, 3)
+            max_door_occ_x = x_min_sweep
+            for p in placements:
+                px1 = p["x"] + p["dx"]
+                if px1 > x_min_sweep + 1e-6:
+                    _register_box_levels(p["x"], p["y"], px1, p["y"] + p["dy"], p["z"] + p["dz"])
+                    if p["z"] + p["dz"] >= self.cH * 0.5:
+                        max_door_occ_x = max(max_door_occ_x, px1)
+
+            min_ori_dz = min(o.dz for o in oris)
+            # 门封弹性件先扫门端残余自由区（x >= max_door_occ_x - 0.15），再扫门区前中段顶缝，
+            # 确保门端大块废弃空腔在预算内 100% 优先收口。
+            if is_door_el and max_door_occ_x > x_min_sweep + 0.2:
+                ix_tail = max(ix_start, int(math.floor((max_door_occ_x - 0.15) / step_xy)))
+                ix_order = list(range(ix_tail, nx)) + list(range(ix_start, ix_tail))
+            else:
+                ix_order = list(range(ix_start, nx))
+
+            for ix in ix_order:
                 if rem_qty.get(sku.sku_id, 0) <= 0 or checks >= max_checks:
                     break
                 if deadline is not None and time.perf_counter() > deadline:
@@ -1234,20 +1279,13 @@ class UnifiedSolver:
                     y = round(iy * step_xy, 3)
                     placed_col = 0
                     # 候选支撑面：该列上所有重叠箱的顶面 + 地面，按高度降序尝试
-                    # （只取最高点会漏掉"高处只有窄箱、低处有完整平面"的可放层）
-                    cell_x1 = x + step_xy
-                    cell_y1 = y + step_xy
-                    level_set = {0.0}
-                    for p in placements:
-                        if (p["x"] < cell_x1 - 1e-6 and p["x"] + p["dx"] > x + 1e-6
-                                and p["y"] < cell_y1 - 1e-6 and p["y"] + p["dy"] > y + 1e-6):
-                            level_set.add(round(p["z"] + p["dz"], 4))
-                    levels = sorted(level_set, reverse=True)
+                    level_set = cell_levels.get((ix, iy))
+                    levels = sorted(level_set, reverse=True) if level_set else [0.0]
                     z = None
                     for lv in levels:
                         if checks >= max_checks:
                             break
-                        if lv >= self.cH - 0.05:
+                        if lv + min_ori_dz > self.cH - 0.02 + 1e-4:
                             continue
                         for o in oris:
                             checks += 1
@@ -1266,6 +1304,7 @@ class UnifiedSolver:
                                         cand, placements,
                                         min_ratio=ELASTIC_FILL_MIN_SUPPORT_RATIO)):
                                 self._add_placement(cand, placements)
+                                _register_box_levels(x, y, x + o.dx, y + o.dy, lv + o.dz)
                                 rem_qty[sku.sku_id] -= 1
                                 added += 1
                                 placed_col += 1
@@ -1275,7 +1314,7 @@ class UnifiedSolver:
                         if z is not None:
                             break
                     # 从成功层继续向上码放同列
-                    while (z is not None and z < self.cH - 0.05
+                    while (z is not None and z + min_ori_dz <= self.cH - 0.02 + 1e-4
                            and rem_qty.get(sku.sku_id, 0) > 0 and checks < max_checks):
                         ok_here = False
                         for o in oris:
@@ -1298,6 +1337,7 @@ class UnifiedSolver:
                                         cand, placements,
                                         min_ratio=ELASTIC_FILL_MIN_SUPPORT_RATIO)):
                                 self._add_placement(cand, placements)
+                                _register_box_levels(x, y, x + o.dx, y + o.dy, z + o.dz)
                                 rem_qty[sku.sku_id] -= 1
                                 added += 1
                                 placed_col += 1
@@ -1790,14 +1830,10 @@ class UnifiedSolver:
             primary_door_dx = min_single_dx
             max_single_dx = max(door_dx_candidates) if door_dx_candidates else 0.40
 
-            # 门开稳定模式（door_open_stability=True 或 door_step_depth>0）台阶体积折损补偿：
-            # 门面最前排须满足 SF=2*dx/H >= 1.5（H_face <= 4/3 * max_door_dx），
-            # 将前排降高损失的截面体积补回门区预留深度，避免刚性门封装不下。
-            _door_face_safety = bool(
-                getattr(self, "_door_open_stability", False)
-                or float(getattr(self, "_door_step_depth", 0.0) or 0.0) > 0
-            )
-            if _door_face_safety and rigid_door_group:
+            # 门开稳定模式（仅全开门倾覆模式 door_open_stability=True）台阶体积折损补偿：
+            # 局部台阶模式（door_step_depth>0, door_open_stability=False）不额外扩张刚性门区预留，
+            # 避免在主区密排后挤压主区刚性空间并在门端制造残余空腔。
+            if getattr(self, "_door_open_stability", False) and rigid_door_group:
                 h_avail = max(0.1, self.cH - 0.04)
                 h_face = min(h_avail, (4.0 / 3.0) * max_single_dx)
                 step_loss_vol = max_single_dx * self.cW * max(0.0, h_avail - h_face)
@@ -2018,10 +2054,7 @@ class UnifiedSolver:
 
                         wall_items = 0
                         pat_success = True
-                        _door_face_safe = bool(
-                            getattr(self, "_door_open_stability", False)
-                            or float(getattr(self, "_door_step_depth", 0.0) or 0.0) > 0
-                        )
+                        _door_face_safe = bool(getattr(self, "_door_open_stability", False))
                         _door_snap = is_door and not _door_face_safe
                         pat_start_x = round(max_zone_x - pat.flush_depth, 4) if (_door_snap and round(current_x + pat.flush_depth, 4) >= max_zone_x - 0.08) else current_x
                         # 记录本墙非支撑列的最终顶面高度，供跨列等高平面合并接力使用
@@ -2319,10 +2352,7 @@ class UnifiedSolver:
 
                 chosen_candidate = None
                 chosen_opt = None
-                _door_face_safe_s2 = bool(
-                    getattr(self, "_door_open_stability", False)
-                    or float(getattr(self, "_door_step_depth", 0.0) or 0.0) > 0
-                )
+                _door_face_safe_s2 = bool(getattr(self, "_door_open_stability", False))
                 _door_open_end = bool(
                     is_door
                     and _door_face_safe_s2
@@ -2659,8 +2689,7 @@ class UnifiedSolver:
                     step_adv = 0.25 if consecutive_failed_slices >= 6 else 0.10
                     current_x = round(current_x + step_adv, 4)
 
-            if is_door and (getattr(self, "_door_open_stability", False)
-                            or float(getattr(self, "_door_step_depth", 0.0) or 0.0) > 0):
+            if is_door and getattr(self, "_door_open_stability", False):
                 current_x, _door_end_added, step_idx = self._fill_door_end_band(
                     current_x=current_x,
                     max_zone_x=max_zone_x,
@@ -2836,12 +2865,9 @@ class UnifiedSolver:
                             continue
 
                         is_flat = (o.is_flat or "FLAT" in o.name or o.dz <= min(c.length, c.width) + 1e-4)
-                        # 非开门稳定模式下，门封件仅在接近顶面缝隙时允许平放补顶（其余高度保持立放封门）；
-                        # 开门稳定模式（door_open_stability=True 或 door_step_depth>0）下允许任意高度平放构建低前脸稳定台阶。
-                        _p4_door_face_safe = bool(
-                            getattr(self, "_door_open_stability", False)
-                            or float(getattr(self, "_door_step_depth", 0.0) or 0.0) > 0
-                        )
+                        # 非全开门稳定模式下，门封件仅在接近顶面缝隙时允许平放补顶（其余高度保持立放封门）；
+                        # 全开门稳定模式（door_open_stability=True）下允许任意高度平放构建低前脸稳定台阶。
+                        _p4_door_face_safe = bool(getattr(self, "_door_open_stability", False))
                         if (is_flat and is_door_sku
                                 and not _p4_door_face_safe
                                 and az < self.cH - 0.25):
@@ -3198,17 +3224,23 @@ class UnifiedSolver:
             unplaced_elastic = []
 
         if unplaced_elastic:
+            # 保障 PASS 4.6 至少拥有 1.8s 收口窗口，确保门端/顶层弹性填充不被前序 PASS 饿死
+            el_deadline = (
+                max(deadline, time.perf_counter() + 1.8)
+                if deadline is not None
+                else None
+            )
             # 先做自由空间网格列式码放（薄板/小件），再用原有锚点通道补缝
-            self._elastic_free_space_sweep(placements, remaining_qty, unplaced_elastic, deadline)
+            self._elastic_free_space_sweep(placements, remaining_qty, unplaced_elastic, el_deadline)
             # 扫描已推进步号，同步锚点通道的 step_idx（否则 placement_id 冲撞）
             step_idx = max((p.get("step", 0) for p in placements), default=step_idx) + 1
             min_fill_z = 0.0
             for round_idx in range(25):
-                if deadline is not None and time.perf_counter() > deadline:
+                if el_deadline is not None and time.perf_counter() > el_deadline:
                     break
                 placed_elastic_round = 0
                 for c in unplaced_elastic:
-                    if deadline is not None and time.perf_counter() > deadline:
+                    if el_deadline is not None and time.perf_counter() > el_deadline:
                         break
                     if remaining_qty.get(c.sku_id, 0) <= 0:
                         continue
