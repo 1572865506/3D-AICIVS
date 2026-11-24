@@ -38,7 +38,27 @@ from backend.solver_v2.domain.models import (
 class InputNormalizer:
     """
     Normalizes legacy/UI inputs (dimensions, weights, requirements).
+    商用/工业级 SKU 装柜规则语义引擎：将自由文本备注、商品品类、几何尺寸与重量密度
+    统一编译为强类型 Domain Policy（严禁在求解器核心进行字符串匹配或按 SKU ID 硬编码）。
     """
+
+    # 竖装精密显示/易碎品类（禁止默认平放压碎屏幕）
+    _PRECISION_UPRIGHT_RE = re.compile(
+        r'显示器|一体机|液晶|屏幕|便携屏|电视|面板|精密|易碎|玻璃|'
+        r'monitor|display|screen|tv|panel|glass|fragile',
+        re.IGNORECASE,
+    )
+    # 严格玻璃/液晶屏易碎品类（需要顶面承重保护 + 禁止重货压顶）
+    _GLASS_FRAGILE_RE = re.compile(
+        r'玻璃|液晶屏|易碎|fragile|glass|lcd[\s_-]*panel',
+        re.IGNORECASE,
+    )
+    # 高重量高密度重货品类关键词
+    _HEAVY_CARGO_RE = re.compile(
+        r'电源线|电源|电池|金属|五金|电机|钢|铁|铜|机械|发动机|齿轮|变压器|线缆|电缆|'
+        r'power|cable|battery|metal|hardware|motor|steel|iron|engine|gear',
+        re.IGNORECASE,
+    )
 
     @staticmethod
     def normalize_box_dim(source: Dict[str, Any]) -> BoxDim:
@@ -61,6 +81,34 @@ class InputNormalizer:
         )
 
     @staticmethod
+    def classify_cargo_class(
+        name: str,
+        requirement_text: str,
+        box: BoxDim,
+        weight_kg: float,
+    ) -> CargoClass:
+        """
+        基于通用工业语义（商品品类、几何体积密度、单箱重量）判定货物等级：
+        - 玻璃/液晶屏/精密显示器/易碎品 -> CargoClass.FRAGILE
+        - 高重量重货（weight >= 15kg 且命中电源/线缆/电池/五金/电机等，或单箱 >= 25kg 且密度 >= 350 kg/m³，
+          或单箱 >= 50kg）-> CargoClass.HEAVY
+        - 其余标准货品 -> CargoClass.STANDARD
+        注意：精密显示品类优先于重货判定，避免大尺寸显示器（如 20.8kg 32寸智能显示器）被误判为重货。
+        """
+        combined = f"{name or ''} {requirement_text or ''}"
+        if InputNormalizer._GLASS_FRAGILE_RE.search(combined) or InputNormalizer._PRECISION_UPRIGHT_RE.search(combined):
+            return CargoClass.FRAGILE
+
+        vol_m3 = max(1e-5, box.x * box.y * box.z)
+        density = weight_kg / vol_m3
+        if weight_kg >= 15.0 and InputNormalizer._HEAVY_CARGO_RE.search(combined):
+            return CargoClass.HEAVY
+        if weight_kg >= 50.0 or (weight_kg >= 25.0 and density >= 350.0):
+            return CargoClass.HEAVY
+
+        return CargoClass.STANDARD
+
+    @staticmethod
     def parse_zone_and_roles(requirement_text: str) -> Tuple[Optional[ZoneType], Tuple[PackingRole, ...]]:
         """
         Parses Chinese / English free-text requirements into canonical ZoneType and PackingRoles.
@@ -77,17 +125,17 @@ class InputNormalizer:
             zone = ZoneType.ANY
 
         # 1. Rear / Inner wall detection
-        elif re.search(r'最里面|最内|后部|rear|deep|inner', req, re.IGNORECASE):
+        elif re.search(r'放柜尾|柜尾|最里面|最内|放最里面|放里面|靠里|后部|rear|deep|inner|back\s*of\s*container', req, re.IGNORECASE):
             roles.append(PackingRole.FOUNDATION)
             zone = ZoneType.REAR
 
         # 2. Door seal detection
-        elif re.search(r'封柜门|封门|门端|门区|最后放|最后装|door|front', req, re.IGNORECASE):
+        elif re.search(r'封柜门|封门|放门口|门口|靠门|门端|门区|最后放|最后装|door|front|near\s*door', req, re.IGNORECASE):
             roles.append(PackingRole.DOOR_SEAL)
             zone = ZoneType.DOOR
 
         # 3. Middle / Central detection
-        elif re.search(r'放中间|中间|中部|mid|middle|center', req, re.IGNORECASE):
+        elif re.search(r'放中间|放中部|中间|中部|mid|middle|center', req, re.IGNORECASE):
             roles.append(PackingRole.MAIN_WALL)
             zone = ZoneType.MIDDLE
 
@@ -112,9 +160,10 @@ class InputNormalizer:
         Constructs canonical OrientationPolicy with semantic interlock & mutual exclusion:
         - keep_upright=True strictly forbids allow_flat and allow_side.
         - allowedOrientation='flat_only' or allowUpright=False explicitly disables allow_upright.
-        - When orientation is unspecified (missing/empty/placeholder) and cargo is neither fragile,
-          floor-only, nor tall-slender upright equipment, default to allowing flat orientation
-          to prevent unnecessary 0.2m+ top headroom dead-space.
+        - 精密显示/易碎品类（显示器/一体机/液晶/屏幕/便携屏/电视/面板/精密/易碎/玻璃等）：
+          未显式指定允许平放时，强制 keep_upright=True, allow_flat=False, allow_side=False。
+        - 出厂已为平装扁箱（b.z <= b.y + 1e-4）：默认保持 keep_upright=True, allow_flat=False（禁侧立）。
+        - 用户显式 allowFlat=True / allowedOrientation / 备注“允许平放/必须平放”保留覆盖权。
         """
         _placeholders = {"", "—", "-", "--", "none", "null", "n/a", "na", "无"}
         raw_allowed = raw_item.get('allowedOrientation')
@@ -127,11 +176,29 @@ class InputNormalizer:
         )
         req_str = str(raw_item.get('requirement', '') or '')
         name_str = str(raw_item.get('name', '') or '')
+        combined_str = f"{name_str} {req_str}"
+
         has_upright_text = bool(re.search(
-            r'仅竖放|不可倒置|正立|竖放|向上|箭头朝上|不可侧放|不可躺|upright|this\s*side\s*up',
+            r'仅竖放|只竖放|不可平放|禁止平放|不准平放|不得平放|不可倒置|禁止倒置|'
+            r'正立|竖放|向上|箭头朝上|不可侧放|禁止侧放|不可躺|不可横放|'
+            r'upright\s*only|keep\s*upright|upright|no[\s_-]*flat|do\s*not\s*lay\s*flat|'
+            r'this\s*side\s*up|no[\s_-]*side',
             req_str, re.IGNORECASE
         ))
-        has_flat_text = bool(re.search(r'必须平放|允许旋转', req_str, re.IGNORECASE))
+        has_flat_only_text = bool(re.search(
+            r'必须平放|仅平放|只平放|flat[\s_-]*only|must\s*lay\s*flat',
+            req_str, re.IGNORECASE
+        ))
+        has_allow_flat_text = bool(re.search(
+            r'(?<![不勿禁严])允许平放|(?<![不勿禁严])可(?:以)?平放|'
+            r'(?<!not\s)(?<!no\s)allow[\s_-]*flat|(?<!not\s)can\s*lay\s*flat',
+            req_str, re.IGNORECASE
+        ))
+        has_allow_rotate_text = bool(re.search(
+            r'允许旋转|任意朝向|任意方向|any\s*orientation|allow[\s_-]*rotation',
+            req_str, re.IGNORECASE
+        ))
+        has_flat_text = has_flat_only_text or has_allow_flat_text or has_allow_rotate_text
         has_explicit_ori = has_explicit_allowed or has_explicit_flags or has_upright_text or has_flat_text
 
         allow_flat = bool(raw_item.get('allowFlat', False))
@@ -139,8 +206,27 @@ class InputNormalizer:
         allowed_ori = allowed_clean if has_explicit_allowed else 'upright'
         keep_upright = bool(raw_item.get('keepUpright', False)) or (allowed_ori == 'upright' and not allow_flat and not allow_side)
 
+        # 备注文本映射到强类型朝向策略（仅在未由结构化字段显式覆盖时生效）
+        if not has_explicit_allowed and not has_explicit_flags:
+            if has_flat_only_text:
+                allow_flat = True
+                allow_side = False
+                allowed_ori = 'flat_only'
+                keep_upright = False
+            elif has_allow_rotate_text:
+                allow_flat = True
+                allow_side = True
+                keep_upright = False
+            elif has_allow_flat_text:
+                allow_flat = True
+                keep_upright = False
+            elif has_upright_text:
+                allow_flat = False
+                allow_side = False
+                keep_upright = True
+
         if not has_explicit_ori:
-            is_fragile_name = bool(re.search(r'(易碎|fragile|玻璃)', name_str, re.IGNORECASE))
+            is_precision_or_fragile = bool(InputNormalizer._PRECISION_UPRIGHT_RE.search(combined_str))
             must_floor = bool(raw_item.get('mustBeOnFloor', False))
             is_tall_slender = False
             is_already_flat = False
@@ -155,7 +241,11 @@ class InputNormalizer:
                         is_already_flat = True
                 except (KeyError, TypeError, ValueError):
                     pass
-            if not (is_fragile_name or must_floor or is_tall_slender or is_already_flat):
+            if is_precision_or_fragile or must_floor or is_tall_slender or is_already_flat:
+                allow_flat = False
+                allow_side = False
+                keep_upright = True
+            else:
                 allow_flat = True
                 keep_upright = False
 
@@ -202,9 +292,9 @@ class InputNormalizer:
 
         contexts_flat = [PlacementContext.TOP_FILL, PlacementContext.GAP_FILL, PlacementContext.DOOR_SEAL]
         contexts_side = [PlacementContext.GAP_FILL, PlacementContext.DOOR_SEAL]
-        if allow_flat or allowed_ori in ('any', 'allow_flat', 'flat_only') or '允许旋转' in req_str:
+        if allow_flat or allowed_ori in ('any', 'allow_flat', 'flat_only') or has_allow_rotate_text:
             contexts_flat.extend([PlacementContext.MAIN_WALL, PlacementContext.GENERAL, PlacementContext.FOUNDATION])
-        if allow_side or allowed_ori in ('any', 'allow_side') or '允许旋转' in req_str:
+        if allow_side or allowed_ori in ('any', 'allow_side') or has_allow_rotate_text:
             contexts_side.extend([PlacementContext.MAIN_WALL, PlacementContext.GENERAL, PlacementContext.FOUNDATION])
 
         return OrientationPolicy(
@@ -226,7 +316,14 @@ class InputNormalizer:
         - TopStack vs SelfStack disambiguation:
           * 'SELF_ONLY' or (allowStackingOnTop=False and maxStackLayers>1) -> allow_stacking_on_top=False, stack_on_self=True
           * 'FORBIDDEN' or (allowStackingOnTop=False and maxStackLayers=1) -> allow_stacking_on_top=False, stack_on_self=False
+        - 中英文备注解析：支持“禁止压顶/不可叠放/仅放底层/必须贴地/最多叠N层”等装柜要求。
+        - 玻璃/液晶屏易碎承重保护：默认配置 max_bearing_kg 顶面承重上限与 forbidden_above_categories=(HEAVY,)，
+          同时保留 allow_stacking_on_top=True 以避免不可上压孤岛回归。
         """
+        req_str = str(raw_item.get('requirement', '') or '')
+        name_str = str(raw_item.get('name', '') or '')
+        combined_str = f"{name_str} {req_str}"
+
         max_layers = raw_item.get('maxStackLayers')
         if max_layers is None:
             max_layers = raw_item.get('max_stack_layers')
@@ -234,6 +331,15 @@ class InputNormalizer:
             max_layers = raw_item.get('max_stack')
         if max_layers is not None:
             max_layers = int(max_layers)
+
+        # 从备注解析“最多叠N层 / 限高N层 / max N layers”
+        if max_layers is None and req_str:
+            m_layers = re.search(
+                r'(?:最多叠|限叠|限高|最多堆叠|最多放)\s*(\d+)\s*层|max(?:imum)?\s*(?:stack\s*)?(\d+)\s*layers?',
+                req_str, re.IGNORECASE
+            )
+            if m_layers:
+                max_layers = int(m_layers.group(1) or m_layers.group(2))
 
         # Legacy maxStackWeight or maxBearingKg
         max_bearing = raw_item.get('maxBearingKg')
@@ -246,7 +352,27 @@ class InputNormalizer:
         if max_pressure is not None:
             max_pressure = float(max_pressure)
 
-        must_be_on_floor = bool(raw_item.get('mustBeOnFloor', False))
+        raw_must_floor = raw_item.get('mustBeOnFloor')
+        if raw_must_floor is not None:
+            must_be_on_floor = bool(raw_must_floor)
+        else:
+            must_be_on_floor = bool(re.search(
+                r'仅放底层|只放底层|放底层|放最底层|必须贴地|必须落地|贴地|'
+                r'floor[\s_-]*only|must\s*be\s*on\s*floor|bottom[\s_-]*only|ground[\s_-]*only',
+                req_str, re.IGNORECASE
+            ))
+
+        # 备注中显式的禁止压顶 / 不可叠放规则
+        has_no_stack_text = bool(re.search(
+            r'不可叠放|禁止叠放|不可堆叠|禁止堆叠|不准叠放|单层放置|仅放一层|'
+            r'do\s*not\s*stack(?!\s*on\s*top)|no\s*stacking(?!\s*on\s*top)|non[\s_-]*stackable|single\s*layer',
+            req_str, re.IGNORECASE
+        ))
+        has_no_top_load_text = bool(re.search(
+            r'禁止压顶|不可压顶|不准压顶|不可上压|上方不可压货|勿压|不可重压|顶部不可压|'
+            r'do\s*not\s*stack\s*on\s*top|no\s*top\s*stack|top[\s_-]*load[\s_-]*forbidden|no\s*stacking\s*on\s*top',
+            req_str, re.IGNORECASE
+        ))
 
         # Disambiguate topStacking vs stackOnSelf
         top_perm = raw_item.get('topStackPermission')
@@ -270,6 +396,17 @@ class InputNormalizer:
                 stack_on_self = bool(raw_stack_self)
             else:
                 stack_on_self = True if (max_layers is None or max_layers > 1) else False
+        elif raw_allow_top is None and (has_no_stack_text or has_no_top_load_text):
+            allow_stacking_on_top = False
+            if raw_stack_self is not None:
+                stack_on_self = bool(raw_stack_self)
+            elif has_no_stack_text:
+                stack_on_self = False
+                if max_layers is None:
+                    max_layers = 1
+            else:
+                # 仅声明“禁止压顶/不可上压”：禁止其他杂货压顶；若指定多层则允许同SKU自叠，否则默认禁压顶
+                stack_on_self = True if (max_layers is not None and max_layers > 1) else False
         else:
             if raw_allow_top is not None:
                 allow_stacking_on_top = bool(raw_allow_top)
@@ -280,6 +417,29 @@ class InputNormalizer:
                 allow_stacking_on_top = True
             stack_on_self = bool(raw_stack_self) if raw_stack_self is not None else True
 
+        # 易碎玻璃/液晶屏顶面承重保护（仅在未显式配置 maxBearingKg/maxStackWeight 时生效）
+        is_glass_fragile = bool(InputNormalizer._GLASS_FRAGILE_RE.search(combined_str))
+        is_precision_display = bool(InputNormalizer._PRECISION_UPRIGHT_RE.search(combined_str))
+        if max_bearing is None and is_glass_fragile:
+            raw_w = raw_item.get('_resolved_weight_kg', raw_item.get('weight', raw_item.get('weightKg')))
+            try:
+                w_val = float(raw_w) if raw_w is not None and float(raw_w) > 0 else 0.0
+            except (TypeError, ValueError):
+                w_val = 0.0
+            # 允许同 SKU 适度自堆叠（最多约 2 箱等重压顶），同时严格拦截重货压顶
+            max_bearing = round(max(w_val * 2.0, 20.0), 1) if w_val > 0 else 25.0
+
+        raw_allowed_above = raw_item.get('allowedAboveCategories')
+        raw_forbidden_above = raw_item.get('forbiddenAboveCategories')
+        allowed_above = tuple(CargoClass(str(v).upper()) for v in (raw_allowed_above or ()))
+        if raw_forbidden_above is not None:
+            forbidden_above = tuple(CargoClass(str(v).upper()) for v in raw_forbidden_above)
+        elif is_glass_fragile or is_precision_display:
+            # 精密显示器、屏幕与易碎玻璃禁止被 HEAVY 级重货压顶
+            forbidden_above = (CargoClass.HEAVY,)
+        else:
+            forbidden_above = ()
+
         return StackingPolicy(
             max_stack_layers=max_layers,
             max_bearing_kg=max_bearing,
@@ -289,6 +449,8 @@ class InputNormalizer:
             allow_stacking_on_top=allow_stacking_on_top,
             must_be_on_floor=must_be_on_floor,
             stack_on_self=stack_on_self,
+            allowed_above_categories=allowed_above,
+            forbidden_above_categories=forbidden_above,
         )
 
     @staticmethod
@@ -613,11 +775,13 @@ class InputAdapter:
             policy_src = dict(src)
             policy_src.setdefault('name', name)
             policy_src.setdefault('requirement', req_text)
+            policy_src['_resolved_weight_kg'] = weight_kg
             for k in (
                 'allowedOrientation', 'allowFlat', 'allowSide', 'allowUpright', 'keepUpright',
                 'orientationRules', 'maxFlatLayers', 'maxStackLayers', 'max_stack_layers', 'max_stack',
                 'maxBearingKg', 'maxStackWeight', 'maxPressureKgM2', 'minSupportRatio', 'maxUnsupportedSpanM',
-                'allowStackingOnTop', 'mustBeOnFloor', 'topStackPermission', 'stackOnSelf'
+                'allowStackingOnTop', 'mustBeOnFloor', 'topStackPermission', 'stackOnSelf',
+                'forbiddenAboveCategories', 'allowedAboveCategories',
             ):
                 if k in item and k not in policy_src:
                     policy_src[k] = item[k]
@@ -636,6 +800,7 @@ class InputAdapter:
 
             ori_policy = profile.orientation_policy if profile is not None else InputNormalizer.parse_orientation_policy(policy_src)
             stack_policy = profile.stack_policy if profile is not None else InputNormalizer.parse_stacking_policy(policy_src)
+            cargo_class = InputNormalizer.classify_cargo_class(name, req_text, box, weight_kg)
 
             # Color
             color_hex = item.get('color', src.get('color'))
@@ -650,7 +815,7 @@ class InputAdapter:
                 quantity=quantity,
                 orientation_policy=ori_policy,
                 stacking_policy=stack_policy,
-                cargo_class=CargoClass.STANDARD,
+                cargo_class=cargo_class,
                 packing_roles=roles,
                 target_zone=zone,
                 color_hex=color_hex,
