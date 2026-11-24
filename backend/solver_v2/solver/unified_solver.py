@@ -736,6 +736,8 @@ class UnifiedSolver:
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         val_result: ValidationResult = best_metrics["val_result"]
         raw_m = best_metrics["raw_metrics"]
+        if "door_lockout_x" in raw_m and raw_m["door_lockout_x"] is not None:
+            self._door_lockout_x = raw_m["door_lockout_x"]
 
         # Convert dict placements to V2 Placement objects
         final_placements: List[Placement] = self._dicts_to_placements(best_raw_placements)
@@ -999,6 +1001,59 @@ class UnifiedSolver:
                 valid.append(o)
         return valid
 
+    def _violates_heavy_over_light(self, cand: Dict, placements: List[Dict]) -> bool:
+        """工业防倒压硬约束（算法侧候选过滤，不修改稳定性门禁）：
+        当候选项位于已有箱体之上（z > 1e-3）且非同 SKU 自堆叠时，
+        若 cand.weight_kg >= 12.0 且 cand.weight_kg > min_below_weight * 1.4，
+        拒绝重货压顶，防止重货电源/大显示器倒压轻薄箱体。
+        """
+        cz = cand["z"]
+        if cz <= 1e-3:
+            return False
+        cand_w = float(cand.get("weight_kg", 0.0) or 0.0)
+        if cand_w < 12.0:
+            return False
+        cand_sku = cand["sku_id"]
+        cx0, cx1 = cand["x"], cand["x"] + cand["dx"]
+        cy0, cy1 = cand["y"], cand["y"] + cand["dy"]
+        eps = 1e-3
+        spatial_idx = getattr(self, "_spatial_idx", None)
+        if spatial_idx is not None and len(spatial_idx) > 0:
+            query_aabb = AABB(
+                min_x=cx0,
+                min_y=cy0,
+                min_z=max(0.0, cz - 0.05),
+                max_x=cx1,
+                max_y=cy1,
+                max_z=cz + 0.02,
+            )
+            cand_ids = spatial_idx.query_candidate_ids(query_aabb, expand_eps=0.05)
+            below_pool = [
+                item.data
+                for cid in cand_ids
+                for item in (spatial_idx.get_item(cid),)
+                if item is not None and item.data is not None
+            ]
+        else:
+            below_pool = placements
+        min_below_w: Optional[float] = None
+        for p in below_pool:
+            if abs((p["z"] + p["dz"]) - cz) > 0.01:
+                continue
+            if p["x"] + p["dx"] <= cx0 + eps or p["x"] >= cx1 - eps:
+                continue
+            if p["y"] + p["dy"] <= cy0 + eps or p["y"] >= cy1 - eps:
+                continue
+            if p["sku_id"] == cand_sku:
+                continue
+            pw = float(p.get("weight_kg", 0.0) or 0.0)
+            if pw > 0.0 and (min_below_w is None or pw < min_below_w):
+                min_below_w = pw
+        if min_below_w is not None and cand_w > min_below_w * 1.4:
+            self._record_rejection("HEAVY_OVER_LIGHT_BLOCKED")
+            return True
+        return False
+
     def _relay_headroom_for_profile(
         self,
         current_x: float,
@@ -1038,19 +1093,33 @@ class UnifiedSolver:
 
             if not top_pool:
                 break
-            if sort_mode == "volume_desc":
-                top_pool.sort(key=lambda tc: (-tc.volume_m3, -remaining_qty[tc.sku_id]))
-            elif sort_mode == "volume_asc":
-                top_pool.sort(key=lambda tc: (tc.volume_m3, -remaining_qty[tc.sku_id]))
-            elif sort_mode == "quantity_desc":
-                top_pool.sort(key=lambda tc: (-remaining_qty[tc.sku_id], -tc.volume_m3))
-            else:
-                top_pool.sort(key=lambda tc: (-remaining_qty[tc.sku_id], -tc.volume_m3))
+            # 顶部规整铺设：优先未放置刚性防饥饿小件，其次优先轻/中量且能成片平齐铺设的 SKU，
+            # 避免重货抢占异色顶面或形成高低不平的零星孤箱盖帽。
+            def _top_sort_key(tc: UniversalCargoTensor):
+                rem_q = remaining_qty.get(tc.sku_id, 0)
+                is_zero_placed_rigid = (
+                    1 if (not getattr(tc, "is_elastic", False) and rem_q == tc.quantity_required and tc.quantity_required > 0)
+                    else 0
+                )
+                is_heavy = 1 if tc.weight_kg >= 12.0 else 0
+                if sort_mode == "volume_desc":
+                    return (-is_zero_placed_rigid, is_heavy, -tc.volume_m3, -rem_q)
+                elif sort_mode == "volume_asc":
+                    return (-is_zero_placed_rigid, is_heavy, tc.volume_m3, -rem_q)
+                else:
+                    return (-is_zero_placed_rigid, is_heavy, -rem_q, -tc.volume_m3)
+
+            top_pool.sort(key=_top_sort_key)
 
             placed_in_tier = 0
+            strip_area = max(1e-4, strip_l * strip_w)
             for tc in top_pool:
                 if remaining_qty[tc.sku_id] <= 0:
                     continue
+                is_starved_or_tiny = (
+                    (not getattr(tc, "is_elastic", False))
+                    and (tc.quantity_required <= 2 or remaining_qty[tc.sku_id] == tc.quantity_required)
+                )
                 for to in self._get_permitted_orientations(tc):
                     if to.dx <= (strip_l + 1e-4) and to.dy <= (strip_w + 1e-4) and to.dz <= (rem_headroom + 1e-4):
                         trx = max(1, int((strip_l + 1e-4) / to.dx))
@@ -1062,6 +1131,14 @@ class UnifiedSolver:
                         t_avail = remaining_qty[tc.sku_id]
                         if t_avail > 0:
                             t_act = min(t_avail, t_need)
+                            # 抑制异色宽顶面零星散落 1~2 个孤箱（防饥饿与 qty<=2 刚性小件豁免）
+                            layer_cap = trx * tcy
+                            layer_cov = (min(t_act, layer_cap) * to.dx * to.dy) / strip_area
+                            if (not is_starved_or_tiny
+                                    and t_act <= 2
+                                    and strip_w >= 0.80
+                                    and layer_cov < 0.35):
+                                continue
                             t_pl = 0
                             for lz in range(tlz):
                                 for rx in range(trx):
@@ -1082,7 +1159,8 @@ class UnifiedSolver:
                                             "tag": tag_val,
                                             "context": ctx_val
                                         }
-                                        if (self._check_candidate_validity_with_reason(t_pos, placements) and
+                                        if (not self._violates_heavy_over_light(t_pos, placements) and
+                                            self._check_candidate_validity_with_reason(t_pos, placements) and
                                             self._check_layer_height_consistency(t_pos, placements)):
                                             self._add_placement(t_pos, placements)
                                             remaining_qty[tc.sku_id] -= 1
@@ -1321,7 +1399,8 @@ class UnifiedSolver:
                                 "step": next_step,
                                 "tag": el_tag, "context": el_tag,
                             }
-                            if (self._check_candidate_validity_with_reason(cand, placements)
+                            if (not self._violates_heavy_over_light(cand, placements)
+                                    and self._check_candidate_validity_with_reason(cand, placements)
                                     and self._has_sufficient_support(
                                         cand, placements,
                                         min_ratio=ELASTIC_FILL_MIN_SUPPORT_RATIO)):
@@ -1354,7 +1433,8 @@ class UnifiedSolver:
                                 "tag": el_tag,
                                 "context": el_tag,
                             }
-                            if (self._check_candidate_validity_with_reason(cand, placements)
+                            if (not self._violates_heavy_over_light(cand, placements)
+                                    and self._check_candidate_validity_with_reason(cand, placements)
                                     and self._has_sufficient_support(
                                         cand, placements,
                                         min_ratio=ELASTIC_FILL_MIN_SUPPORT_RATIO)):
@@ -1519,7 +1599,8 @@ class UnifiedSolver:
                             "tag": "DOOR_SEAL",
                             "context": "DOOR_SEAL",
                         }
-                        if self._check_candidate_validity_with_reason(cand, placements):
+                        if (not self._violates_heavy_over_light(cand, placements)
+                                and self._check_candidate_validity_with_reason(cand, placements)):
                             self._add_placement(cand, placements)
                             remaining_qty[c.sku_id] -= 1
                             added_total += 1
@@ -1591,7 +1672,8 @@ class UnifiedSolver:
                                 "tag": "DOOR_SEAL",
                                 "context": "DOOR_SEAL",
                             }
-                            if self._check_candidate_validity_with_reason(cand, placements):
+                            if (not self._violates_heavy_over_light(cand, placements)
+                                    and self._check_candidate_validity_with_reason(cand, placements)):
                                 self._add_placement(cand, placements)
                                 remaining_qty[c.sku_id] -= 1
                                 added_total += 1
@@ -1741,7 +1823,8 @@ class UnifiedSolver:
                                 "tag": "RECESS_FILL",
                                 "context": "MAIN_WALL",
                             }
-                            if self._check_candidate_validity_with_reason(cand_pos, placements):
+                            if (not self._violates_heavy_over_light(cand_pos, placements)
+                                    and self._check_candidate_validity_with_reason(cand_pos, placements)):
                                 self._add_placement(cand_pos, placements)
                                 remaining_qty[cand_sku.sku_id] -= 1
                                 step_idx += 1
@@ -1923,6 +2006,78 @@ class UnifiedSolver:
             if is_door:
                 max_zone_x = round(self.cL - 0.04, 4)
                 door_start = round(self.cL - validator_door_len, 4)
+                main_end_x = max(
+                    (round(p["x"] + p["dx"], 4) for p in placements),
+                    default=round(current_x, 4),
+                )
+                # 主区-门区无缝汇合前置收口：若主区仍有未装完非门刚性货且前沿与预留门线之间尚有残余地板，
+                # 先在 [main_end_x, door_start] 内做一次紧凑收口（不侵犯门区预留线），
+                # 避免无缝汇合过早收缩 _door_lockout_x 挤掉主区刚性尾货，然后再紧贴真实 main_end_x 起步门区。
+                rem_main_rigid = [
+                    c for c in cargo_list
+                    if c.zone_preference != UniversalZone.DOOR
+                    and not getattr(c, "is_elastic", False)
+                    and remaining_qty.get(c.sku_id, 0) > 0
+                ]
+                if rem_main_rigid and main_end_x < door_start - 0.03:
+                    rem_main_rigid.sort(
+                        key=lambda c: (
+                            1 if remaining_qty[c.sku_id] == c.quantity_required else 0,
+                            1 if c.weight_kg >= 12.0 else 0,
+                            c.volume_m3 * remaining_qty[c.sku_id],
+                        ),
+                        reverse=True,
+                    )
+                    seam_avail_x = round(door_start - main_end_x, 4)
+                    seam_cur_y = 0.0
+                    for rc in rem_main_rigid:
+                        if remaining_qty.get(rc.sku_id, 0) <= 0 or seam_cur_y >= self.cW - 0.04:
+                            continue
+                        rem_w_s = round(self.cW - 0.02 - seam_cur_y, 4)
+                        best_o = None
+                        for ro in self._get_permitted_orientations(rc):
+                            if ro.dx <= seam_avail_x + 1e-4 and ro.dy <= rem_w_s + 1e-4 and ro.dz <= self.cH - 0.04 + 1e-4:
+                                best_o = ro
+                                break
+                        if best_o is None:
+                            continue
+                        snx = max(1, int((seam_avail_x + 1e-4) // best_o.dx))
+                        sny = max(1, int((rem_w_s + 1e-4) // best_o.dy))
+                        s_max_l = (rc.max_stack_layers or 1) if getattr(rc, "must_be_on_floor", False) else (rc.max_stack_layers or 99)
+                        if not getattr(rc, "allow_stacking_on_top", True):
+                            s_max_l = 1
+                        snz = max(1, min(s_max_l, int((self.cH - 0.04 + 1e-4) // best_o.dz)))
+                        s_placed = 0
+                        for lz in range(snz):
+                            for rx in range(snx):
+                                for cy in range(sny):
+                                    if remaining_qty.get(rc.sku_id, 0) <= 0:
+                                        break
+                                    cand_seam = {
+                                        "sku_id": rc.sku_id,
+                                        "x": round(main_end_x + rx * best_o.dx, 4),
+                                        "y": round(seam_cur_y + cy * best_o.dy, 4),
+                                        "z": round(lz * best_o.dz, 4),
+                                        "dx": best_o.dx, "dy": best_o.dy, "dz": best_o.dz,
+                                        "weight_kg": rc.weight_kg,
+                                        "orientation": best_o.name,
+                                        "step": step_idx,
+                                        "tag": "MAIN_WALL",
+                                        "context": "MAIN_WALL",
+                                    }
+                                    if (not self._violates_heavy_over_light(cand_seam, placements)
+                                            and self._check_candidate_validity_with_reason(cand_seam, placements)):
+                                        self._add_placement(cand_seam, placements)
+                                        remaining_qty[rc.sku_id] -= 1
+                                        step_idx += 1
+                                        s_placed += 1
+                                        zone_counts["MIDDLE"] = zone_counts.get("MIDDLE", 0) + 1
+                        if s_placed > 0:
+                            seam_cur_y = round(seam_cur_y + sny * best_o.dy, 4)
+                    main_end_x = max(
+                        (round(p["x"] + p["dx"], 4) for p in placements),
+                        default=main_end_x,
+                    )
                 remaining_non_door = any(
                     remaining_qty.get(c.sku_id, 0) > 0
                     for c in cargo_list
@@ -1931,7 +2086,17 @@ class UnifiedSolver:
                 has_non_door_cargo = any(
                     c.zone_preference != UniversalZone.DOOR for c in cargo_list
                 )
-                if (getattr(self, "_door_contiguous_enabled", True)
+                if (placements
+                        and main_end_x < door_start - 0.005
+                        and (self.cL - main_end_x) >= validator_door_len - 1e-4):
+                    # 无缝动态汇合：主区已推进至 main_end_x，且剩余纵深足以容纳门区刚性需求，
+                    # 将门区起步线与锁定线紧贴对齐到 main_end_x，彻底消除主区与门区之间的裸露木地板断层，
+                    # 同时 100% 保持非门货 x+dx <= _door_lockout_x <= 门封 x 与门封最后装约束。
+                    door_start = main_end_x
+                    self._door_lockout_x = main_end_x
+                    current_x = main_end_x
+                    self._door_contiguous_mode = False
+                elif (getattr(self, "_door_contiguous_enabled", True)
                         and has_non_door_cargo
                         and not remaining_non_door
                         and current_x < door_start - 0.05):
@@ -1940,13 +2105,17 @@ class UnifiedSolver:
                     self._door_contiguous_mode = True
                 else:
                     self._door_contiguous_mode = False
-                    current_x = max(current_x, door_start)
+                    seam_x = max(main_end_x, door_start)
+                    self._door_lockout_x = max(self._door_lockout_x, main_end_x)
+                    current_x = max(current_x, seam_x)
             elif rigid_door_group and any(remaining_qty[c.sku_id] > 0 for c in rigid_door_group):
                 max_zone_x = round(min(validator_door_boundary_x, max(0.0, self.cL - 0.04 - est_door_dx)), 4)
             else:
                 max_zone_x = validator_door_boundary_x
 
             consecutive_failed_slices = 0
+            # 追踪上一堵成功墙体中尚未装完的 SKU，激励相邻墙体连续成块（消除 SKU 被撕碎）
+            last_wall_skus: Set[str] = set()
             # 图案黑名单按当前 x 位置隔离：审计失败的图案只在同一前沿被排除，
             # 墙推进后重新允许（避免把在别处仍可用的图案永久拉黑）。
             excluded_patterns_by_x: Dict[float, Set[str]] = {}
@@ -1997,6 +2166,7 @@ class UnifiedSolver:
                             v.sku_id for v in pattern_variants
                             if v.dz > 1e-6 and (2.0 * v.dx) / v.dz < 1.5 - 1e-4
                         }
+                    active_last_skus = {sid for sid in last_wall_skus if remaining_qty.get(sid, 0) > 0}
                     cand_patterns = self.pattern_engine.generate_patterns(
                         variants=pattern_variants,
                         remaining_qty=remaining_qty,
@@ -2004,6 +2174,8 @@ class UnifiedSolver:
                         target_width=self.cW,
                         excluded_pattern_ids=_excluded_patterns,
                         support_variants=_support_variants,
+                        preferred_sku_ids=active_last_skus or None,
+                        prefer_single_sku=is_door,
                     )
                     # Filter patterns with high coverage (adaptive threshold: step down if tight constraints reduce combinations)
                     cov_threshold = 0.80 if (is_door or any(getattr(c, 'must_be_on_floor', False) for c in pattern_pool)) else 0.84
@@ -2013,7 +2185,17 @@ class UnifiedSolver:
                         adaptive_threshold = max(0.68, cov_threshold - 0.10)
                         viable_patterns = [p for p in cand_patterns if p.coverage_ratio >= adaptive_threshold]
 
-                    # Prioritize patterns containing unplaced bulk items, non-elastic items, floor-only items, and zero-fulfillment SKUs
+                    # Prioritize patterns containing unplaced bulk items, non-elastic items, floor-only items,
+                    # zero-fulfillment SKUs, heavy-first ground placement, and industrial block contiguity.
+                    _has_rem_heavy_main = (
+                        not is_door
+                        and any(
+                            remaining_qty.get(c.sku_id, 0) > 0
+                            and not getattr(c, 'is_elastic', False)
+                            and c.weight_kg >= 12.0
+                            for c in pattern_pool
+                        )
+                    )
                     viable_patterns.sort(
                         key=lambda p: (
                             # Penalize pure elastic patterns (e.g. single-SKU SKU-14) if any non-elastic SKU still has remaining items
@@ -2039,13 +2221,30 @@ class UnifiedSolver:
                                 bool(_deferred_risky_sku_ids)
                                 and any(sid in _deferred_risky_sku_ids for sid in p.sku_counts)
                             ) else 0,
-                            # Strongly prioritize patterns that contain active non-elastic SKUs that currently have 0 placements (e.g. SKU-10)
-                            2 if any(
+                            # 门区严格同 SKU 连续整块优先：先成整块装完上一堵门墙未装完的门封 SKU 再切下一个，
+                            # 彻底杜绝门区 3~4 种显示器红绿黄横竖混插。
+                            (3 if (len(p.sku_counts) == 1 and active_last_skus and any(sid in active_last_skus for sid in p.sku_counts))
+                             else (2 if len(p.sku_counts) == 1 else 0)) if is_door else 0,
+                            # 非门区防饥饿：优先含 0 放置活跃刚性 SKU 的图案（避免大批量轻货先占满地面饿死其他 SKU）
+                            (2 if any(
                                 not getattr(c, 'is_elastic', False)
                                 and remaining_qty.get(c.sku_id, 0) == getattr(c, 'quantity_required', 0)
                                 for c in pattern_pool if c.sku_id in p.sku_counts
+                            ) else 0) if not is_door else 0,
+                            # 工业重货先落地原则：防倒压约束下重货(>=12kg)无法压在轻货顶上，
+                            # 优先安排重货落地面建墙，轻货既可随后建墙也可安全顶补，天然实现“重在下、轻在上”。
+                            2 if (
+                                _has_rem_heavy_main
+                                and any(
+                                    c.weight_kg >= 12.0 and not getattr(c, 'is_elastic', False)
+                                    for c in pattern_pool if c.sku_id in p.sku_counts
+                                )
                             ) else 0,
-                            # Strongly prioritize patterns that place substantial count of SKUs with highest remaining ratio (e.g. SKU-03, SKU-10)
+                            # 延续上一堵墙未装完 SKU 的连续成块奖励（减少同一 SKU 分散在全柜多处）
+                            1 if (active_last_skus and any(sid in active_last_skus for sid in p.sku_counts)) else 0,
+                            # 高宽幅单 SKU 同质整墙优先（仅高覆盖 >= 0.88 时优先，避免牺牲主区空间利用率）
+                            1 if (len(p.sku_counts) == 1 and p.coverage_ratio >= 0.88) else 0,
+                            # Strongly prioritize patterns that place substantial count of SKUs with highest remaining ratio
                             max([remaining_qty.get(sid, 0) / max(1, next((c.quantity_required for c in pattern_pool if c.sku_id == sid), 1)) for sid in p.sku_counts] or [0.0]),
                             # Prefer patterns with non-elastic SKUs over purely elastic SKUs
                             1 if any(not getattr(c, 'is_elastic', False) for c in pattern_pool if c.sku_id in p.sku_counts) else 0,
@@ -2077,7 +2276,9 @@ class UnifiedSolver:
                         wall_items = 0
                         pat_success = True
                         _door_face_safe = bool(getattr(self, "_door_open_stability", False))
-                        _door_snap = is_door and not _door_face_safe
+                        # 门区首墙紧贴 door_start 起步，禁止向 +X 跳空 snap 拉出主区-门区地板缝
+                        _is_door_first_wall = is_door and abs(current_x - door_start) < 1e-3
+                        _door_snap = is_door and not _door_face_safe and not _is_door_first_wall
                         pat_start_x = round(max_zone_x - pat.flush_depth, 4) if (_door_snap and round(current_x + pat.flush_depth, 4) >= max_zone_x - 0.08) else current_x
                         # 记录本墙非支撑列的最终顶面高度，供跨列等高平面合并接力使用
                         col_top_profiles: List[Tuple[float, float, float, float]] = []  # (y0, y1, col_depth, top_h)
@@ -2282,6 +2483,7 @@ class UnifiedSolver:
                                 )
                             current_x = round(pat_start_x + pat.flush_depth, 4)
                             walls_count += 1
+                            last_wall_skus = {sid for sid in pat.sku_counts if remaining_qty.get(sid, 0) > 0}
                             pattern_placed = True
                             break
                         else:
@@ -2318,6 +2520,10 @@ class UnifiedSolver:
                 def _calc_lead_priority(c):
                     is_el = 0 if getattr(c, 'is_elastic', False) else 1
                     must_floor = 1 if (not getattr(c, 'is_elastic', False) and getattr(c, 'must_be_on_floor', False)) else 0
+                    # 工业重货先落地：非门区重货(>=12kg)优先建墙落底，轻货随后建墙或顶补
+                    heavy_floor = 1 if (not is_door and not getattr(c, 'is_elastic', False) and c.weight_kg >= 12.0) else 0
+                    # 延续上一堵墙尚未装完的 SKU，避免在相邻墙体之间来回切碎
+                    cont_last = 1 if (c.sku_id in last_wall_skus and remaining_qty.get(c.sku_id, 0) > 0) else 0
                     # Single-unit base footprint: larger footprint should be placed at the bottom to support upper smaller items
                     unit_fp = max(c.length * c.width, c.length * c.height, c.width * c.height)
                     rem_q = remaining_qty.get(c.sku_id, 0)
@@ -2327,7 +2533,7 @@ class UnifiedSolver:
                     layers = getattr(c, 'max_stack_layers', None)
                     is_low_layers = (layers is not None and layers <= 2)
                     stack_urgency = 1.0 if (is_low_layers or not getattr(c, 'allow_stacking_on_top', True)) else 0.0
-                    return (is_el, must_floor, stack_urgency, unit_fp, rem_vol, rem_ratio)
+                    return (is_el, must_floor, heavy_floor, cont_last, stack_urgency, unit_fp, rem_vol, rem_ratio)
 
                 if sort_mode == "volume_desc":
                     candidates_to_lead.sort(key=lambda c: (
@@ -2335,6 +2541,8 @@ class UnifiedSolver:
                         _calc_lead_priority(c)[1],
                         _calc_lead_priority(c)[2],
                         _calc_lead_priority(c)[3],
+                        _calc_lead_priority(c)[4],
+                        _calc_lead_priority(c)[5],
                         -c.volume_m3,
                         -(c.volume_m3 * remaining_qty[c.sku_id]),
                         -remaining_qty[c.sku_id]
@@ -2345,6 +2553,8 @@ class UnifiedSolver:
                         _calc_lead_priority(c)[1],
                         _calc_lead_priority(c)[2],
                         _calc_lead_priority(c)[3],
+                        _calc_lead_priority(c)[4],
+                        _calc_lead_priority(c)[5],
                         -c.volume_m3,
                         remaining_qty[c.sku_id] / max(1, c.quantity_required),
                         c.volume_m3 * remaining_qty[c.sku_id]
@@ -2355,6 +2565,8 @@ class UnifiedSolver:
                         _calc_lead_priority(c)[1],
                         _calc_lead_priority(c)[2],
                         _calc_lead_priority(c)[3],
+                        _calc_lead_priority(c)[4],
+                        _calc_lead_priority(c)[5],
                         remaining_qty[c.sku_id],
                         remaining_qty[c.sku_id] / max(1, c.quantity_required),
                         c.volume_m3 * remaining_qty[c.sku_id]
@@ -2366,6 +2578,8 @@ class UnifiedSolver:
                         _calc_lead_priority(c)[1],
                         _calc_lead_priority(c)[2],
                         _calc_lead_priority(c)[3],
+                        _calc_lead_priority(c)[4],
+                        _calc_lead_priority(c)[5],
                         vol_weight * (c.volume_m3 * remaining_qty[c.sku_id]) + den_weight * (c.density_kg_m3 / 100.0) + 0.35 * (remaining_qty[c.sku_id] / max(1, c.quantity_required)),
                         remaining_qty[c.sku_id] / max(1, c.quantity_required),
                         c.volume_m3 * remaining_qty[c.sku_id],
@@ -2434,7 +2648,8 @@ class UnifiedSolver:
 
                 cur_y = 0.0
                 placed_in_section = 0
-                _door_snap_s2 = is_door and not _door_face_safe_s2
+                _is_door_first_s2 = is_door and abs(current_x - door_start) < 1e-3
+                _door_snap_s2 = is_door and not _door_face_safe_s2 and not _is_door_first_s2
                 sec_start_x = round(max_zone_x - delta_x, 4) if (_door_snap_s2 and round(current_x + delta_x, 4) >= max_zone_x - 0.08) else current_x
                 base_pool = [primary_sku] + sku_group + ([] if is_door else companion_pool)
                 if has_rigid_rem:
@@ -2473,14 +2688,15 @@ class UnifiedSolver:
                                 if leftover_w > 1e-3 and not any(ldy <= leftover_w + 1e-4 for ldy in section_fill_dys):
                                     dead_strip_pen = 0.15 * (leftover_w / max(rem_w, 1e-6))
                                 rem_ratio = remaining_qty[cand.sku_id] / max(1, cand.quantity_required)
+                                _same_pri_bonus = (0.48 if is_door else 0.38) if cand.sku_id == primary_sku.sku_id else 0.04
                                 if sort_mode == "volume_desc":
-                                    score = cov * 0.40 + (0.35 if cand.sku_id == primary_sku.sku_id else 0.05) + (cand.volume_m3) * 0.25
+                                    score = cov * 0.40 + _same_pri_bonus + (cand.volume_m3) * 0.20
                                 elif sort_mode == "volume_asc":
-                                    score = cov * 0.40 + (0.35 if cand.sku_id == primary_sku.sku_id else 0.05) + (1.0 / (cand.volume_m3 + 0.1)) * 0.25
+                                    score = cov * 0.40 + _same_pri_bonus + (1.0 / (cand.volume_m3 + 0.1)) * 0.20
                                 elif sort_mode == "quantity_desc":
-                                    score = cov * 0.40 + (0.35 if cand.sku_id == primary_sku.sku_id else 0.05) + rem_ratio * 0.25
+                                    score = cov * 0.40 + _same_pri_bonus + rem_ratio * 0.20
                                 else:
-                                    score = cov * 0.55 + (0.25 if cand.sku_id == primary_sku.sku_id else 0.05) + rem_ratio * 0.20
+                                    score = cov * 0.50 + _same_pri_bonus + rem_ratio * 0.15
                                 score -= dead_strip_pen
                                 if score > best_score:
                                     best_score = score
@@ -2705,6 +2921,10 @@ class UnifiedSolver:
                 if placed_in_section > 0:
                     current_x = round(sec_start_x + delta_x, 4)
                     walls_count += 1
+                    if remaining_qty.get(primary_sku.sku_id, 0) > 0:
+                        last_wall_skus = {primary_sku.sku_id}
+                    else:
+                        last_wall_skus = set()
                     consecutive_failed_slices = 0
                 else:
                     consecutive_failed_slices += 1
@@ -2775,7 +2995,8 @@ class UnifiedSolver:
                                         "tag": "MAIN_WALL",
                                         "context": "MAIN_WALL",
                                     }
-                                    if self._check_candidate_validity_with_reason(cand_s, placements):
+                                    if (not self._violates_heavy_over_light(cand_s, placements)
+                                            and self._check_candidate_validity_with_reason(cand_s, placements)):
                                         self._add_placement(cand_s, placements)
                                         remaining_qty[s_sku.sku_id] -= 1
                                         step_idx += 1
@@ -2918,7 +3139,9 @@ class UnifiedSolver:
                             'tag': tag_val,
                             'context': ctx_val
                         }
-                        if self._has_collision(cand_base, placements) or not self._has_sufficient_support(cand_base, placements):
+                        if (self._has_collision(cand_base, placements)
+                                or not self._has_sufficient_support(cand_base, placements)
+                                or self._violates_heavy_over_light(cand_base, placements)):
                             continue
                         max_rx = max(1, min(int((max_x_bound - ax + 1e-4) / o.dx), 8))
                         max_cy = max(1, min(int((max_y_bound - ay + 1e-4) / o.dy), 12))
@@ -2926,6 +3149,16 @@ class UnifiedSolver:
                         if c.max_stack_layers:
                             col_layers = sum(1 for q in placements if abs(q['x'] - ax) < 0.05 and abs(q['y'] - ay) < 0.05 and q['sku_id'] == c.sku_id and q['z'] <= az + 1e-4)
                             max_lz = min(max_lz, max(1, c.max_stack_layers - col_layers))
+                        # 抑制早期轮次在高空顶面零星盖 1~2 个孤箱（防饥饿与 qty<=2 刚性件豁免）
+                        _is_starved_p4 = (
+                            not getattr(c, 'is_elastic', False)
+                            and (c.quantity_required <= 2 or remaining_qty[c.sku_id] == c.quantity_required)
+                        )
+                        if (round_idx < 3
+                                and not _is_starved_p4
+                                and az >= self.cH * 0.65
+                                and min(remaining_qty[c.sku_id], max_rx * max_cy * max_lz) <= 2):
+                            continue
 
                         placed_block = 0
                         # Expand micro-block (layers -> rows -> cols)
@@ -2954,7 +3187,8 @@ class UnifiedSolver:
                                         'tag': tag_val,
                                         'context': ctx_val
                                     }
-                                    if self._check_candidate_validity_with_reason(cand, placements):
+                                    if (not self._violates_heavy_over_light(cand, placements)
+                                            and self._check_candidate_validity_with_reason(cand, placements)):
                                         self._add_placement(cand, placements)
                                         remaining_qty[c.sku_id] -= 1
                                         step_idx += 1
@@ -3209,7 +3443,8 @@ class UnifiedSolver:
                                     "context": ctx_val,
                                 }
                                 sku_checks += 1
-                                if not self._check_candidate_validity_with_reason(cand_res, placements):
+                                if (self._violates_heavy_over_light(cand_res, placements)
+                                        or not self._check_candidate_validity_with_reason(cand_res, placements)):
                                     continue
 
                                 self._add_placement(cand_res, placements)
@@ -3262,7 +3497,8 @@ class UnifiedSolver:
                                                 "context": ctx_val,
                                             }
                                             sku_checks += 1
-                                            if self._check_candidate_validity_with_reason(cell, placements):
+                                            if (not self._violates_heavy_over_light(cell, placements)
+                                                    and self._check_candidate_validity_with_reason(cell, placements)):
                                                 self._add_placement(cell, placements)
                                                 remaining_qty[c_rem.sku_id] -= 1
                                                 step_idx += 1
@@ -3418,7 +3654,8 @@ class UnifiedSolver:
                                 'tag': "DOOR_SEAL" if is_door_el else "TOP_FILL",
                                 'context': "DOOR_SEAL" if is_door_el else "TOP_FILL",
                             }
-                            if self._check_candidate_validity_with_reason(cand, placements):
+                            if (not self._violates_heavy_over_light(cand, placements)
+                                    and self._check_candidate_validity_with_reason(cand, placements)):
                                 self._add_placement(cand, placements)
                                 remaining_qty[c.sku_id] -= 1
                                 step_idx += 1
@@ -3451,6 +3688,7 @@ class UnifiedSolver:
             "walls_count": walls_count,
             "zone_counts": zone_counts,
             "placed_count": len(placements),
+            "door_lockout_x": getattr(self, "_door_lockout_x", None),
             "safety_elastic_exception": bool(getattr(self, "_safety_elastic_exception", False)),
             "rejection_counts": dict(getattr(self, "_current_rejection_counts", {})),
             "candidates_evaluated": getattr(self, "_candidates_evaluated_count", 0),

@@ -355,13 +355,19 @@ class CompositeStripBuilder:
         # Rank candidates by:
         # 1. Y-coverage ratio (highest)
         # 2. Total volume packed
-        # 3. Simplicity (fewer distinct SKU fractures)
+        # 3. Industrial block contiguity (strongly prefer homogeneous single-SKU strips)
         def score_candidate(res: CompositeStripResult) -> float:
             cov = res.y_coverage_ratio
             vol = res.total_volume
             num_cols = len(res.columns)
             distinct_skus = len(res.sku_counts)
-            return cov * 1000.0 + vol * 50.0 - num_cols * 0.5 - distinct_skus * 1.0
+            homo_bonus = 35.0 if distinct_skus == 1 else 0.0
+            pref_bonus = (
+                20.0
+                if (preferred_primary_sku and preferred_primary_sku in res.sku_counts)
+                else 0.0
+            )
+            return cov * 1000.0 + vol * 50.0 + homo_bonus + pref_bonus - num_cols * 3.0 - distinct_skus * 12.0
 
         best_result = max(candidates, key=score_candidate)
         return best_result
@@ -1070,6 +1076,8 @@ class WidthPatternEngine:
         target_width: Optional[float] = None,
         excluded_pattern_ids: Optional[Set[str]] = None,
         support_variants: Optional[Sequence[OrientationVariant]] = None,
+        preferred_sku_ids: Optional[Set[str]] = None,
+        prefer_single_sku: bool = False,
     ) -> List[SectionWallPattern]:
         """Generates candidate SectionWallPatterns filling target_width with depth synchronization.
 
@@ -1165,8 +1173,15 @@ class WidthPatternEngine:
                     # 按实际墙高计算墙内空腔（而非全高 eff_h），避免冤杀单层禁顶叠/落地件
                     wall_h_s = max(0.05, col_spec.col_height)
                     void_vol = max(0.0, col_spec.col_depth * target_width * wall_h_s - packed_vol)
+                    # 工业级同质三维块奖励：高宽幅单 SKU 整墙（对齐度天然 1.0）获得与双 SKU 对齐等价的基准分，
+                    # 避免低覆盖单 SKU 墙挤掉 96%+ 覆盖的双 SKU 齐平墙；门区额外加强单 SKU 整块权重。
+                    _cont_bonus = 24.0 if (preferred_sku_ids and v.sku_id in preferred_sku_ids) else 0.0
+                    _homo_base = 40.0 if cov >= 0.88 else (28.0 if cov >= 0.82 else 18.0)
+                    _homo_wall_bonus = _homo_base + (42.0 if prefer_single_sku else 0.0)
                     score = (
-                        cov * 60.0
+                        cov * 70.0
+                        + _homo_wall_bonus
+                        + _cont_bonus
                         + packed_vol * 20.0
                         - void_vol * 15.0
                         + (15.0 if (v.must_be_on_floor and v.allow_stacking_on_top) else 0.0)
@@ -1362,11 +1377,23 @@ class WidthPatternEngine:
                             any(c.variant.allow_stacking_on_top for c in cols_list)
                             and any(not c.variant.allow_stacking_on_top for c in cols_list)
                         )
+                        _distinct_skus = len(sku_counts)
+                        _cont_bonus_p = (
+                            18.0
+                            if (preferred_sku_ids and any(sid in preferred_sku_ids for sid in sku_counts))
+                            else 0.0
+                        )
+                        _mix_penalty = (
+                            (22.0 * max(0, _distinct_skus - 1)) if prefer_single_sku
+                            else (6.0 * max(0, _distinct_skus - 1))
+                        )
                         score = (
                             final_cov * 70.0
                             + final_align * 35.0
                             + (12.0 if final_align >= 0.82 else 0.0)
                             + (15.0 if _all_stackable_floor else 0.0)
+                            + _cont_bonus_p
+                            - _mix_penalty
                             - (25.0 if _mixed_notop else 0.0)
                             + packed_vol * 15.0
                             - void_vol * 15.0
