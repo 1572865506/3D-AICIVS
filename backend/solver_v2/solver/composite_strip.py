@@ -909,6 +909,7 @@ class OrientationVariant:
     zone_preference: Any = None
     is_elastic: bool = False
     must_be_on_floor: bool = False
+    allow_stacking_on_top: bool = True
 
 
 @dataclass
@@ -1055,6 +1056,7 @@ class WidthPatternEngine:
                         zone_preference=c_zp,
                         is_elastic=is_elastic,
                         must_be_on_floor=bool(must_floor),
+                        allow_stacking_on_top=bool(allow_top),
                     )
                 )
 
@@ -1160,11 +1162,14 @@ class WidthPatternEngine:
                         continue
 
                     packed_vol = col_w * col_spec.col_depth * col_spec.col_height
-                    void_vol = max(0.0, col_spec.col_depth * target_width * eff_h - packed_vol)
+                    # 按实际墙高计算墙内空腔（而非全高 eff_h），避免冤杀单层禁顶叠/落地件
+                    wall_h_s = max(0.05, col_spec.col_height)
+                    void_vol = max(0.0, col_spec.col_depth * target_width * wall_h_s - packed_vol)
                     score = (
                         cov * 60.0
                         + packed_vol * 20.0
-                        - void_vol * 25.0
+                        - void_vol * 15.0
+                        + (15.0 if (v.must_be_on_floor and v.allow_stacking_on_top) else 0.0)
                         + (10.0 if not v.is_slender else 0.0)
                     )
                     pat = SectionWallPattern(
@@ -1203,7 +1208,7 @@ class WidthPatternEngine:
                 r1, r2, sync_depth, min_depth, align_ratio = self._find_depth_synchronization(
                     v1.dx, v2.dx, available_x
                 )
-                if align_ratio < 0.70:
+                if align_ratio < 0.65:
                     continue
 
                 is_high_align = align_ratio >= 0.82
@@ -1224,7 +1229,7 @@ class WidthPatternEngine:
                         w2 = round(c2 * v2.dy, 4)
                         tot_w = round(w1 + w2, 4)
                         cov = tot_w / target_width
-                        if cov < 0.78:
+                        if cov < 0.72:
                             continue
 
                         lz1 = lz1_max
@@ -1339,19 +1344,32 @@ class WidthPatternEngine:
                                 pid = f"{pid}+{best_col3.variant.sku_id}_{best_col3.variant.ori_name}_C{best_col3.num_cols_y}_R{best_col3.num_rows_x}"
 
                         final_cov = final_w / target_width
-                        if final_cov < 0.85:
+                        if final_cov < 0.80:
                             continue
                         if pid in excluded_pattern_ids:
                             continue
 
                         packed_vol = sum(c.col_width * c.col_depth * c.col_height for c in cols_list)
-                        wall_bbox_vol = sync_depth * target_width * eff_h
+                        # 按本墙实际最大列高计算包络空腔，避免对单层禁顶叠/落地组合施加全高惩罚
+                        wall_h = max(0.05, max(c.col_height for c in cols_list))
+                        wall_bbox_vol = sync_depth * target_width * wall_h
                         void_vol = max(0.0, wall_bbox_vol - packed_vol)
+                        _all_stackable_floor = all(
+                            c.variant.must_be_on_floor and c.variant.allow_stacking_on_top
+                            for c in cols_list
+                        )
+                        _mixed_notop = (
+                            any(c.variant.allow_stacking_on_top for c in cols_list)
+                            and any(not c.variant.allow_stacking_on_top for c in cols_list)
+                        )
                         score = (
                             final_cov * 70.0
-                            + final_align * 30.0
+                            + final_align * 35.0
+                            + (12.0 if final_align >= 0.82 else 0.0)
+                            + (15.0 if _all_stackable_floor else 0.0)
+                            - (25.0 if _mixed_notop else 0.0)
                             + packed_vol * 15.0
-                            - void_vol * 25.0
+                            - void_vol * 15.0
                             - (10.0 if has_slender else 0.0)
                         )
 
@@ -1374,7 +1392,8 @@ class WidthPatternEngine:
                     target_bucket = high_align_pairs if is_high_align else fallback_align_pairs
                     target_bucket.extend(pair_best[:2])
 
-        selected_pairs = high_align_pairs if high_align_pairs else fallback_align_pairs
+        # 柔性合并高对齐与常规对齐异构组合：高对齐已有 +12 分加成，不再硬丢弃 0.65~0.82 核心异构对
+        selected_pairs = high_align_pairs + fallback_align_pairs
         if len(selected_pairs) > 200:
             selected_pairs.sort(key=lambda p: p.score, reverse=True)
             selected_pairs = selected_pairs[:200]
@@ -1394,6 +1413,36 @@ class WidthPatternEngine:
             )
 
         patterns.sort(key=lambda p: p.score, reverse=True)
+        # 保底保留纯 must_be_on_floor 图案（all，避免混拼多层货把纯落地单层墙挤出 top-40）
+        # 以及含细长倾覆风险刚性件的图案（避免稳定件耗尽后细长刚性件无前墙可依）
+        pure_floor_pats = [
+            p for p in patterns
+            if p.columns and all(c.variant.must_be_on_floor for c in p.columns)
+        ]
+        tipping_rigid_pats = [
+            p for p in patterns
+            if any(
+                self._is_tipping_risky_variant(c.variant) and not c.variant.is_elastic
+                for c in p.columns
+            )
+        ]
+        if pure_floor_pats or tipping_rigid_pats:
+            kept: List[SectionWallPattern] = []
+            seen_pids: Set[str] = set()
+            for p in pure_floor_pats[:12]:
+                kept.append(p)
+                seen_pids.add(p.pattern_id)
+            for p in tipping_rigid_pats[:8]:
+                if p.pattern_id not in seen_pids:
+                    kept.append(p)
+                    seen_pids.add(p.pattern_id)
+            for p in patterns:
+                if len(kept) >= 40:
+                    break
+                if p.pattern_id not in seen_pids:
+                    kept.append(p)
+                    seen_pids.add(p.pattern_id)
+            return kept
         return patterns[:40]
 
     @staticmethod

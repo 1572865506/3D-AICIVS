@@ -430,8 +430,30 @@ class UnifiedSolver:
         self._door_contiguous_enabled = bool((options or {}).get("door_contiguous", True))
         # 延迟跨墙审计（Phase B）：默认关闭以保护基准；开启后，非门区图案中的
         # 倾覆风险前排会先挂 SUSPECT，由同图案的前向支撑列在提交前验算。
-        self._deferred_tipping_audit = bool(
-            (options or {}).get("deferred_tipping_audit", False))
+        _opt_deferred = (options or {}).get("deferred_tipping_audit", None)
+        if _opt_deferred is None:
+            # 自适应同图案前向支撑墙：当主区同时存在“纯细长倾覆刚性件”（所有合法朝向
+            # 均 SF=2*dx/dz<1.5）与稳定刚性支撑件时自动启用，防止稳定件先耗尽导致细长件
+            # 无前墙可依；若调用方显式传值则完全尊重调用方。
+            _has_pure_tipping_rigid = False
+            _has_stable_rigid = False
+            for _t in tensor_cargo_list:
+                if getattr(_t, "is_elastic", False):
+                    continue
+                _zp = getattr(_t, "zone_preference", None)
+                _req = getattr(_t, "raw_requirement", "") or ""
+                if _zp == UniversalZone.DOOR or "门" in _req:
+                    continue
+                _oris = self._get_permitted_orientations(_t)
+                if not _oris:
+                    continue
+                if all((2.0 * o.dx) / max(1e-6, o.dz) < 1.5 - 1e-4 for o in _oris):
+                    _has_pure_tipping_rigid = True
+                if any(o.is_upright and (2.0 * o.dx) / max(1e-6, o.dz) >= 1.5 - 1e-4 for o in _oris):
+                    _has_stable_rigid = True
+            self._deferred_tipping_audit = bool(_has_pure_tipping_rigid and _has_stable_rigid)
+        else:
+            self._deferred_tipping_audit = bool(_opt_deferred)
         # 安全模式：只要启用了任一开门/封门安全策略，trial 平局裁决就优先门面 SF。
         # 关闭时（算法默认/基准路径）排序行为与历史完全一致。
         self._safety_mode = bool(
@@ -2739,8 +2761,14 @@ class UnifiedSolver:
         self._door_contiguous_mode = False
 
         # PASS 4: All-Space 3D Spatial Grid Cavity Backfilling (Iterative)
-        # 预留至少 2.2s 给 PASS 4.5 刚性空腔救援与 PASS 4.6 弹性回填，避免 PASS 4 吃光预算
-        _pass4_deadline = (deadline - 2.2) if deadline is not None else None
+        # 按剩余刚性 SKU 数量自适应预留预算给 PASS 4.5 / 4.6，
+        # 避免多 SKU（如 81-SKU）或高异构场景被 PASS 4 吃光预算导致饥饿。
+        _rem_rigid_skus_est = sum(
+            1 for c in cargo_list
+            if not getattr(c, 'is_elastic', False) and remaining_qty.get(c.sku_id, 0) > 0
+        )
+        _p4_reserve = 4.0 if _rem_rigid_skus_est > 8 else 2.2
+        _pass4_deadline = (deadline - _p4_reserve) if deadline is not None else None
         placed_in_round = 0
         for round_idx in range(10):
             if _pass4_deadline is not None and time.perf_counter() > _pass4_deadline:
@@ -2931,8 +2959,8 @@ class UnifiedSolver:
         _placements_before_45 = len(placements)
 
         # PASS 4.5: Support-Surface Clustered Cavity Rescue Channel (Anti-Starvation + Budget-Fair)
-        # 按既有支撑面 (z, x, y) 聚类（覆盖 z=0 自由区与全柜高层顶面），正反向贴边 + 微块扩展，
-        # 统一使用 self._door_lockout_x 门区锁定边界，并为单 SKU 设检查与时间上限防止饿死。
+        # 两阶段救援：Phase 0 专攻零放置刚性 SKU 破饥饿（均分预算防 81-SKU 尾端饥饿）；
+        # Phase 1 按支撑面 (z, x, y) 聚类 + 正反向贴边 + 微块扩展（细长倾覆件沿 -X 倒推贴紧前墙/柜门）。
         unplaced_rigid_skus = [
             c for c in cargo_list
             if not getattr(c, 'is_elastic', False) and remaining_qty.get(c.sku_id, 0) > 0
@@ -2941,13 +2969,6 @@ class UnifiedSolver:
             placed_counts_now: Dict[str, int] = {}
             for p in placements:
                 placed_counts_now[p["sku_id"]] = placed_counts_now.get(p["sku_id"], 0) + 1
-            unplaced_rigid_skus.sort(
-                key=lambda c: (
-                    0 if placed_counts_now.get(c.sku_id, 0) == 0 else 1,
-                    -(c.volume_m3 * remaining_qty.get(c.sku_id, 0)),
-                    -c.volume_m3,
-                )
-            )
             self._rebuild_spatial_index(placements)
 
             has_door_skus_all = any(
@@ -2955,17 +2976,26 @@ class UnifiedSolver:
                 or "门" in (getattr(c, 'raw_requirement', '') or '')
                 for c in cargo_list
             )
+            has_elastic_any = any(getattr(c, 'is_elastic', False) for c in cargo_list)
             door_lockout_x = getattr(self, "_door_lockout_x", round(self.cL - 0.20, 4))
             x_origin = round(getattr(self, "_x_start_offset", 0.0), 4)
             max_y_bound = round(self.cW - 0.02, 4)
             max_z_bound = round(self.cH - 0.03, 4)
+            p45_global_end = (
+                (deadline - (1.0 if has_elastic_any else 0.1))
+                if deadline is not None else None
+            )
 
-            for c_rem in unplaced_rigid_skus:
+            def _rescue_one_sku(
+                c_rem: UniversalCargoTensor,
+                sku_time_cap: float,
+                max_sku_checks: int,
+                max_rounds: int,
+                stop_after_first_block: bool = False,
+            ) -> int:
+                nonlocal step_idx
                 if remaining_qty.get(c_rem.sku_id, 0) <= 0:
-                    continue
-                if deadline is not None and time.perf_counter() > deadline:
-                    break
-
+                    return 0
                 is_door_sku = (
                     getattr(c_rem, 'zone_preference', None) == UniversalZone.DOOR
                     or "门" in (getattr(c_rem, 'raw_requirement', '') or '')
@@ -2973,15 +3003,19 @@ class UnifiedSolver:
                 must_floor = bool(getattr(c_rem, 'must_be_on_floor', False))
                 c_oris = self._get_permitted_orientations(c_rem)
                 if not c_oris:
-                    continue
+                    return 0
 
-                # 统一门区锁定边界：非门区 SKU 严格留在 door_lockout_x 内，门区 SKU 留在门区内
                 if is_door_sku:
                     x_min_lim = 0.0 if getattr(self, "_door_contiguous_mode", False) else door_lockout_x
                     x_max_lim = round(self.cL - 0.04, 4)
                 elif has_door_skus_all:
                     x_min_lim = x_origin
-                    x_max_lim = round(door_lockout_x, 4)
+                    _door_xs = [
+                        p["x"] for p in placements
+                        if p.get("sku_id") in getattr(self, "_door_sku_ids", set())
+                    ]
+                    _eff_door_back = min(_door_xs) if _door_xs else door_lockout_x
+                    x_max_lim = round(min(self.cL - 0.20, max(door_lockout_x, _eff_door_back)), 4)
                 else:
                     x_min_lim = x_origin
                     x_max_lim = round(self.cL - 0.04, 4)
@@ -2989,24 +3023,24 @@ class UnifiedSolver:
                 tag_val = "DOOR_SEAL" if is_door_sku else "RESIDUAL_ANCHOR"
                 ctx_val = "DOOR_SEAL" if is_door_sku else "MAIN_WALL"
                 sku_t0 = time.perf_counter()
-                _p45_end = (deadline - 1.0) if deadline is not None else (sku_t0 + 1.5)
-                sku_deadline = min(_p45_end, sku_t0 + 1.5)
+                sku_deadline = (
+                    min(p45_global_end, sku_t0 + sku_time_cap)
+                    if p45_global_end is not None else (sku_t0 + sku_time_cap)
+                )
                 sku_checks = 0
-                max_sku_checks = 15000
+                total_placed_sku = 0
 
-                # 最多 3 轮：每轮放完新箱后会刷新支撑面，支持多层续叠
-                for _rescue_round in range(3):
+                for _rescue_round in range(max_rounds):
                     if (remaining_qty.get(c_rem.sku_id, 0) <= 0
                             or sku_checks >= max_sku_checks
                             or time.perf_counter() > sku_deadline):
                         break
 
-                    # 按高度层聚类支撑顶面 (z_top -> [(x0, y0, x1, y1)])
                     z_surfaces: Dict[float, List[Tuple[float, float, float, float]]] = {0.0: []}
                     for p in placements:
                         px0, py0 = round(p["x"], 4), round(p["y"], 4)
                         px1, py1 = round(p["x"] + p["dx"], 4), round(p["y"] + p["dy"], 4)
-                        if px1 < x_min_lim - 0.05 or px0 > x_max_lim + 0.05:
+                        if px1 < x_min_lim - 0.05:
                             continue
                         z_surfaces[0.0].append((px0, py0, px1, py1))
                         if not must_floor:
@@ -3047,8 +3081,14 @@ class UnifiedSolver:
                                 cand_pts.add((x_min_lim, y_hi))
                                 cand_pts.add((x_hi, 0.0))
                                 cand_pts.add((x_hi, y_hi))
+                                # 细长倾覆件：增加门端全宽起墙点，使首排能紧贴柜门稳固起墙并向 -X 倒推
+                                if is_tipping_risk:
+                                    ny_door = max(1, int((max_y_bound + 1e-4) // max(0.05, o.dy)))
+                                    for yi in range(min(ny_door, 20)):
+                                        yy = round(yi * o.dy, 4)
+                                        if yy <= y_hi + 1e-4:
+                                            cand_pts.add((x_hi, yy))
                                 for rx0, ry0, rx1, ry1 in rects:
-                                    # 正反向贴边：前后左右 4 向紧贴既有货墙
                                     for cx, cy in (
                                         (round(rx0 - o.dx, 4), ry0),
                                         (round(rx0 - o.dx, 4), round(ry1 - o.dy, 4)),
@@ -3065,13 +3105,38 @@ class UnifiedSolver:
                                     ):
                                         if x_min_lim - 1e-4 <= cx <= x_hi + 1e-4 and -1e-4 <= cy <= y_hi + 1e-4:
                                             cand_pts.add((max(x_min_lim, cx), max(0.0, cy)))
+                                # 破饥饿、落地禁顶叠件或少量尾数件：补充 z=0 精确边界网格以命中箱间孤立地面空隙
+                                if stop_after_first_block or must_floor or remaining_qty.get(c_rem.sku_id, 0) <= 12:
+                                    y_grid_set = {0.0, y_hi}
+                                    gy = 0.0
+                                    while gy <= y_hi + 1e-4:
+                                        y_grid_set.add(round(gy, 4))
+                                        gy += max(0.10, min(o.dy, 0.25))
+                                    for r in rects:
+                                        for cy_g in (r[1], r[3], round(r[1] - o.dy, 4), round(r[3] - o.dy, 4)):
+                                            if -1e-4 <= cy_g <= y_hi + 1e-4:
+                                                y_grid_set.add(max(0.0, cy_g))
+                                    x_grid = sorted({x_min_lim, x_hi} | {
+                                        r[2] for r in rects if x_min_lim <= r[2] <= x_hi
+                                    } | {
+                                        round(r[0] - o.dx, 4) for r in rects if x_min_lim <= r[0] - o.dx <= x_hi
+                                    })
+                                    if len(x_grid) > 40:
+                                        x_grid = x_grid[::max(1, len(x_grid) // 40)]
+                                    y_grid_sorted = sorted(y_grid_set)
+                                    if len(y_grid_sorted) > 20:
+                                        y_grid_sorted = y_grid_sorted[::max(1, len(y_grid_sorted) // 20)]
+                                    for gx in x_grid:
+                                        for gy in y_grid_sorted:
+                                            cand_pts.add((gx, gy))
                             else:
-                                # 高层支撑顶面：取每个顶面正反向 4 角点 + 跨箱相邻顶面交界
                                 for rx0, ry0, rx1, ry1 in rects:
                                     for cx, cy in (
                                         (rx0, ry0),
+                                        (round(rx0 - o.dx, 4), ry0),
                                         (round(rx1 - o.dx, 4), ry0),
                                         (rx0, round(ry1 - o.dy, 4)),
+                                        (round(rx0 - o.dx, 4), round(ry1 - o.dy, 4)),
                                         (round(rx1 - o.dx, 4), round(ry1 - o.dy, 4)),
                                         (rx0, 0.0),
                                         (rx0, y_hi),
@@ -3080,6 +3145,15 @@ class UnifiedSolver:
                                     ):
                                         if x_min_lim - 1e-4 <= cx <= x_hi + 1e-4 and -1e-4 <= cy <= y_hi + 1e-4:
                                             cand_pts.add((max(x_min_lim, cx), max(0.0, cy)))
+                                # 细长倾覆件在高层顶面：寻找前方更高箱体的背面作为前向支承点
+                                if is_tipping_risk:
+                                    for wp in placements:
+                                        if wp["z"] <= cz + o.dz * 0.5 and wp["z"] + wp["dz"] >= cz + o.dz * 0.2:
+                                            wx = round(wp["x"] - o.dx, 4)
+                                            if x_min_lim - 1e-4 <= wx <= x_hi + 1e-4:
+                                                for wy in (round(wp["y"], 4), round(wp["y"] + wp["dy"] - o.dy, 4)):
+                                                    if -1e-4 <= wy <= y_hi + 1e-4:
+                                                        cand_pts.add((max(x_min_lim, wx), max(0.0, wy)))
 
                             if not cand_pts:
                                 continue
@@ -3116,10 +3190,16 @@ class UnifiedSolver:
                                 remaining_qty[c_rem.sku_id] -= 1
                                 step_idx += 1
                                 placed_this_round += 1
+                                total_placed_sku += 1
 
-                                # 命中空位后沿 Y -> X -> Z 微块扩展，尽量吃满当前支撑面/空腔
-                                max_cy = max(1, min(int((max_y_bound - cy + 1e-4) // o.dy), 10))
-                                max_rx = max(1, min(int((x_max_lim - cx + 1e-4) // o.dx), 6))
+                                # 微块扩展：细长倾覆件沿 -X 反向贴紧倒推，常规件沿 +X 正向扩展
+                                max_cy = max(1, min(int((max_y_bound - cy + 1e-4) // o.dy), 12))
+                                if is_tipping_risk:
+                                    x_dir = -1
+                                    max_rx = max(1, min(int((cx - x_min_lim + 1e-4) // o.dx) + 1, 20))
+                                else:
+                                    x_dir = 1
+                                    max_rx = max(1, min(int((x_max_lim - cx + 1e-4) // o.dx), 8))
                                 max_lz = 1 if must_floor else max(1, min(
                                     c_rem.max_stack_layers or 10,
                                     int((max_z_bound - cz + 1e-4) // o.dz),
@@ -3134,8 +3214,8 @@ class UnifiedSolver:
                                     for rx_e in range(max_rx):
                                         if remaining_qty[c_rem.sku_id] <= 0 or sku_checks >= max_sku_checks:
                                             break
-                                        ex = round(cx + rx_e * o.dx, 4)
-                                        if ex + o.dx > x_max_lim + 1e-4:
+                                        ex = round(cx + x_dir * rx_e * o.dx, 4)
+                                        if ex < x_min_lim - 1e-4 or ex + o.dx > x_max_lim + 1e-4:
                                             break
                                         for cy_e in range(max_cy):
                                             if lz_e == 0 and rx_e == 0 and cy_e == 0:
@@ -3161,11 +3241,62 @@ class UnifiedSolver:
                                                 remaining_qty[c_rem.sku_id] -= 1
                                                 step_idx += 1
                                                 placed_this_round += 1
+                                                total_placed_sku += 1
                                             elif rx_e == 0 and cy_e == 0 and lz_e > 0:
                                                 break
+                                if stop_after_first_block and total_placed_sku > 0:
+                                    return total_placed_sku
 
                     if placed_this_round == 0:
                         break
+                return total_placed_sku
+
+            # Phase 0: 零放置刚性 SKU 优先破饥饿（按均分预算逐个放进至少 1 块，防 81-SKU 尾部饥饿）
+            starved_skus = [
+                c for c in unplaced_rigid_skus
+                if placed_counts_now.get(c.sku_id, 0) == 0
+            ]
+            if starved_skus:
+                starved_skus.sort(key=lambda c: c.volume_m3)  # 小件先破冰，易入缝
+                rem_budget_p0 = (
+                    max(0.5, p45_global_end - time.perf_counter())
+                    if p45_global_end is not None else 5.0
+                )
+                per_starved_cap = max(0.18, min(0.8, rem_budget_p0 * 0.65 / max(1, len(starved_skus))))
+                for s_sku in starved_skus:
+                    if p45_global_end is not None and time.perf_counter() > p45_global_end:
+                        break
+                    _rescue_one_sku(
+                        s_sku,
+                        sku_time_cap=per_starved_cap,
+                        max_sku_checks=6000,
+                        max_rounds=2,
+                        stop_after_first_block=True,
+                    )
+
+            # Phase 1: 常规刚性余量空腔回填（按剩余总体积降序；细长倾覆件允许 6 轮倒推）
+            unplaced_rigid_skus.sort(
+                key=lambda c: (
+                    -(c.volume_m3 * remaining_qty.get(c.sku_id, 0)),
+                    -c.volume_m3,
+                )
+            )
+            for c_rem in unplaced_rigid_skus:
+                if remaining_qty.get(c_rem.sku_id, 0) <= 0:
+                    continue
+                if p45_global_end is not None and time.perf_counter() > p45_global_end:
+                    break
+                c_oris_chk = self._get_permitted_orientations(c_rem)
+                has_tipping_ori = any(
+                    (2.0 * o.dx) / max(1e-4, o.dz) < 1.5 - 1e-4 for o in c_oris_chk
+                )
+                _rescue_one_sku(
+                    c_rem,
+                    sku_time_cap=2.5 if has_tipping_ori else 2.2,
+                    max_sku_checks=35000 if has_tipping_ori else 30000,
+                    max_rounds=8 if has_tipping_ori else 5,
+                    stop_after_first_block=False,
+                )
 
         # PASS 4.6: Elastic Cavity Re-fill (Fill remaining voids with elastic cargo after rigid items)
         # Strict mutual exclusion gate: NEVER place elastic cargo unless rigid fulfillment reaches >= 99.0%
