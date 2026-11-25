@@ -1181,8 +1181,10 @@ class WidthPatternEngine:
                     # 工业级同质三维块奖励：高宽幅单 SKU 整墙（对齐度天然 1.0）获得与双 SKU 对齐等价的基准分，
                     # 避免低覆盖单 SKU 墙挤掉 96%+ 覆盖的双 SKU 齐平墙；门区额外加强单 SKU 整块权重。
                     _cont_bonus = 24.0 if (preferred_sku_ids and v.sku_id in preferred_sku_ids) else 0.0
-                    _homo_base = 40.0 if cov >= 0.88 else (28.0 if cov >= 0.82 else 18.0)
-                    _homo_wall_bonus = _homo_base + (42.0 if prefer_single_sku else 0.0)
+                    _side_gap_s = max(0.0, target_width - col_w)
+                    _homo_base = 42.0 if cov >= 0.93 else (34.0 if cov >= 0.88 else (24.0 if cov >= 0.82 else 16.0))
+                    _side_gap_pen = 18.0 * max(0.0, _side_gap_s - 0.16) if _side_gap_s >= 0.18 else 0.0
+                    _homo_wall_bonus = _homo_base - _side_gap_pen + (42.0 if prefer_single_sku else 0.0)
                     # 门区竖立大 dx 纵深旋转奖励：门开稳定/台阶模式下优先选择 (4/3)*dx >= dz 的抗倾覆竖立朝向；
                     # 仅在贴门端（available_x <= 0.90）对薄边施加硬惩罚，中前段门墙允许薄边做尾数紧凑收口。
                     _deep_x_bonus = 0.0
@@ -1255,8 +1257,9 @@ class WidthPatternEngine:
                         or ((4.0 / 3.0) * vb.dx < vb.dz - 1e-4)
                     ):
                         continue
-                    # 允许多排薄边对齐宽边深度（例如 5*0.188=0.940 对齐 1*0.978，或 2*0.530=1.060 对齐 1*0.833）
-                    max_sync_x = min(available_x, 1.70)
+                    # 允许多排薄边对齐宽边深度（例如 3*0.530=1.590 对齐 2*0.833=1.666 对齐度 95.4%，
+                    # 或 5*0.188=0.940 对齐 1*0.978），消除侧壁 ~0.2m 残缝。
+                    max_sync_x = min(available_x, 1.75)
                     r_a, r_b, sync_d, min_d, align_r = self._find_depth_synchronization(
                         va.dx, vb.dx, max_sync_x, max_rows_cap=10
                     )
@@ -1336,14 +1339,16 @@ class WidthPatternEngine:
                         wall_h = max(0.05, col_a.col_height)
                         void_vol = max(0.0, sync_d * target_width * wall_h - packed_vol)
                         _cont_b = 24.0 if (preferred_sku_ids and sid in preferred_sku_ids) else 0.0
-                        _homo_b = (42.0 if cov >= 0.92 else 36.0) + (42.0 if prefer_single_sku else 0.0)
+                        _full_h_bonus = 18.0 if (col_a.col_height >= eff_h * 0.80) else 0.0
+                        _zero_gap_bonus = 24.0 if (cov >= 0.93 and cov > best_single_cov + 0.015) else 0.0
+                        _homo_b = (46.0 if cov >= 0.92 else 36.0) + _full_h_bonus + _zero_gap_bonus + (42.0 if prefer_single_sku else 0.0)
                         _deep_b = 0.0
                         if prefer_deep_x:
                             _min_dx = min(va.dx, vb.dx)
                             _deep_b = 42.0 + min(25.0, _min_dx * 25.0)
                         score = (
-                            cov * 75.0
-                            + align_r * 25.0
+                            cov * 85.0
+                            + align_r * 30.0
                             + _homo_b
                             + _cont_b
                             + _deep_b
@@ -1535,6 +1540,8 @@ class WidthPatternEngine:
                         packed_vol = sum(c.col_width * c.col_depth * c.col_height for c in cols_list)
                         # 按本墙实际最大列高计算包络空腔，避免对单层禁顶叠/落地组合施加全高惩罚
                         wall_h = max(0.05, max(c.col_height for c in cols_list))
+                        wall_min_h = min(c.col_height for c in cols_list)
+                        wall_h_spread = max(0.0, wall_h - wall_min_h)
                         wall_bbox_vol = sync_depth * target_width * wall_h
                         void_vol = max(0.0, wall_bbox_vol - packed_vol)
                         _all_stackable_floor = all(
@@ -1544,6 +1551,13 @@ class WidthPatternEngine:
                         _mixed_notop = (
                             any(c.variant.allow_stacking_on_top for c in cols_list)
                             and any(not c.variant.allow_stacking_on_top for c in cols_list)
+                        )
+                        # 工业墙顶平整度惩罚：混合图案若各列高度极差 > 0.35m（形成柱形深坑），
+                        # 施加渐进惩罚，优先产出顶面平齐的整墙（落地禁顶叠单层组合豁免）。
+                        _height_uneven_pen = (
+                            (18.0 * (wall_h_spread - 0.35) + 6.0)
+                            if (wall_h_spread > 0.35 and not _all_stackable_floor)
+                            else 0.0
                         )
                         _distinct_skus = len(sku_counts)
                         _cont_bonus_p = (
@@ -1575,6 +1589,7 @@ class WidthPatternEngine:
                             + _cont_bonus_p
                             + _deep_x_pair_bonus
                             - _mix_penalty
+                            - _height_uneven_pen
                             - (25.0 if _mixed_notop else 0.0)
                             + packed_vol * 15.0
                             - void_vol * 15.0
