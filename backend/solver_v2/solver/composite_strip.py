@@ -1078,6 +1078,7 @@ class WidthPatternEngine:
         support_variants: Optional[Sequence[OrientationVariant]] = None,
         preferred_sku_ids: Optional[Set[str]] = None,
         prefer_single_sku: bool = False,
+        prefer_deep_x: bool = False,
     ) -> List[SectionWallPattern]:
         """Generates candidate SectionWallPatterns filling target_width with depth synchronization.
 
@@ -1147,6 +1148,10 @@ class WidthPatternEngine:
                     needed = cols * rows * max_layers
                     layers = max_layers
                     if needed > avail_q:
+                        # 严禁为了凑多排(rows>1)而把可叠多层货物摊矮浪费地板与顶部净空：
+                        # 例如 300 箱应建 2 排满 17 层 + 1 排 16 层，绝不摊成 4 排 12 层矮墙。
+                        if rows > 1 and max_layers >= 2:
+                            continue
                         layers = max(1, avail_q // (cols * rows))
                     actual_needed = cols * rows * layers
                     if actual_needed <= 0 or actual_needed > avail_q:
@@ -1178,10 +1183,22 @@ class WidthPatternEngine:
                     _cont_bonus = 24.0 if (preferred_sku_ids and v.sku_id in preferred_sku_ids) else 0.0
                     _homo_base = 40.0 if cov >= 0.88 else (28.0 if cov >= 0.82 else 18.0)
                     _homo_wall_bonus = _homo_base + (42.0 if prefer_single_sku else 0.0)
+                    # 门区竖立大 dx 纵深旋转奖励：门开稳定/台阶模式下优先选择 (4/3)*dx >= dz 的抗倾覆竖立朝向；
+                    # 仅在贴门端（available_x <= 0.90）对薄边施加硬惩罚，中前段门墙允许薄边做尾数紧凑收口。
+                    _deep_x_bonus = 0.0
+                    if prefer_deep_x:
+                        _safe_h_ratio = ((4.0 / 3.0) * v.dx) / max(0.05, v.dz)
+                        if _safe_h_ratio >= 1.0 - 1e-4:
+                            _deep_x_bonus = 48.0 + min(30.0, v.dx * 30.0)
+                        elif available_x <= 0.90:
+                            _deep_x_bonus = -75.0
+                        else:
+                            _deep_x_bonus = -10.0
                     score = (
                         cov * 70.0
                         + _homo_wall_bonus
                         + _cont_bonus
+                        + _deep_x_bonus
                         + packed_vol * 20.0
                         - void_vol * 15.0
                         + (15.0 if (v.must_be_on_floor and v.allow_stacking_on_top) else 0.0)
@@ -1200,6 +1217,157 @@ class WidthPatternEngine:
                         sku_counts={v.sku_id: actual_needed},
                     )
                     patterns.append(pat)
+
+        # 1.5 同 SKU 0°/90° 竖立混合拼宽块（Mixed-Yaw Homogeneous Wall）
+        # 同一 SKU 两种等高竖立朝向（dx/dy 互换，dz 完全相同）沿 Y 轴混合拼满 cW：
+        # 天然等高（顶面平齐可整片补顶）、纯色同 SKU（0 增加 SKU 碎片数），大幅消除侧壁空腔。
+        _upright_by_sku: Dict[str, List[OrientationVariant]] = {}
+        for v in unique_variants:
+            if v.is_upright and v.dy <= target_width:
+                _upright_by_sku.setdefault(v.sku_id, []).append(v)
+
+        _upright_items = list(_upright_by_sku.items())
+        # 超多 SKU 场景（如 81-SKU）仅对高体积头部 SKU 生成混合拼宽墙，保障求解吞吐与防饥饿
+        if len(_upright_items) > 25:
+            _upright_items.sort(
+                key=lambda kv: -(
+                    kv[1][0].dx * kv[1][0].dy * kv[1][0].dz * remaining_qty.get(kv[0], 0)
+                )
+            )
+            _upright_items = _upright_items[:12]
+
+        for sid, sku_vars in _upright_items:
+            if len(sku_vars) < 2:
+                continue
+            avail_q = remaining_qty.get(sid, 0)
+            if avail_q < 2:
+                continue
+            # 找出等高且 dx/dy 不同的竖立朝向对（宽边在前的 v_a 与窄边在前的 v_b）
+            for ia in range(len(sku_vars)):
+                va = sku_vars[ia]
+                for ib in range(ia + 1, len(sku_vars)):
+                    vb = sku_vars[ib]
+                    if abs(va.dz - vb.dz) > 1e-4 or abs(va.dy - vb.dy) <= 1e-3:
+                        continue
+                    # 门区安全模式下，避免引入在门端单层都不稳的极薄边列
+                    if prefer_deep_x and (
+                        ((4.0 / 3.0) * va.dx < va.dz - 1e-4)
+                        or ((4.0 / 3.0) * vb.dx < vb.dz - 1e-4)
+                    ):
+                        continue
+                    # 允许多排薄边对齐宽边深度（例如 5*0.188=0.940 对齐 1*0.978，或 2*0.530=1.060 对齐 1*0.833）
+                    max_sync_x = min(available_x, 1.70)
+                    r_a, r_b, sync_d, min_d, align_r = self._find_depth_synchronization(
+                        va.dx, vb.dx, max_sync_x, max_rows_cap=10
+                    )
+                    if align_r < 0.78:
+                        continue
+                    lz_max = min(va.max_stack, vb.max_stack, int(eff_h // va.dz))
+                    if lz_max < 1:
+                        continue
+                    best_single_cov = max(
+                        (int(target_width // va.dy) * va.dy) / target_width,
+                        (int(target_width // vb.dy) * vb.dy) / target_width,
+                    )
+                    mixed_best: List[SectionWallPattern] = []
+                    max_ca = min(15, int(target_width // va.dy))
+                    for ca in range(1, max_ca + 1):
+                        wa = round(ca * va.dy, 4)
+                        rem_w = round(target_width - wa, 4)
+                        if rem_w < vb.dy - self.geom_epsilon:
+                            break
+                        cb = min(15, int((rem_w + self.geom_epsilon) // vb.dy))
+                        if cb < 1:
+                            continue
+                        wb = round(cb * vb.dy, 4)
+                        tot_w = round(wa + wb, 4)
+                        cov = tot_w / target_width
+                        # 仅保留高覆盖（>=0.88）或明显优于单一朝向覆盖（+0.025）的混合拼宽墙
+                        if cov < 0.88 and cov < best_single_cov + 0.025:
+                            continue
+                        per_layer_need = ca * r_a + cb * r_b
+                        if per_layer_need <= 0 or per_layer_need > avail_q:
+                            continue
+                        lz = min(lz_max, avail_q // per_layer_need)
+                        if lz < 1:
+                            continue
+                        # 同理：多排混合拼宽墙不得因货量不足把层高摊矮超过 1 层
+                        if (r_a > 1 or r_b > 1) and lz_max >= 3 and lz < lz_max - 1:
+                            continue
+                        tot_a = ca * r_a * lz
+                        tot_b = cb * r_b * lz
+                        tot_all = tot_a + tot_b
+                        if tot_all > avail_q:
+                            continue
+                        pid = (
+                            f"PAT_MY_{sid}_{va.ori_name}_C{ca}_R{r_a}"
+                            f"+{vb.ori_name}_C{cb}_R{r_b}_L{lz}"
+                        )
+                        if pid in excluded_pattern_ids:
+                            continue
+                        col_a = PatternColumnSpec(
+                            variant=va,
+                            num_cols_y=ca,
+                            num_rows_x=r_a,
+                            num_layers_z=lz,
+                            y_start=0.0,
+                            col_width=wa,
+                            col_depth=round(r_a * va.dx, 4),
+                            col_height=round(lz * va.dz, 4),
+                            total_cartons=tot_a,
+                            total_weight_kg=round(tot_a * va.weight_kg, 2),
+                        )
+                        col_b = PatternColumnSpec(
+                            variant=vb,
+                            num_cols_y=cb,
+                            num_rows_x=r_b,
+                            num_layers_z=lz,
+                            y_start=wa,
+                            col_width=wb,
+                            col_depth=round(r_b * vb.dx, 4),
+                            col_height=round(lz * vb.dz, 4),
+                            total_cartons=tot_b,
+                            total_weight_kg=round(tot_b * vb.weight_kg, 2),
+                        )
+                        packed_vol = (
+                            col_a.col_width * col_a.col_depth * col_a.col_height
+                            + col_b.col_width * col_b.col_depth * col_b.col_height
+                        )
+                        wall_h = max(0.05, col_a.col_height)
+                        void_vol = max(0.0, sync_d * target_width * wall_h - packed_vol)
+                        _cont_b = 24.0 if (preferred_sku_ids and sid in preferred_sku_ids) else 0.0
+                        _homo_b = (42.0 if cov >= 0.92 else 36.0) + (42.0 if prefer_single_sku else 0.0)
+                        _deep_b = 0.0
+                        if prefer_deep_x:
+                            _min_dx = min(va.dx, vb.dx)
+                            _deep_b = 42.0 + min(25.0, _min_dx * 25.0)
+                        score = (
+                            cov * 75.0
+                            + align_r * 25.0
+                            + _homo_b
+                            + _cont_b
+                            + _deep_b
+                            + packed_vol * 20.0
+                            - void_vol * 15.0
+                            + (15.0 if (va.must_be_on_floor and va.allow_stacking_on_top) else 0.0)
+                        )
+                        mixed_best.append(
+                            SectionWallPattern(
+                                pattern_id=pid,
+                                columns=[col_a, col_b],
+                                total_width=tot_w,
+                                flush_depth=sync_d,
+                                min_col_depth=min_d,
+                                depth_alignment_ratio=align_r,
+                                coverage_ratio=round(cov, 4),
+                                score=round(score, 4),
+                                has_slender_columns=va.is_slender or vb.is_slender,
+                                sku_counts={sid: tot_all},
+                            )
+                        )
+                    if mixed_best:
+                        mixed_best.sort(key=lambda p: p.score, reverse=True)
+                        patterns.extend(mixed_best[:3])
 
         # 2. Multi-SKU Combinatorial Patterns (Pair complementing + 2+1余宽补条)
         # 每对 (i, j) 最多保留 top-2 组合，全局候选池上限 240；优先 align_ratio>=0.82，无解再降级 0.70。
@@ -1387,12 +1555,25 @@ class WidthPatternEngine:
                             (22.0 * max(0, _distinct_skus - 1)) if prefer_single_sku
                             else (6.0 * max(0, _distinct_skus - 1))
                         )
+                        _deep_x_pair_bonus = 0.0
+                        if prefer_deep_x:
+                            _all_deep_safe = all(
+                                ((4.0 / 3.0) * c.variant.dx) >= c.variant.dz - 1e-4
+                                for c in cols_list
+                            )
+                            if _all_deep_safe:
+                                _deep_x_pair_bonus = 36.0
+                            elif available_x <= 0.90:
+                                _deep_x_pair_bonus = -70.0
+                            else:
+                                _deep_x_pair_bonus = -8.0
                         score = (
                             final_cov * 70.0
                             + final_align * 35.0
                             + (12.0 if final_align >= 0.82 else 0.0)
                             + (15.0 if _all_stackable_floor else 0.0)
                             + _cont_bonus_p
+                            + _deep_x_pair_bonus
                             - _mix_penalty
                             - (25.0 if _mixed_notop else 0.0)
                             + packed_vol * 15.0
@@ -1643,6 +1824,7 @@ class WidthPatternEngine:
         dx1: float,
         dx2: float,
         max_x: float,
+        max_rows_cap: int = 6,
     ) -> Tuple[int, int, float, float, float]:
         """Finds row counts (r1, r2) maximizing depth alignment ratio within max_x."""
         best_r1 = 1
@@ -1651,8 +1833,8 @@ class WidthPatternEngine:
         best_max_d = max(dx1, dx2)
         best_min_d = min(dx1, dx2)
 
-        max_r1 = min(6, max(1, int(max_x // dx1)))
-        max_r2 = min(6, max(1, int(max_x // dx2)))
+        max_r1 = min(max_rows_cap, max(1, int(max_x // dx1)))
+        max_r2 = min(max_rows_cap, max(1, int(max_x // dx2)))
 
         for r1 in range(1, max_r1 + 1):
             d1 = r1 * dx1
