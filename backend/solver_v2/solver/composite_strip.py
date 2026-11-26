@@ -1079,6 +1079,7 @@ class WidthPatternEngine:
         preferred_sku_ids: Optional[Set[str]] = None,
         prefer_single_sku: bool = False,
         prefer_deep_x: bool = False,
+        max_2sku_sync: Optional[float] = None,
     ) -> List[SectionWallPattern]:
         """Generates candidate SectionWallPatterns filling target_width with depth synchronization.
 
@@ -1183,7 +1184,12 @@ class WidthPatternEngine:
                     _cont_bonus = 24.0 if (preferred_sku_ids and v.sku_id in preferred_sku_ids) else 0.0
                     _side_gap_s = max(0.0, target_width - col_w)
                     _homo_base = 42.0 if cov >= 0.93 else (34.0 if cov >= 0.88 else (24.0 if cov >= 0.82 else 16.0))
-                    _side_gap_pen = 18.0 * max(0.0, _side_gap_s - 0.16) if _side_gap_s >= 0.18 else 0.0
+                    # 非门区单 SKU 墙若在侧壁留下 0.10~0.18m 尴尬窄缝（常见薄箱难塞入但肉眼可见），
+                    # 适度下调独占加分，让高覆盖混装墙（如 97%+ 满宽）自然胜出消除侧壁长条空腔。
+                    if not prefer_single_sku and 0.10 <= _side_gap_s < 0.18:
+                        _side_gap_pen = 12.0
+                    else:
+                        _side_gap_pen = 18.0 * max(0.0, _side_gap_s - 0.16) if _side_gap_s >= 0.18 else 0.0
                     _homo_wall_bonus = _homo_base - _side_gap_pen + (42.0 if prefer_single_sku else 0.0)
                     # 门区竖立大 dx 纵深旋转奖励：门开稳定/台阶模式下优先选择 (4/3)*dx >= dz 的抗倾覆竖立朝向；
                     # 仅在贴门端（available_x <= 0.90）对薄边施加硬惩罚，中前段门墙允许薄边做尾数紧凑收口。
@@ -1340,8 +1346,12 @@ class WidthPatternEngine:
                         void_vol = max(0.0, sync_d * target_width * wall_h - packed_vol)
                         _cont_b = 24.0 if (preferred_sku_ids and sid in preferred_sku_ids) else 0.0
                         _full_h_bonus = 18.0 if (col_a.col_height >= eff_h * 0.80) else 0.0
-                        _zero_gap_bonus = 24.0 if (cov >= 0.93 and cov > best_single_cov + 0.015) else 0.0
-                        _homo_b = (46.0 if cov >= 0.92 else 36.0) + _full_h_bonus + _zero_gap_bonus + (42.0 if prefer_single_sku else 0.0)
+                        _my_side_gap = max(0.0, target_width - tot_w)
+                        # 仅当侧壁残缝 <= 0.10m 时给予零缝大奖；若留下 0.10~0.18m 尴尬侧壁死缝，
+                        # 施加惩罚让 96%+ 满宽双 SKU 混装墙胜出，彻底消除侧壁长条空腔。
+                        _zero_gap_bonus = 24.0 if (_my_side_gap <= 0.10 and cov > best_single_cov + 0.015) else 0.0
+                        _my_gap_pen = 18.0 if (not prefer_single_sku and 0.10 < _my_side_gap <= 0.18) else 0.0
+                        _homo_b = (46.0 if _my_side_gap <= 0.10 else 32.0) - _my_gap_pen + _full_h_bonus + _zero_gap_bonus + (42.0 if prefer_single_sku else 0.0)
                         _deep_b = 0.0
                         if prefer_deep_x:
                             _min_dx = min(va.dx, vb.dx)
@@ -1392,9 +1402,11 @@ class WidthPatternEngine:
                 if q2 <= 0 or v2.dy > target_width:
                     continue
 
-                # 深度同步仅取决于 (v1.dx, v2.dx)，提前到 (i, j) 层计算一次
+                # 深度同步仅取决于 (v1.dx, v2.dx)，提前到 (i, j) 层计算一次；
+                # 当试算指定 max_2sku_sync（如 1.80m）时，限制同步纵深上限以生成满高 97%+ 覆盖的双 SKU 齐平墙。
+                _sync_lim = min(available_x, max_2sku_sync) if max_2sku_sync is not None else available_x
                 r1, r2, sync_depth, min_depth, align_ratio = self._find_depth_synchronization(
-                    v1.dx, v2.dx, available_x
+                    v1.dx, v2.dx, _sync_lim
                 )
                 if align_ratio < 0.65:
                     continue

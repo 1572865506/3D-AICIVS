@@ -1065,9 +1065,13 @@ class UnifiedSolver:
     def _violates_door_face_polish_guard(self, cand: Dict, placements: List[Dict]) -> bool:
         """门端前排抗倾覆与齐平保护锁（纯算法侧候选过滤，不修改稳定性门禁）。
 
-        在存在门封件的装柜方案中，对落入门端前排带 (x + dx >= cL - 0.80) 且前向暴露的货柱：
-        1. 强制整列总高满足 H <= (4/3) * min_dx（即抗倾覆安全系数 SF = 2*dx/H >= 1.5）；
-        2. 禁止在已基本成排的门端前脸上零星加盖孤柱（限制最外排高度极差 <= 0.35m）。
+        在存在门封件的装柜方案中，区分：
+        1. 暴露最外排前脸（cx1 >= max(cL - 0.12, max_x1 - 0.10) 或贴门带 cx1 >= cL - 0.04）：
+           强制整列总高满足 H <= (4/3) * min_dx（SF = 2*dx/H >= 1.5），
+           并限制最外排高度极差 <= 0.35m，彻底杜绝门面锯齿塔。
+        2. 向内缩进的阶梯退台层（cz0 > 1e-3 且 cx1 < max_x1 - 0.10）：
+           不再属于最外排前脸，允许在满足单箱抗倾覆（2*dx/dz >= 1.5）的前提下逐级向内收阶，
+           最大限度压缩门端上方空腔。
         """
         if not getattr(self, "_door_sku_ids", None):
             return False
@@ -1085,6 +1089,16 @@ class UnifiedSolver:
                 if ov_y > 0.02:
                     return False
 
+        # 若已有更靠门的最外排前脸（max_x1 >= cx1 + 0.06），且当前候选是高空阶梯退台层（cz0 > 1e-3），
+        # 只要单箱自身满足抗倾覆 SF = 2*dx/dz >= 1.5，允许作为阶梯退台落位。
+        max_x1 = max((p["x"] + p["dx"] for p in placements), default=0.0)
+        _retreat_tol = 0.10 if bool(getattr(self, "_door_open_stability", False)) else 0.06
+        if cz0 > 1e-3 and max_x1 >= self.cL - 0.12 and cx1 <= max_x1 - _retreat_tol + 1e-4:
+            if (2.0 * cand["dx"]) / max(cand["dz"], 1e-6) < 1.5 - 1e-4:
+                self._record_rejection("DOOR_FACE_SF_GUARD")
+                return True
+            return False
+
         # 计算所在列最小 dx 与总高 H
         col_min_dx = cand["dx"]
         col_top_z = cz1
@@ -1097,18 +1111,17 @@ class UnifiedSolver:
                 if p["z"] + p["dz"] > col_top_z:
                     col_top_z = p["z"] + p["dz"]
 
-        # 规则 1：门端前排抗倾覆安全系数 SF = 2*dx/H >= 1.5
+        # 规则 1：门端最外排前脸抗倾覆安全系数 SF = 2*dx/H >= 1.5
         if (2.0 * col_min_dx) / max(col_top_z, 1e-6) < 1.5 - 1e-4:
             self._record_rejection("DOOR_FACE_SF_GUARD")
             return True
 
         # 规则 2：禁止在已有最外排前脸上零星叠高制造锯齿塔（极差 > 0.35m）
         if cz0 > 1e-3 and placements:
-            max_x1 = max(p["x"] + p["dx"] for p in placements)
-            if cx1 >= max_x1 - 0.15:
+            if cx1 >= max_x1 - 0.12:
                 outer_col_h: Dict[Tuple[float, float], float] = {}
                 for p in placements:
-                    if p["x"] + p["dx"] >= max_x1 - 0.15:
+                    if p["x"] + p["dx"] >= max_x1 - 0.12:
                         ck = (round(p["x"], 2), round(p["y"], 2))
                         ptop = p["z"] + p["dz"]
                         if ck not in outer_col_h or ptop > outer_col_h[ck]:
@@ -1671,8 +1684,84 @@ class UnifiedSolver:
                     added += 1
                     zone_counts["DOOR"] = zone_counts.get("DOOR", 0) + 1
                     cur_z = round(cur_z + info["dz"], 4)
+                    info["top_z"] = cur_z
                 else:
                     break
+
+        # 阶段 2：若被遮挡的门区后排列因原 SKU 耗尽仍停在半高（< cH - 0.45），
+        # 用其他剩余门区 SKU（刚性未满 99% 时严禁弹性件）按整列补满，消灭倒数第二排 2.5m³ 巨坑。
+        tot_r_req = sum(c.quantity_required for c in cargo_list if not getattr(c, "is_elastic", False))
+        tot_r_rem = sum(remaining_qty.get(c.sku_id, 0) for c in cargo_list if not getattr(c, "is_elastic", False))
+        r_pct = ((tot_r_req - tot_r_rem) / max(1, tot_r_req)) * 100.0 if tot_r_req > 0 else 100.0
+        allow_el = (r_pct >= 99.0) or bool(getattr(self, "_safety_elastic_exception", False))
+        door_pool = [
+            c for c in cargo_list
+            if remaining_qty.get(c.sku_id, 0) > 0
+            and (getattr(c, "zone_preference", None) == UniversalZone.DOOR or "门" in (getattr(c, "raw_requirement", "") or ""))
+            and (allow_el or not getattr(c, "is_elastic", False))
+            and not getattr(c, "must_be_on_floor", False)
+        ]
+        if door_pool:
+            door_pool.sort(key=lambda c: (1 if getattr(c, "is_elastic", False) else 0, -c.volume_m3))
+            # 按 x 排分组，同一排同顶高处用同 SKU 同朝向整排向上铺平
+            row_groups: Dict[Tuple[float, float], List[Dict[str, Any]]] = {}
+            for info in col_tops.values():
+                if info["top_z"] >= self.cH - 0.45:
+                    continue
+                rk = (round(info["x"], 3), round(info["x"] + info["dx"], 3))
+                row_groups.setdefault(rk, []).append(info)
+            for (rx0, rx1), cols_in_row in sorted(row_groups.items()):
+                row_dx = round(rx1 - rx0, 4)
+                min_top = min(c["top_z"] for c in cols_in_row)
+                max_top = max(c["top_z"] for c in cols_in_row)
+                if max_top - min_top > 0.05:
+                    continue
+                y_lo = min(c["y"] for c in cols_in_row)
+                y_hi = max(c["y"] + c["dy"] for c in cols_in_row)
+                span_y = round(y_hi - y_lo, 4)
+                cur_z = round(min_top, 4)
+                for dc in door_pool:
+                    if remaining_qty.get(dc.sku_id, 0) <= 0:
+                        continue
+                    best_o = None
+                    for o in sorted(self._get_permitted_orientations(dc), key=lambda oo: (-oo.dx, oo.dz)):
+                        if o.dx <= row_dx + 0.06 and o.dy <= span_y + 1e-4 and cur_z + o.dz <= self.cH - 0.03 + 1e-4:
+                            best_o = o
+                            break
+                    if best_o is None:
+                        continue
+                    ny_f = max(1, int((span_y + 1e-4) // best_o.dy))
+                    nx_f = max(1, int((row_dx + 1e-4) // best_o.dx))
+                    while cur_z + best_o.dz <= self.cH - 0.03 + 1e-4 and remaining_qty.get(dc.sku_id, 0) > 0:
+                        layer_added = 0
+                        for rxi in range(nx_f):
+                            cx = round(rx0 + rxi * best_o.dx, 4)
+                            for cyi in range(ny_f):
+                                if remaining_qty.get(dc.sku_id, 0) <= 0:
+                                    break
+                                cy = round(y_lo + cyi * best_o.dy, 4)
+                                cand_up = {
+                                    "sku_id": dc.sku_id,
+                                    "x": cx, "y": cy, "z": cur_z,
+                                    "dx": best_o.dx, "dy": best_o.dy, "dz": best_o.dz,
+                                    "weight_kg": dc.weight_kg,
+                                    "orientation": best_o.name,
+                                    "step": step_idx,
+                                    "tag": "DOOR_SEAL",
+                                    "context": "DOOR_SEAL",
+                                }
+                                if (not self._violates_heavy_over_light(cand_up, placements)
+                                        and not self._violates_door_face_polish_guard(cand_up, placements)
+                                        and self._check_candidate_validity_with_reason(cand_up, placements)):
+                                    self._add_placement(cand_up, placements)
+                                    remaining_qty[dc.sku_id] -= 1
+                                    step_idx += 1
+                                    added += 1
+                                    layer_added += 1
+                                    zone_counts["DOOR"] = zone_counts.get("DOOR", 0) + 1
+                        if layer_added == 0:
+                            break
+                        cur_z = round(cur_z + best_o.dz, 4)
         return added, step_idx
 
     def _fill_door_end_band(
@@ -1764,19 +1853,22 @@ class UnifiedSolver:
                     if xp + o.dx > max_zone_x + 1e-4:
                         continue
                     packed_row_vol = min(rem_q, n_cols_y * uniform_lz) * o.dx * o.dy * o.dz
-                    w_cov = (n_cols_y * o.dy) / max(self.cW, 1e-6)
+                    w_cov = (min(rem_q, n_cols_y) * o.dy) / max(self.cW, 1e-6)
+                    # 优先选择库存足以铺满全宽（w_cov >= 0.85）的门封 SKU 做最外排前脸，避免半幅缺口
+                    full_w_ok = 0 if w_cov >= 0.85 else 1
                     band_cands.append((
                         0 if not getattr(c, "is_elastic", False) else 1,
+                        full_w_ok,
                         -round(o.dx, 4),
                         -round(packed_row_vol, 4),
                         -round(w_cov, 4),
                         c, o, xp, uniform_lz, n_cols_y,
                     ))
-            band_cands.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+            band_cands.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]))
 
             placed_flush_row = False
             flush_row_x0 = current_x
-            for _, _, _, _, c, o, xp, uniform_lz, n_cols_y in band_cands:
+            for _, _, _, _, _, c, o, xp, uniform_lz, n_cols_y in band_cands:
                 if remaining_qty.get(c.sku_id, 0) <= 0 or checks >= max_checks:
                     continue
                 if deadline is not None and time.perf_counter() > deadline - 1.0:
@@ -1873,7 +1965,557 @@ class UnifiedSolver:
                                             step_idx += 1
                                             zone_counts["DOOR"] = zone_counts.get("DOOR", 0) + 1
 
+        # 阶段 3：门端最优阶梯退台（Staircase Retreat），在守住最外排 SF>=1.5 与齐平的前提下压缩门端上方空腔
+        sc_added, step_idx = self._build_door_staircase_retreat(
+            cargo_list=cargo_list,
+            remaining_qty=remaining_qty,
+            placements=placements,
+            zone_counts=zone_counts,
+            step_idx=step_idx,
+            deadline=deadline,
+        )
+        added_total += sc_added
         return current_x, added_total, step_idx
+
+    def _build_door_staircase_retreat(
+        self,
+        cargo_list: List[UniversalCargoTensor],
+        remaining_qty: Dict[str, int],
+        placements: List[Dict],
+        zone_counts: Dict[str, int],
+        step_idx: int,
+        deadline: Optional[float] = None,
+    ) -> Tuple[int, int]:
+        """门端最优阶梯退台引擎（Staircase Retreat）。
+
+        原理：最外排前脸（x+dx == face）严格维持 H <= (4/3)*dx（SF >= 1.5）且全宽齐平；
+        从最外排顶面起步，每升高一级（1~2 层），前端终止线向 -X 缩进 retreat_step
+        （dos=True 取 0.15m，dos=False 取 0.11m），以同 SKU 同朝向满宽整排跨接在
+        倒数第二排与最外排的齐平顶面上，单箱满足 2*dx/dz >= 1.5、满支撑、0 倒压。
+        使最外排上方单一 2.5~3.0m³ 巨腔转化为多级 <= 0.78m³ 的安全台阶。
+        """
+        if not placements or not getattr(self, "_door_sku_ids", None):
+            return 0, step_idx
+        door_lock_x = float(getattr(self, "_door_lockout_x", 0.0) or 0.0)
+        face_x = max((round(p["x"] + p["dx"], 4) for p in placements), default=0.0)
+        if face_x < self.cL - 0.65:
+            return 0, step_idx
+
+        # 确定最外排的基准高度与最小 x0
+        front_boxes = [p for p in placements if face_x - (p["x"] + p["dx"]) <= 0.02]
+        if not front_boxes:
+            return 0, step_idx
+        h_front = round(max(p["z"] + p["dz"] for p in front_boxes), 4)
+        front_x0 = round(min(p["x"] for p in front_boxes), 4)
+        front_dx = round(face_x - front_x0, 4)
+        if h_front >= self.cH - 0.45:
+            return 0, step_idx
+
+        tot_r_req = sum(c.quantity_required for c in cargo_list if not getattr(c, "is_elastic", False))
+        tot_r_rem = sum(remaining_qty.get(c.sku_id, 0) for c in cargo_list if not getattr(c, "is_elastic", False))
+        r_pct = ((tot_r_req - tot_r_rem) / max(1, tot_r_req)) * 100.0 if tot_r_req > 0 else 100.0
+        allow_el = (r_pct >= 99.0) or bool(getattr(self, "_safety_elastic_exception", False))
+
+        door_pool = [
+            c for c in cargo_list
+            if remaining_qty.get(c.sku_id, 0) > 0
+            and (getattr(c, "zone_preference", None) == UniversalZone.DOOR or "门" in (getattr(c, "raw_requirement", "") or ""))
+            and (allow_el or not getattr(c, "is_elastic", False))
+            and not getattr(c, "must_be_on_floor", False)
+        ]
+        if not door_pool:
+            return 0, step_idx
+        # 刚性优先，其次大纵深/大体积
+        door_pool.sort(key=lambda c: (1 if getattr(c, "is_elastic", False) else 0, -c.volume_m3))
+
+        is_dos = bool(getattr(self, "_door_open_stability", False))
+        # dos=True 保持稳健 0.15m 阶梯退台；dos=False 紧缩退台步距至 0.08m，
+        # 在 100% 守住最外排 SF>=1.5 与齐平的前提下，最大限度压缩门端上方空腔并释放弹性装载空间。
+        retreat_step = 0.15 if is_dos else 0.08
+        max_z_bound = round(self.cH - 0.03, 4)
+        max_y_bound = round(self.cW - 0.02, 4)
+        added = 0
+
+        # 收集门端区域内可能作为退台支撑面的真实顶面高度（含最外排顶面）
+        cur_tier_x1 = round(face_x - retreat_step, 4)
+        z_cursor = h_front
+        for _tier in range(8):
+            if deadline is not None and time.perf_counter() > deadline - 0.3:
+                break
+            if z_cursor >= max_z_bound - 0.15 or cur_tier_x1 <= door_lock_x + 0.35:
+                break
+            placed_tier = False
+            for dc in door_pool:
+                if remaining_qty.get(dc.sku_id, 0) <= 0:
+                    continue
+                # 仅选单箱自稳（2*dx/dz >= 1.5）的合法竖立大 dx 朝向
+                safe_oris = [
+                    o for o in self._get_permitted_orientations(dc)
+                    if (2.0 * o.dx) / max(o.dz, 1e-6) >= 1.5 - 1e-4
+                    and o.dy <= max_y_bound + 1e-4
+                    and z_cursor + o.dz <= max_z_bound + 1e-4
+                ]
+                if not safe_oris:
+                    continue
+                safe_oris.sort(key=lambda oo: (-oo.dx, oo.dz))
+                for o in safe_oris:
+                    x0_try = round(cur_tier_x1 - o.dx, 4)
+                    if x0_try < door_lock_x - 1e-4:
+                        continue
+                    ny_t = max(1, int((max_y_bound + 1e-4) // o.dy))
+                    # dos=True 每级最多叠 2 层再退台；dos=False 允许在安全退台上直接叠满可用高度
+                    max_lz_tier = (
+                        min(2, max(1, int((max_z_bound - z_cursor + 1e-4) // o.dz)))
+                        if is_dos
+                        else max(1, int((max_z_bound - z_cursor + 1e-4) // o.dz))
+                    )
+                    tier_layers_done = 0
+                    for lz in range(max_lz_tier):
+                        cz = round(z_cursor + lz * o.dz, 4)
+                        if cz + o.dz > max_z_bound + 1e-4:
+                            break
+                        layer_cands = []
+                        for cyi in range(ny_t):
+                            cy = round(cyi * o.dy, 4)
+                            if cy + o.dy > max_y_bound + 1e-4:
+                                break
+                            layer_cands.append((x0_try, cy, cz))
+                        # 预先确认至少能放满一半宽度，避免零星孤箱
+                        row_ok = 0
+                        for cx, cy, cz_p in layer_cands:
+                            if remaining_qty.get(dc.sku_id, 0) <= 0:
+                                break
+                            cand = {
+                                "sku_id": dc.sku_id,
+                                "x": cx, "y": cy, "z": cz_p,
+                                "dx": o.dx, "dy": o.dy, "dz": o.dz,
+                                "weight_kg": dc.weight_kg,
+                                "orientation": o.name,
+                                "step": step_idx,
+                                "tag": "DOOR_SEAL",
+                                "context": "DOOR_SEAL",
+                            }
+                            if (not self._violates_heavy_over_light(cand, placements)
+                                    and not self._violates_door_face_polish_guard(cand, placements)
+                                    and self._check_candidate_validity_with_reason(cand, placements)
+                                    and self._has_sufficient_support(cand, placements, min_ratio=0.90)):
+                                self._add_placement(cand, placements)
+                                remaining_qty[dc.sku_id] -= 1
+                                step_idx += 1
+                                added += 1
+                                row_ok += 1
+                                zone_counts["DOOR"] = zone_counts.get("DOOR", 0) + 1
+                        if row_ok == 0:
+                            break
+                        tier_layers_done += 1
+                    if tier_layers_done > 0:
+                        z_cursor = round(z_cursor + tier_layers_done * o.dz, 4)
+                        cur_tier_x1 = round(cur_tier_x1 - retreat_step, 4)
+                        placed_tier = True
+                        break
+                if placed_tier:
+                    break
+            if not placed_tier:
+                # 若当前 z_cursor 无法落位，尝试再退一步寻找更里侧的支撑面
+                cur_tier_x1 = round(cur_tier_x1 - retreat_step, 4)
+
+        return added, step_idx
+
+    def _ems_block_cavity_fill(
+        self,
+        cargo_list: List[UniversalCargoTensor],
+        remaining_qty: Dict[str, int],
+        placements: List[Dict],
+        zone_counts: Dict[str, int],
+        step_idx: int,
+        allow_elastic: bool = False,
+        deadline: Optional[float] = None,
+        max_rounds: int = 3,
+    ) -> Tuple[int, int]:
+        """3D 规整块空腔填充引擎（EMS Block-Fill）。
+
+        直接复用 _compute_cavity_diagnostics 提取当前真实 STRATEGY_ABANDONED 极大空腔，
+        按体积降序，针对侧壁连续长条空腔、中段顶面平齐方腔、箱间/门区大空腔，
+        采用同 SKU 同朝向规整矩阵块（nx × ny × nz / 层优先满层块）定向填平：
+        - 严格遵守 door_lockout_x 主区/门区隔离（跨界空腔自动拆分）；
+        - 顶面空腔自动对齐至下方真实箱顶高度（消除 0.1m 栅格误差）；
+        - 严禁孤箱散插、严守 _violates_heavy_over_light（0 倒压）与统一前置门禁。
+        """
+        if not placements or len(cargo_list) > 25:
+            return 0, step_idx
+        active_pool = [
+            c for c in cargo_list
+            if remaining_qty.get(c.sku_id, 0) > 0
+            and (allow_elastic or not getattr(c, "is_elastic", False))
+        ]
+        if not active_pool:
+            return 0, step_idx
+
+        has_door_skus = bool(getattr(self, "_door_sku_ids", None))
+        door_lock_x = float(getattr(self, "_door_lockout_x", self.cL) or self.cL)
+        door_contiguous = bool(getattr(self, "_door_contiguous_mode", False))
+        max_y_bound = round(self.cW - 0.02, 4)
+        max_z_bound = round(self.cH - 0.03, 4)
+        added_total = 0
+
+        for _rd in range(max_rounds):
+            if deadline is not None and time.perf_counter() > deadline - 0.4:
+                break
+            cavs = self._compute_cavity_diagnostics(placements, cargo_list)
+            # 筛选真实可利用大空腔（刚性 >= 0.12m³，弹性收口降到 >= 0.06m³ 吃满门区顶缝）
+            min_cav_vol = 0.06 if allow_elastic else 0.12
+            target_boxes: List[Tuple[float, float, float, float, float, float, float]] = []
+            for cv in cavs:
+                if cv.get("exclusion_category") != "STRATEGY_ABANDONED" or not cv.get("box"):
+                    continue
+                vol = float(cv.get("volume", 0.0) or 0.0)
+                if vol < min_cav_vol:
+                    continue
+                x0, y0, z0, x1, y1, z1 = cv["box"]
+                # 若空腔横跨门区锁定线，自动切分为主区子腔与门区子腔，严守门封隔离
+                if has_door_skus and not door_contiguous and x0 < door_lock_x - 0.05 and x1 > door_lock_x + 0.05:
+                    v_main = (door_lock_x - x0) * (y1 - y0) * (z1 - z0)
+                    v_door = (x1 - door_lock_x) * (y1 - y0) * (z1 - z0)
+                    if v_main >= 0.10:
+                        target_boxes.append((v_main, x0, y0, z0, door_lock_x, y1, z1))
+                    if v_door >= 0.10:
+                        target_boxes.append((v_door, door_lock_x, y0, z0, x1, y1, z1))
+                else:
+                    target_boxes.append((vol, x0, y0, z0, x1, y1, z1))
+
+            if not target_boxes:
+                break
+            target_boxes.sort(key=lambda item: -item[0])
+            placed_this_round = 0
+
+            for _vol, bx0, by0, bz0, bx1, by1, bz1 in target_boxes[:16]:
+                if deadline is not None and time.perf_counter() > deadline - 0.4:
+                    break
+                in_door = bool(has_door_skus and not door_contiguous and bx0 >= door_lock_x - 0.02)
+                if in_door:
+                    pool = [
+                        c for c in cargo_list
+                        if remaining_qty.get(c.sku_id, 0) > 0
+                        and (allow_elastic or not getattr(c, "is_elastic", False))
+                        and (getattr(c, "zone_preference", None) == UniversalZone.DOOR or "门" in (getattr(c, "raw_requirement", "") or ""))
+                    ]
+                    x_min_lim = door_lock_x
+                    x_max_lim = round(self.cL - 0.04, 4)
+                    tag_v, ctx_v, z_key = "DOOR_SEAL", "DOOR_SEAL", "DOOR"
+                else:
+                    pool = [
+                        c for c in cargo_list
+                        if remaining_qty.get(c.sku_id, 0) > 0
+                        and (allow_elastic or not getattr(c, "is_elastic", False))
+                        and not (getattr(c, "zone_preference", None) == UniversalZone.DOOR or "门" in (getattr(c, "raw_requirement", "") or ""))
+                    ]
+                    x_min_lim = round(getattr(self, "_x_start_offset", 0.0), 4)
+                    x_max_lim = round(door_lock_x, 4) if (has_door_skus and not door_contiguous) else round(self.cL - 0.04, 4)
+                    tag_v, ctx_v, z_key = "EMS_BLOCK_FILL", "MAIN_WALL", "MIDDLE"
+
+                if not pool:
+                    continue
+
+                # 精确对齐真实底面高度（空腔诊断为 0.1m 栅格，实际箱顶可能在 bz0 - 0.10 .. bz0 + 0.05）
+                cand_z_bases: List[float] = []
+                if bz0 <= 0.08:
+                    cand_z_bases.append(0.0)
+                else:
+                    z_hits: Dict[float, float] = {}
+                    for p in placements:
+                        ox = min(bx1, p["x"] + p["dx"]) - max(bx0, p["x"])
+                        oy = min(by1, p["y"] + p["dy"]) - max(by0, p["y"])
+                        if ox > 0.04 and oy > 0.04:
+                            zt = round(p["z"] + p["dz"], 4)
+                            if bz0 - 0.15 <= zt <= bz0 + 0.08 and zt < max_z_bound - 0.08:
+                                z_hits[zt] = z_hits.get(zt, 0.0) + ox * oy
+                    if z_hits:
+                        # 优先覆盖面积最大的真实平齐箱顶面
+                        cand_z_bases = [z for z, _ in sorted(z_hits.items(), key=lambda kv: -kv[1])[:2]]
+                    else:
+                        continue
+
+                # X 边界来自 _compute_cavity_diagnostics 的精确放置切片，绝不可外扩制造碰撞；
+                # Y 边界来自 0.1m 栅格，从相邻箱体的真实 y1/y0 精确还原实际可用自由宽度。
+                eff_x0 = max(x_min_lim, round(bx0, 4))
+                eff_x1 = min(x_max_lim, round(bx1, 4))
+                eff_y0 = 0.0 if by0 <= 0.05 else round(by0, 4)
+                eff_y1 = max_y_bound if by1 >= self.cW - 0.08 else round(min(max_y_bound, by1), 4)
+                if by0 > 0.05:
+                    left_ys = [
+                        round(p["y"] + p["dy"], 4)
+                        for p in placements
+                        if p["x"] + p["dx"] > eff_x0 + 0.01 and p["x"] < eff_x1 - 0.01
+                        and p["z"] + p["dz"] > bz0 + 0.02 and p["z"] < bz1 - 0.02
+                        and by0 - 0.12 <= p["y"] + p["dy"] <= by0 + 0.05
+                    ]
+                    if left_ys:
+                        eff_y0 = max(left_ys)
+                if by1 < self.cW - 0.08:
+                    right_ys = [
+                        round(p["y"], 4)
+                        for p in placements
+                        if p["x"] + p["dx"] > eff_x0 + 0.01 and p["x"] < eff_x1 - 0.01
+                        and p["z"] + p["dz"] > bz0 + 0.02 and p["z"] < bz1 - 0.02
+                        and by1 - 0.05 <= p["y"] <= by1 + 0.12
+                    ]
+                    if right_ys:
+                        eff_y1 = min(max_y_bound, min(right_ys))
+                cav_dx = round(eff_x1 - eff_x0, 4)
+                cav_dy = round(eff_y1 - eff_y0, 4)
+                if cav_dx < 0.08 or cav_dy < 0.08:
+                    continue
+
+                is_side_strip = (eff_y0 <= 0.05 or eff_y1 >= max_y_bound - 0.05) and (bz0 <= 0.08)
+
+                for z_base in cand_z_bases:
+                    cav_dz = round(min(max_z_bound, bz1) - z_base, 4)
+                    if cav_dz < 0.08:
+                        continue
+                    # 评估每个候选 (SKU, Orientation) 在该空腔内可形成的规整矩阵块体积
+                    block_cands = []
+                    for c in pool:
+                        rem_q = remaining_qty.get(c.sku_id, 0)
+                        if rem_q <= 0:
+                            continue
+                        if z_base > 1e-3 and getattr(c, "must_be_on_floor", False):
+                            continue
+                        max_sku_lz = (c.max_stack_layers or 1) if getattr(c, "must_be_on_floor", False) else (c.max_stack_layers or 99)
+                        if not getattr(c, "allow_stacking_on_top", True):
+                            max_sku_lz = 1
+                        for o in self._get_permitted_orientations(c):
+                            if o.dx > cav_dx + 1e-4 or o.dy > cav_dy + 1e-4 or o.dz > cav_dz + 1e-4:
+                                continue
+                            nx = max(1, int((cav_dx + 1e-4) // o.dx))
+                            ny = max(1, int((cav_dy + 1e-4) // o.dy))
+                            nz = max(1, min(max_sku_lz, int((cav_dz + 1e-4) // o.dz)))
+                            # 顶面空腔防孤箱散插：至少放满 2 箱或覆盖空腔 >= 35% 底面积
+                            fp_cov = (min(rem_q, nx * ny) * o.dx * o.dy) / max(1e-6, cav_dx * cav_dy)
+                            if z_base > 1e-3 and nx * ny == 1 and fp_cov < 0.35:
+                                continue
+                            est_cnt = min(rem_q, nx * ny * nz)
+                            est_vol = est_cnt * o.dx * o.dy * o.dz
+                            block_cands.append((
+                                0 if not getattr(c, "is_elastic", False) else 1,
+                                -round(est_vol, 4),
+                                -round(fp_cov, 3),
+                                c, o, nx, ny, nz,
+                            ))
+                    if not block_cands:
+                        continue
+                    block_cands.sort(key=lambda item: (item[0], item[1], item[2]))
+
+                    cav_filled = 0
+                    for _, _, _, c, o, nx, ny, nz in block_cands[:6]:
+                        if remaining_qty.get(c.sku_id, 0) <= 0:
+                            continue
+                        # 侧壁空腔紧贴近侧壁的一端排布（y1 >= cW-0.05 时右对齐贴壁，避免靠墙留缝）
+                        y_start_opts = [round(eff_y1 - ny * o.dy, 4), eff_y0] if (is_side_strip and eff_y1 >= max_y_bound - 0.05) else [eff_y0]
+                        # 细长朝向（2*dx/dz < 1.5）在内部空腔须紧贴 +X 前墙向 -X 反向倒推以获得前向支承
+                        is_slender_o = (2.0 * o.dx) / max(o.dz, 1e-6) < 1.5 - 1e-4
+                        x_start_opts = [round(eff_x1 - nx * o.dx, 4), eff_x0] if (in_door or is_slender_o) else [eff_x0]
+                        rx_order = list(range(nx - 1, -1, -1)) if is_slender_o else list(range(nx))
+                        min_sup = ELASTIC_FILL_MIN_SUPPORT_RATIO if getattr(c, "is_elastic", False) else 0.85
+
+                        for x_org in x_start_opts:
+                            if x_org < x_min_lim - 1e-4 or x_org + o.dx > x_max_lim + 1e-4:
+                                continue
+                            for y_org in y_start_opts:
+                                if y_org < -1e-4 or y_org + o.dy > max_y_bound + 1e-4:
+                                    continue
+                                blk_added = 0
+                                # 层优先平铺（nx × ny × 1 逐层向上），确保低洼凹坑被整片填平
+                                for lz in range(nz):
+                                    cz = round(z_base + lz * o.dz, 4)
+                                    if cz + o.dz > max_z_bound + 1e-4:
+                                        break
+                                    layer_ok = 0
+                                    for rx in rx_order:
+                                        cx = round(x_org + rx * o.dx, 4)
+                                        if cx < x_min_lim - 1e-4 or cx + o.dx > x_max_lim + 1e-4:
+                                            break
+                                        for cyi in range(ny):
+                                            if remaining_qty.get(c.sku_id, 0) <= 0:
+                                                break
+                                            cy = round(y_org + cyi * o.dy, 4)
+                                            if cy < -1e-4 or cy + o.dy > max_y_bound + 1e-4:
+                                                break
+                                            cand = {
+                                                "sku_id": c.sku_id,
+                                                "x": cx, "y": cy, "z": cz,
+                                                "dx": o.dx, "dy": o.dy, "dz": o.dz,
+                                                "weight_kg": c.weight_kg,
+                                                "orientation": o.name,
+                                                "step": step_idx,
+                                                "tag": tag_v,
+                                                "context": ctx_v,
+                                            }
+                                            if (not self._violates_heavy_over_light(cand, placements)
+                                                    and not self._violates_door_face_polish_guard(cand, placements)
+                                                    and self._check_candidate_validity_with_reason(cand, placements)
+                                                    and (cz <= 1e-3 or self._has_sufficient_support(cand, placements, min_ratio=min_sup))):
+                                                self._add_placement(cand, placements)
+                                                remaining_qty[c.sku_id] -= 1
+                                                step_idx += 1
+                                                added_total += 1
+                                                blk_added += 1
+                                                layer_ok += 1
+                                                placed_this_round += 1
+                                                zone_counts[z_key] = zone_counts.get(z_key, 0) + 1
+                                    if layer_ok == 0:
+                                        break
+                                if blk_added > 0:
+                                    cav_filled += blk_added
+                                    break
+                            if cav_filled > 0:
+                                break
+                        if cav_filled > 0:
+                            break
+                    if cav_filled > 0:
+                        break
+            if placed_this_round == 0:
+                break
+
+        return added_total, step_idx
+
+    def _fill_continuous_flat_decks(
+        self,
+        cargo_list: List[UniversalCargoTensor],
+        remaining_qty: Dict[str, int],
+        placements: List[Dict],
+        zone_counts: Dict[str, int],
+        step_idx: int,
+        allow_elastic: bool = False,
+        deadline: Optional[float] = None,
+    ) -> Tuple[int, int]:
+        """连续平齐顶面整片铺顶器：克服相邻墙列 X 接缝切碎导致的顶面浪费。
+
+        原理：按真实顶面高度 zt 聚合所有箱体（主区与门区严格按 door_lockout_x 隔离），
+        对每个连续等高平齐台面 [x0, x1] × [y0, y1]，直接以连续步长 (o.dx, o.dy) 跨缝平铺，
+        消除按单箱锚点对齐造成的 0.15~0.25m 接缝碎裂浪费，100% 走统一前置门禁与 0 倒压。
+        """
+        if not placements or len(cargo_list) > 25:
+            return 0, step_idx
+        active_skus = [
+            c for c in cargo_list
+            if remaining_qty.get(c.sku_id, 0) > 0
+            and (allow_elastic or not getattr(c, "is_elastic", False))
+            and not getattr(c, "must_be_on_floor", False)
+        ]
+        if not active_skus:
+            return 0, step_idx
+
+        has_door_skus = bool(getattr(self, "_door_sku_ids", None))
+        door_lock_x = float(getattr(self, "_door_lockout_x", self.cL) or self.cL)
+        door_contiguous = bool(getattr(self, "_door_contiguous_mode", False))
+        x_origin = round(getattr(self, "_x_start_offset", 0.0), 4)
+        max_y_bound = round(self.cW - 0.02, 4)
+        max_z_bound = round(self.cH - 0.03, 4)
+        added = 0
+
+        # 按 (is_door_deck, z_top) 聚合连续台面
+        decks: Dict[Tuple[bool, float], List[Dict]] = {}
+        for p in placements:
+            zt = round(p["z"] + p["dz"], 3)
+            if zt < 0.80 or zt >= max_z_bound - 0.12:
+                continue
+            p_in_door = bool(has_door_skus and not door_contiguous and p["x"] >= door_lock_x - 0.02)
+            decks.setdefault((p_in_door, zt), []).append(p)
+
+        # 按台面总面积降序处理
+        ordered_decks = sorted(
+            decks.items(),
+            key=lambda kv: -sum(p["dx"] * p["dy"] for p in kv[1]),
+        )
+        for (in_door, zt), boxes in ordered_decks[:18]:
+            if deadline is not None and time.perf_counter() > deadline - 0.25:
+                break
+            if in_door:
+                pool = [
+                    c for c in active_skus
+                    if remaining_qty.get(c.sku_id, 0) > 0
+                    and (getattr(c, "zone_preference", None) == UniversalZone.DOOR or "门" in (getattr(c, "raw_requirement", "") or ""))
+                ]
+                x_min_lim, x_max_lim = door_lock_x, round(self.cL - 0.04, 4)
+                tag_v, ctx_v, z_key = "DOOR_SEAL", "DOOR_SEAL", "DOOR"
+            else:
+                pool = [
+                    c for c in active_skus
+                    if remaining_qty.get(c.sku_id, 0) > 0
+                    and not (getattr(c, "zone_preference", None) == UniversalZone.DOOR or "门" in (getattr(c, "raw_requirement", "") or ""))
+                ]
+                x_min_lim = x_origin
+                x_max_lim = round(door_lock_x, 4) if (has_door_skus and not door_contiguous) else round(self.cL - 0.04, 4)
+                tag_v, ctx_v, z_key = "TOP_FILL", "MAIN_WALL", "MIDDLE"
+            if not pool:
+                continue
+
+            # 刚性优先，其次按高度升序（扁箱易吃顶缝）
+            pool.sort(key=lambda c: (1 if getattr(c, "is_elastic", False) else 0, c.height, -c.volume_m3))
+            deck_x0 = max(x_min_lim, round(min(p["x"] for p in boxes), 4))
+            deck_x1 = min(x_max_lim, round(max(p["x"] + p["dx"] for p in boxes), 4))
+            deck_y0 = max(0.0, round(min(p["y"] for p in boxes), 4))
+            deck_y1 = min(max_y_bound, round(max(p["y"] + p["dy"] for p in boxes), 4))
+            rem_h = round(max_z_bound - zt, 4)
+            if deck_x1 - deck_x0 < 0.20 or deck_y1 - deck_y0 < 0.15:
+                continue
+
+            for c in pool:
+                if remaining_qty.get(c.sku_id, 0) <= 0:
+                    continue
+                min_sup = ELASTIC_FILL_MIN_SUPPORT_RATIO if getattr(c, "is_elastic", False) else 0.90
+                oris = [
+                    o for o in self._get_permitted_orientations(c)
+                    if o.dz <= rem_h + 1e-4
+                    and o.dx <= (deck_x1 - deck_x0) + 1e-4
+                    and o.dy <= (deck_y1 - deck_y0) + 1e-4
+                    and (2.0 * o.dx) / max(o.dz, 1e-6) >= 1.5 - 1e-4
+                ]
+                oris.sort(key=lambda oo: (-oo.dx, oo.dz))
+                for o in oris:
+                    if remaining_qty.get(c.sku_id, 0) <= 0:
+                        break
+                    nx_d = max(1, int(((deck_x1 - deck_x0) + 1e-4) // o.dx))
+                    ny_d = max(1, int(((deck_y1 - deck_y0) + 1e-4) // o.dy))
+                    nz_d = min(c.max_stack_layers or 99, max(1, int((rem_h + 1e-4) // o.dz)))
+                    for lz in range(nz_d):
+                        cz = round(zt + lz * o.dz, 4)
+                        if cz + o.dz > max_z_bound + 1e-4:
+                            break
+                        layer_ok = 0
+                        for rx in range(nx_d):
+                            cx = round(deck_x0 + rx * o.dx, 4)
+                            if cx + o.dx > x_max_lim + 1e-4:
+                                break
+                            for cyi in range(ny_d):
+                                if remaining_qty.get(c.sku_id, 0) <= 0:
+                                    break
+                                cy = round(deck_y0 + cyi * o.dy, 4)
+                                if cy + o.dy > max_y_bound + 1e-4:
+                                    break
+                                cand = {
+                                    "sku_id": c.sku_id,
+                                    "x": cx, "y": cy, "z": cz,
+                                    "dx": o.dx, "dy": o.dy, "dz": o.dz,
+                                    "weight_kg": c.weight_kg,
+                                    "orientation": o.name,
+                                    "step": step_idx,
+                                    "tag": tag_v,
+                                    "context": ctx_v,
+                                }
+                                if (not self._violates_heavy_over_light(cand, placements)
+                                        and not self._violates_door_face_polish_guard(cand, placements)
+                                        and self._check_candidate_validity_with_reason(cand, placements)
+                                        and self._has_sufficient_support(cand, placements, min_ratio=min_sup)):
+                                    self._add_placement(cand, placements)
+                                    remaining_qty[c.sku_id] -= 1
+                                    step_idx += 1
+                                    added += 1
+                                    layer_ok += 1
+                                    zone_counts[z_key] = zone_counts.get(z_key, 0) + 1
+                        if layer_ok == 0:
+                            break
+        return added, step_idx
 
     def _balance_penalty(self, placements: List[Dict]) -> float:
         """重心偏移惩罚（百分比加权：横向权重 2 倍，因横向包络更窄更危险）。
@@ -2443,6 +3085,7 @@ class UnifiedSolver:
                         preferred_sku_ids=active_last_skus or None,
                         prefer_single_sku=is_door,
                         prefer_deep_x=_door_prefer_deep_x,
+                        max_2sku_sync=trial_cfg.get("max_2sku_sync"),
                     )
                     # Filter patterns with high coverage (adaptive threshold: step down if tight constraints reduce combinations)
                     cov_threshold = 0.80 if (is_door or any(getattr(c, 'must_be_on_floor', False) for c in pattern_pool)) else 0.84
@@ -2454,12 +3097,20 @@ class UnifiedSolver:
 
                     # Prioritize patterns containing unplaced bulk items, non-elastic items, floor-only items,
                     # zero-fulfillment SKUs, heavy-first ground placement, and industrial block contiguity.
+                    _excl_frag_heavy = bool(trial_cfg.get("exclude_fragile_heavy", False))
+                    def _is_heavy_floor_base(c_obj) -> bool:
+                        if getattr(c_obj, 'is_elastic', False) or c_obj.weight_kg < 12.0:
+                            return False
+                        if _excl_frag_heavy:
+                            mb = getattr(c_obj, 'max_bearing_kg', None)
+                            if mb is not None and mb < 60.0:
+                                return False
+                        return True
+
                     _has_rem_heavy_main = (
                         not is_door
                         and any(
-                            remaining_qty.get(c.sku_id, 0) > 0
-                            and not getattr(c, 'is_elastic', False)
-                            and c.weight_kg >= 12.0
+                            remaining_qty.get(c.sku_id, 0) > 0 and _is_heavy_floor_base(c)
                             for c in pattern_pool
                         )
                     )
@@ -2488,6 +3139,27 @@ class UnifiedSolver:
                                     if abs(rem_x - d1 - d2) <= 0.08:
                                         return 1
                         return 0
+
+                    _pass1_mode = str(trial_cfg.get("pass1_mode", "default") or "default")
+                    _c_area_yz = max(1e-6, self.cW * (self.cH - 0.04))
+                    def _pat_wall_density(p_pat) -> float:
+                        p_vol = sum(p_pat.sku_counts.get(c.sku_id, 0) * c.volume_m3 for c in pattern_pool)
+                        return round(p_vol / max(1e-6, p_pat.flush_depth * _c_area_yz), 3)
+
+                    def _pat_mode_bonus(p_pat) -> Tuple[float, float]:
+                        if _pass1_mode == "max_coverage":
+                            # 优先消除侧壁死缝（总宽 >= cW - 0.10）与最高覆盖率
+                            _no_side_gap = 1.0 if (self.cW - p_pat.total_width <= 0.10 + 1e-4) else 0.0
+                            return (_no_side_gap, round(p_pat.coverage_ratio, 2))
+                        if _pass1_mode == "compact_depth":
+                            # 优先单位纵深体积密度最高（压缩主区纵深，把更多完整墙深留给门区/弹性件）
+                            return (_pat_wall_density(p_pat), round(p_pat.coverage_ratio, 2))
+                        if _pass1_mode == "tall_first":
+                            # 优先满高墙体（最小列高 >= 75% 柜高），抑制矮墙早占地板造成上方巨腔
+                            min_ch = min((c.col_height for c in p_pat.columns), default=0.0)
+                            is_tall = 1.0 if min_ch >= (self.cH - 0.04) * 0.75 else 0.0
+                            return (is_tall, _pat_wall_density(p_pat))
+                        return (0.0, 0.0)
 
                     viable_patterns.sort(
                         key=lambda p: (
@@ -2522,8 +3194,9 @@ class UnifiedSolver:
                             ) else 0) if (_door_prefer_deep_x and avail_x <= 0.95) else 0,
                             # 门区末端大 dx 模数零残缝对齐奖励
                             _door_mod_fit(p) if (is_door and avail_x <= 2.40) else 0,
-                            # 门区同 SKU 连续整块优先：仅当单 SKU 墙高覆盖（>=0.88）且满高（>=75%可用高度）时享受最高档，
-                            # 当单 SKU 仅剩半墙尾数时放行高覆盖双 SKU 齐平收口墙，避免半空墙浪费 1.5~2m³ 门区空间。
+                            # 门区同 SKU 连续整块优先：仅当单 SKU 墙高覆盖（>=0.88）且满高（>=75%可用高度）时享受最高档；
+                            # 若仍有大纵深门区刚性 SKU（dx >= 0.80m）存在半墙尾数，允许含该大件的高覆盖混装墙
+                            # 优先落位，避免大纵深门封刚性件被小件挤占地板后卡死在门端。
                             (3 if (
                                 len(p.sku_counts) == 1
                                 and p.coverage_ratio >= 0.88
@@ -2531,20 +3204,26 @@ class UnifiedSolver:
                                 and active_last_skus
                                 and any(sid in active_last_skus for sid in p.sku_counts)
                             ) else (
-                                2 if (
-                                    len(p.sku_counts) == 1
-                                    and p.coverage_ratio >= 0.88
+                                3 if (
+                                    any(c.variant.dx >= 0.80 and not c.variant.is_elastic for c in p.columns)
+                                    and p.coverage_ratio >= 0.84
                                     and max((c.col_height for c in p.columns), default=0.0) >= (self.cH - 0.04) * 0.75
-                                ) else (1 if len(p.sku_counts) == 1 else 0)
+                                ) else (
+                                    2 if (
+                                        len(p.sku_counts) == 1
+                                        and p.coverage_ratio >= 0.88
+                                        and max((c.col_height for c in p.columns), default=0.0) >= (self.cH - 0.04) * 0.75
+                                    ) else (1 if len(p.sku_counts) == 1 else 0)
+                                )
                             )) if is_door else 0,
-                            # 工业重货成片铺底原则：防倒压约束下重货(>=12kg)无法压在轻货顶上，
+                            # 工业重货成片铺底原则：防倒压约束下重货(>=12kg 且非低承重易碎品)无法压在轻货顶上，
                             # 必须优先于轻货拿到地面整墙位置，形成连续平齐的底层承载面；
-                            # 轻货既可随后建墙也可在顶面成片规整补顶，杜绝“轻货占满地板、重货无地可落”。
+                            # 低承重易碎品不抢占底层，留待顶面/上层码放以避免锁死上方净空。
                             (3 if (
                                 _has_rem_heavy_main
                                 and len(pattern_pool) <= 25
                                 and all(
-                                    c.weight_kg >= 12.0 and not getattr(c, 'is_elastic', False)
+                                    _is_heavy_floor_base(c)
                                     for c in pattern_pool if c.sku_id in p.sku_counts
                                 )
                             ) else (
@@ -2552,11 +3231,14 @@ class UnifiedSolver:
                                     _has_rem_heavy_main
                                     and len(pattern_pool) <= 25
                                     and any(
-                                        c.weight_kg >= 12.0 and not getattr(c, 'is_elastic', False)
+                                        _is_heavy_floor_base(c)
                                         for c in pattern_pool if c.sku_id in p.sku_counts
                                     )
                                 ) else 0
                             )),
+                            # 多试算结构多样性：仅在非门区由 pass1_mode 驱动（default=0 不变；
+                            # max_coverage 消灭侧壁死缝；compact_depth 最大化纵深体积密度；tall_first 满高优先）
+                            _pat_mode_bonus(p) if not is_door else (0.0, 0.0),
                             # 非门区防饥饿：优先含 0 放置活跃刚性 SKU 的图案（避免大批量轻货先占满地面饿死其他 SKU）
                             (2 if any(
                                 not getattr(c, 'is_elastic', False)
@@ -2568,8 +3250,9 @@ class UnifiedSolver:
                             # 门区大纵深/大单元刚性 SKU 优先排在门区里侧（例如 0.978m 大显示器先装，
                             # 0.553m/0.680m 小单元与弹性件压轴贴门收口），彻底避免大纵深箱在门端 0.2m 窄缝卡死。
                             round(max((c.variant.dx for c in p.columns), default=0.0), 3) if is_door else 0.0,
-                            # 高宽幅单 SKU 同质整墙优先（仅高覆盖 >= 0.88 时优先，避免牺牲主区空间利用率）
-                            1 if (len(p.sku_counts) == 1 and p.coverage_ratio >= 0.88) else 0,
+                            # 高宽幅单 SKU 同质整墙优先（仅侧壁残缝 <= 0.10m 即覆盖 >= 0.955 时享受硬独占，
+                            # 避免 94% 覆盖留下 0.13m 侧壁死缝的单 SKU 墙压制 97%+ 满宽双 SKU 齐平墙）
+                            1 if (len(p.sku_counts) == 1 and p.coverage_ratio >= 0.955) else 0,
                             # Strongly prioritize patterns that place substantial count of SKUs with highest remaining ratio
                             max([remaining_qty.get(sid, 0) / max(1, next((c.quantity_required for c in pattern_pool if c.sku_id == sid), 1)) for sid in p.sku_counts] or [0.0]),
                             # Prefer patterns with non-elastic SKUs over purely elastic SKUs
@@ -4096,6 +4779,37 @@ class UnifiedSolver:
                     stop_after_first_block=False,
                 )
 
+        # PASS 4.55: 3D 规整块空腔填充（刚性余量定向消灭侧壁长条缝/顶面大空腔/门端台阶）
+        if any(remaining_qty.get(c.sku_id, 0) > 0 and not getattr(c, "is_elastic", False) for c in cargo_list):
+            self._rebuild_spatial_index(placements)
+            _, step_idx = self._ems_block_cavity_fill(
+                cargo_list=cargo_list,
+                remaining_qty=remaining_qty,
+                placements=placements,
+                zone_counts=zone_counts,
+                step_idx=max((p.get("step", 0) for p in placements), default=step_idx) + 1,
+                allow_elastic=False,
+                deadline=deadline,
+                max_rounds=2,
+            )
+            _, step_idx = self._fill_continuous_flat_decks(
+                cargo_list=cargo_list,
+                remaining_qty=remaining_qty,
+                placements=placements,
+                zone_counts=zone_counts,
+                step_idx=max((p.get("step", 0) for p in placements), default=step_idx) + 1,
+                allow_elastic=False,
+                deadline=deadline,
+            )
+            _, step_idx = self._build_door_staircase_retreat(
+                cargo_list=cargo_list,
+                remaining_qty=remaining_qty,
+                placements=placements,
+                zone_counts=zone_counts,
+                step_idx=max((p.get("step", 0) for p in placements), default=step_idx) + 1,
+                deadline=deadline,
+            )
+
         # PASS 4.6: Elastic Cavity Re-fill (Fill remaining voids with elastic cargo after rigid items)
         # Strict mutual exclusion gate: NEVER place elastic cargo unless rigid fulfillment reaches >= 99.0%
         # （互斥判据按"刚性履行率 ≥ 99%"而非"刚性剩余为 0"：99% 是项目验收线，
@@ -4127,9 +4841,9 @@ class UnifiedSolver:
             unplaced_elastic = []
 
         if unplaced_elastic:
-            # 保障 PASS 4.6 至少拥有 1.8s 收口窗口，确保门端/顶层弹性填充不被前序 PASS 饿死
+            # 保障 PASS 4.6 至少拥有 2.5s 收口窗口，确保门端阶梯退台与顶层弹性填充不被前序 PASS 饿死
             el_deadline = (
-                max(deadline, time.perf_counter() + 1.8)
+                max(deadline, time.perf_counter() + 2.5)
                 if deadline is not None
                 else None
             )
@@ -4154,6 +4868,42 @@ class UnifiedSolver:
                         step_idx=max((p.get("step", 0) for p in placements), default=step_idx) + 1,
                         deadline=el_deadline,
                     )
+            # 先执行门端被遮挡后排回补 + 门端最优阶梯退台 + 3D 规整块空腔填充（弹性件），
+            # 再做自由空间网格列式码放与锚点通道补缝，彻底消灭门端与中段大空腔。
+            _, step_idx = self._backfill_covered_door_columns(
+                cargo_list=cargo_list,
+                remaining_qty=remaining_qty,
+                placements=placements,
+                zone_counts=zone_counts,
+                step_idx=max((p.get("step", 0) for p in placements), default=step_idx) + 1,
+            )
+            _, step_idx = self._build_door_staircase_retreat(
+                cargo_list=cargo_list,
+                remaining_qty=remaining_qty,
+                placements=placements,
+                zone_counts=zone_counts,
+                step_idx=max((p.get("step", 0) for p in placements), default=step_idx) + 1,
+                deadline=el_deadline,
+            )
+            _, step_idx = self._ems_block_cavity_fill(
+                cargo_list=cargo_list,
+                remaining_qty=remaining_qty,
+                placements=placements,
+                zone_counts=zone_counts,
+                step_idx=max((p.get("step", 0) for p in placements), default=step_idx) + 1,
+                allow_elastic=True,
+                deadline=el_deadline,
+                max_rounds=3,
+            )
+            _, step_idx = self._fill_continuous_flat_decks(
+                cargo_list=cargo_list,
+                remaining_qty=remaining_qty,
+                placements=placements,
+                zone_counts=zone_counts,
+                step_idx=max((p.get("step", 0) for p in placements), default=step_idx) + 1,
+                allow_elastic=True,
+                deadline=el_deadline,
+            )
             # 先做自由空间网格列式码放（薄板/小件），再用原有锚点通道补缝
             self._elastic_free_space_sweep(placements, remaining_qty, unplaced_elastic, el_deadline)
             # 门区安全模式下，弹性件推进后立即回补已被遮挡的门封列（使门区中后排叠满全高）
