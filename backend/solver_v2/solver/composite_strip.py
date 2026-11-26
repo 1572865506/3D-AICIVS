@@ -1202,11 +1202,19 @@ class WidthPatternEngine:
                             _deep_x_bonus = -75.0
                         else:
                             _deep_x_bonus = -10.0
+                    # 非门区层高充盈奖励：尾数建墙时优先把可叠多层货叠满至 max_layers（如 0.28m 深 × 3 层），
+                    # 避免为了凑宽幅而摊成 1 层矮饼（如 0.49m 深 × 1 层）白白拉长主区纵深。
+                    _layer_fill_bonus = (
+                        35.0 * (layers / max(1, max_layers))
+                        if (not prefer_single_sku and max_layers >= 2)
+                        else 0.0
+                    )
                     score = (
                         cov * 70.0
                         + _homo_wall_bonus
                         + _cont_bonus
                         + _deep_x_bonus
+                        + _layer_fill_bonus
                         + packed_vol * 20.0
                         - void_vol * 15.0
                         + (15.0 if (v.must_be_on_floor and v.allow_stacking_on_top) else 0.0)
@@ -1408,7 +1416,8 @@ class WidthPatternEngine:
                 r1, r2, sync_depth, min_depth, align_ratio = self._find_depth_synchronization(
                     v1.dx, v2.dx, _sync_lim
                 )
-                if align_ratio < 0.65:
+                min_align_req = 0.85 if prefer_single_sku else 0.65
+                if align_ratio < min_align_req:
                     continue
 
                 is_high_align = align_ratio >= 0.82
@@ -1593,6 +1602,18 @@ class WidthPatternEngine:
                                 _deep_x_pair_bonus = -70.0
                             else:
                                 _deep_x_pair_bonus = -8.0
+                        # 承重封顶矮列惩罚：若非强制落地的 SKU 因承重上限最高仅能叠到 < 55% 柜高，
+                        # 放地板会导致上方 > 45% 永久不可再压（死腔），强烈推迟至重货/满高墙顶面补顶。
+                        _bearing_low_col_pen = (
+                            95.0
+                            if any(
+                                (c.variant.max_stack < 99
+                                 and not c.variant.must_be_on_floor
+                                 and (c.variant.max_stack * c.variant.dz) < 0.55 * eff_h)
+                                for c in cols_list
+                            )
+                            else 0.0
+                        )
                         score = (
                             final_cov * 70.0
                             + final_align * 35.0
@@ -1602,6 +1623,7 @@ class WidthPatternEngine:
                             + _deep_x_pair_bonus
                             - _mix_penalty
                             - _height_uneven_pen
+                            - _bearing_low_col_pen
                             - (25.0 if _mixed_notop else 0.0)
                             + packed_vol * 15.0
                             - void_vol * 15.0
