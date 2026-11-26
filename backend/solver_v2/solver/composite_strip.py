@@ -1209,12 +1209,20 @@ class WidthPatternEngine:
                         if (not prefer_single_sku and max_layers >= 2)
                         else 0.0
                     )
+                    # 承重封顶单 SKU 矮墙惩罚：与 Pair-SKU 对齐，防止低承重 SKU 独占地板锁死上方 >45% 净空
+                    _single_bearing_pen = (
+                        95.0
+                        if (not prefer_single_sku and v.max_stack < 99 and not v.must_be_on_floor
+                            and (v.max_stack * v.dz) < 0.55 * eff_h)
+                        else 0.0
+                    )
                     score = (
                         cov * 70.0
                         + _homo_wall_bonus
                         + _cont_bonus
                         + _deep_x_bonus
                         + _layer_fill_bonus
+                        - _single_bearing_pen
                         + packed_vol * 20.0
                         - void_vol * 15.0
                         + (15.0 if (v.must_be_on_floor and v.allow_stacking_on_top) else 0.0)
@@ -1364,12 +1372,21 @@ class WidthPatternEngine:
                         if prefer_deep_x:
                             _min_dx = min(va.dx, vb.dx)
                             _deep_b = 42.0 + min(25.0, _min_dx * 25.0)
+                        # 承重封顶矮墙惩罚：低承重 SKU（如 max_bearing_kg 限制满叠高度 <55% 柜高）
+                        # 禁止以 Mixed-Yaw 多层墙抢占地板锁死上方净空
+                        _my_bearing_pen = (
+                            95.0
+                            if (not prefer_single_sku and va.max_stack < 99 and not va.must_be_on_floor
+                                and (va.max_stack * va.dz) < 0.55 * eff_h)
+                            else 0.0
+                        )
                         score = (
                             cov * 85.0
                             + align_r * 30.0
                             + _homo_b
                             + _cont_b
                             + _deep_b
+                            - _my_bearing_pen
                             + packed_vol * 20.0
                             - void_vol * 15.0
                             + (15.0 if (va.must_be_on_floor and va.allow_stacking_on_top) else 0.0)
@@ -1614,6 +1631,30 @@ class WidthPatternEngine:
                             )
                             else 0.0
                         )
+                        # 门区大纵深尾数一次清零奖励：优先一次性清空门区大纵深 SKU，避免拆成半高天井凹坑
+                        _tail_clear_bonus = 0.0
+                        if prefer_single_sku:
+                            for _c_col in cols_list:
+                                _c_rem = remaining_qty.get(_c_col.variant.sku_id, 0)
+                                if (_c_rem > 0
+                                        and sku_counts.get(_c_col.variant.sku_id, 0) >= _c_rem
+                                        and _c_col.variant.dx >= 0.80
+                                        and not _c_col.variant.is_elastic):
+                                    _c_max_l = min(_c_col.variant.max_stack, max(1, int(eff_h // _c_col.variant.dz)))
+                                    if _c_col.col_height >= 0.55 * eff_h or _c_col.num_layers_z >= _c_max_l:
+                                        _tail_clear_bonus += 45.0
+                        # 非门区混拼墙层高充盈奖励：激励可叠多层中小件叠高成满高柱（如 3列×6层），
+                        # 避免为了凑宽幅把 18 箱摊成 13列×1层 0.41m 矮饼白白拉长主区纵深。
+                        _pair_height_bonus = 0.0
+                        if not prefer_single_sku:
+                            _stackable_cols = [
+                                c for c in cols_list
+                                if (not c.variant.must_be_on_floor
+                                    and min(c.variant.max_stack, max(1, int(eff_h // c.variant.dz))) >= 2)
+                            ]
+                            if _stackable_cols:
+                                _avg_h_fill = sum(min(1.0, c.col_height / eff_h) for c in _stackable_cols) / len(_stackable_cols)
+                                _pair_height_bonus = 45.0 * _avg_h_fill
                         score = (
                             final_cov * 70.0
                             + final_align * 35.0
@@ -1621,6 +1662,8 @@ class WidthPatternEngine:
                             + (15.0 if _all_stackable_floor else 0.0)
                             + _cont_bonus_p
                             + _deep_x_pair_bonus
+                            + _tail_clear_bonus
+                            + _pair_height_bonus
                             - _mix_penalty
                             - _height_uneven_pen
                             - _bearing_low_col_pen
