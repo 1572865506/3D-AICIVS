@@ -1080,6 +1080,7 @@ class WidthPatternEngine:
         prefer_single_sku: bool = False,
         prefer_deep_x: bool = False,
         max_2sku_sync: Optional[float] = None,
+        reserve_top_for_low_bearing: Optional[Tuple[float, float, Set[str]]] = None,
     ) -> List[SectionWallPattern]:
         """Generates candidate SectionWallPatterns filling target_width with depth synchronization.
 
@@ -1439,8 +1440,27 @@ class WidthPatternEngine:
 
                 is_high_align = align_ratio >= 0.82
                 pair_best: List[SectionWallPattern] = []
-                lz1_max = min(v1.max_stack, int(eff_h // v1.dz))
-                lz2_max = min(v2.max_stack, int(eff_h // v2.dz))
+                def _cap_base_layers(var: OrientationVariant, raw_lz: int, rem_q_var: int) -> int:
+                    """若存在待放置的低承重易碎重货，耐压非易碎重货底座主动留顶，承托易碎重货满高收顶。"""
+                    if (prefer_single_sku
+                            or reserve_top_for_low_bearing is None
+                            or var.max_stack < 99
+                            or var.must_be_on_floor
+                            or not var.allow_stacking_on_top
+                            or var.is_elastic):
+                        return raw_lz
+                    lb_h, lb_min_w, eligible_base_ids = reserve_top_for_low_bearing
+                    if var.sku_id not in eligible_base_ids or var.weight_kg < lb_min_w - 1e-4:
+                        return raw_lz
+                    if raw_lz * var.dz <= eff_h - lb_h + 0.02:
+                        return raw_lz
+                    res_lz = int((eff_h - lb_h + 0.02) // var.dz)
+                    if res_lz >= 2 and res_lz * var.dz >= 1.10:
+                        return min(raw_lz, res_lz)
+                    return raw_lz
+
+                lz1_max = _cap_base_layers(v1, min(v1.max_stack, int(eff_h // v1.dz)), q1)
+                lz2_max = _cap_base_layers(v2, min(v2.max_stack, int(eff_h // v2.dz)), q2)
                 if lz1_max < 1 or lz2_max < 1:
                     continue
 
@@ -1532,7 +1552,7 @@ class WidthPatternEngine:
                                 c3 = min(15, int((rem_w2 + self.geom_epsilon) // v3.dy))
                                 if c3 < 1:
                                     continue
-                                lz3 = min(v3.max_stack, int(eff_h // v3.dz))
+                                lz3 = _cap_base_layers(v3, min(v3.max_stack, int(eff_h // v3.dz)), eff_q3)
                                 if lz3 < 1:
                                     continue
                                 tot3 = c3 * r3 * lz3
