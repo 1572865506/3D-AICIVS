@@ -3656,6 +3656,9 @@
             <input type="hidden" id="sku-edit-topfill-base" value="0">
           </div>
         </details>
+
+        <!-- 实时规则冲突提示条（前后端同构防呆） -->
+        <div id="sku-rule-conflicts-panel" style="display:none; margin-top:10px; border-radius:8px; padding:8px 10px; font-size:11.5px; line-height:1.45;"></div>
       </div>
 
       <div class="modal-footer" style="justify-content:space-between; align-items:center;">
@@ -8989,6 +8992,7 @@
 
     function populateSKUSettingsForm(item) {
       const profile = item.cargoProfile || {};
+      const orientation = profile.orientationPolicy || {};
       const placement = profile.placementPolicy || {};
       const stack = profile.stackPolicy || {};
       const stability = profile.stabilityPolicy || {};
@@ -9000,10 +9004,22 @@
       document.getElementById('sku-modal-code').textContent = item.sku;
       document.getElementById('sku-modal-dot').style.background = '#' + new THREE.Color(item.color).getHexString();
 
+      const resolvedOri = item.allowedOrientation || (item.allowFlat ? 'allow_flat' : 'upright');
+      const isFlatAllowed = resolvedOri === 'allow_flat' || resolvedOri === 'any' || resolvedOri === 'flat_only';
+      const flatRule = Array.isArray(orientation.rules)
+        ? orientation.rules.find(r => String(r && r.orientation || '').toUpperCase() === 'FLAT')
+        : null;
+      const resolvedFlatOnlyOnTop = item.flatOnlyOnTop !== undefined
+        ? Boolean(item.flatOnlyOnTop)
+        : Boolean(isFlatAllowed && flatRule && Array.isArray(flatRule.allowedRegions) && flatRule.allowedRegions.length === 1 && flatRule.allowedRegions[0] === 'TOP_FILL');
+      const resolvedMaxFlatLayers = (item.maxFlatLayers != null && item.maxFlatLayers !== '')
+        ? item.maxFlatLayers
+        : (isFlatAllowed && orientation.maxFlatLayers > 0 ? orientation.maxFlatLayers : '');
+
       document.getElementById('sku-edit-req').value = item.requirement || '放中间';
-      document.getElementById('sku-edit-ori').value = item.allowedOrientation || (item.allowFlat ? 'allow_flat' : 'upright');
-      document.getElementById('sku-edit-flat-scope').value = item.flatOnlyOnTop ? 'top_only' : 'anywhere';
-      document.getElementById('sku-edit-flat-layers').value = item.maxFlatLayers || '';
+      document.getElementById('sku-edit-ori').value = resolvedOri;
+      document.getElementById('sku-edit-flat-scope').value = resolvedFlatOnlyOnTop ? 'top_only' : 'anywhere';
+      document.getElementById('sku-edit-flat-layers').value = resolvedMaxFlatLayers;
       document.getElementById('sku-edit-unload-stop').value = item.unloadStop || '';
       document.getElementById('sku-edit-max-layers').value = item.maxStackLayers || '';
       document.getElementById('sku-edit-max-bearing').value = item.maxBearingKg || '';
@@ -9036,15 +9052,104 @@
       document.getElementById('sku-edit-topfill-state').value = topfill.state || 'AUTO';
       document.getElementById('sku-edit-topfill-layers').value = topfill.maxLayers || item.maxFlatLayers || 1;
       document.getElementById('sku-edit-topfill-base').value = topfill.minBaseHeight || 0;
-      document.getElementById('sku-edit-keep-upright').value = String(handling.keepUpright ?? true);
+      document.getElementById('sku-edit-keep-upright').value = String(handling.keepUpright ?? (resolvedOri === 'upright'));
       document.getElementById('sku-edit-fragile').value = String(handling.fragile ?? false);
       document.getElementById('sku-edit-anti-tip').value = String(stability.antiTipRequired ?? true);
       document.getElementById('sku-settings-save-label').textContent = skuSettingsTarget.type === 'pending'
         ? '保存至导入暂存区'
         : '保存参数（不自动算柜）';
 
+      bindSKUSettingsConflictListeners();
+      updateSKUSettingsConflictBanner();
       document.getElementById('sku-settings-modal').style.display = 'flex';
     }
+
+    function escapeRuleBannerHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, ch => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+      ));
+    }
+
+    function bindSKUSettingsConflictListeners() {
+      const modal = document.getElementById('sku-settings-modal');
+      if (!modal || modal.dataset.conflictBound === '1') return;
+      modal.dataset.conflictBound = '1';
+      const handleFormChange = (evt) => {
+        if (evt && evt.target && evt.target.id === 'sku-edit-ori') {
+          const keepEl = document.getElementById('sku-edit-keep-upright');
+          if (keepEl) keepEl.value = (evt.target.value === 'upright') ? 'true' : 'false';
+        }
+        updateSKUSettingsConflictBanner();
+      };
+      modal.addEventListener('input', handleFormChange);
+      modal.addEventListener('change', handleFormChange);
+    }
+
+    window.updateSKUSettingsConflictBanner = function() {
+      const panel = document.getElementById('sku-rule-conflicts-panel');
+      if (!panel || !window.ManifestWorkflow || typeof window.ManifestWorkflow.inspectSkuRuleConflicts !== 'function') return;
+
+      const flatScopeEl = document.getElementById('sku-edit-flat-scope');
+      const flatLayersRaw = (document.getElementById('sku-edit-flat-layers') || {}).value;
+      const flatLayersVal = parseInt(flatLayersRaw, 10);
+      const stopVal = parseInt((document.getElementById('sku-edit-unload-stop') || {}).value, 10);
+      const maxLayVal = parseInt((document.getElementById('sku-edit-max-layers') || {}).value, 10);
+      const maxBearVal = parseFloat((document.getElementById('sku-edit-max-bearing') || {}).value);
+      const maxPressVal = parseFloat((document.getElementById('sku-edit-max-pressure') || {}).value);
+      const hVal = parseFloat((document.getElementById('sku-edit-h') || {}).value);
+      const oriVal = (document.getElementById('sku-edit-ori') || {}).value || 'upright';
+      const topPermVal = (document.getElementById('sku-edit-top-perm') || {}).value || 'ALLOW_ALL';
+
+      const itemValues = {
+        sku: (document.getElementById('sku-edit-id') || {}).value || '',
+        name: (document.getElementById('sku-modal-name') || {}).textContent || '',
+        h: Number.isFinite(hVal) ? hVal : 0,
+        requirement: (document.getElementById('sku-edit-req') || {}).value || '',
+        allowedOrientation: oriVal,
+        allowUpright: oriVal !== 'flat_only',
+        allowFlat: oriVal === 'allow_flat' || oriVal === 'any' || oriVal === 'flat_only',
+        flatOnlyOnTop: flatScopeEl ? (flatScopeEl.value === 'top_only') : false,
+        maxFlatLayers: (!isNaN(flatLayersVal) && flatLayersVal > 0) ? flatLayersVal : null,
+        unloadStop: (!isNaN(stopVal) && stopVal >= 1) ? stopVal : null,
+        maxStackLayers: (!isNaN(maxLayVal) && maxLayVal > 0) ? maxLayVal : null,
+        maxBearingKg: (!isNaN(maxBearVal) && maxBearVal > 0) ? maxBearVal : null,
+        maxPressureKgM2: (!isNaN(maxPressVal) && maxPressVal > 0) ? maxPressVal : null,
+        topStackPermission: topPermVal,
+        mustBeOnFloor: ((document.getElementById('sku-edit-floor-only') || {}).value === 'true'),
+        keepUpright: ((document.getElementById('sku-edit-keep-upright') || {}).value === 'true'),
+        fragile: ((document.getElementById('sku-edit-fragile') || {}).value === 'true')
+      };
+
+      const containerLz = (typeof currentSpec === 'object' && currentSpec && Number(currentSpec.intH) > 0)
+        ? Number(currentSpec.intH)
+        : 2.698;
+      const conflicts = window.ManifestWorkflow.inspectSkuRuleConflicts(itemValues, containerLz) || [];
+
+      if (conflicts.length === 0) {
+        panel.style.display = 'none';
+        panel.innerHTML = '';
+        return;
+      }
+
+      const hasError = conflicts.some(c => c.severity === 'ERROR');
+      panel.style.display = 'block';
+      panel.style.background = hasError ? '#fef2f2' : '#fffbeb';
+      panel.style.border = hasError ? '1px solid #fca5a5' : '1px solid #fcd34d';
+      panel.style.color = hasError ? '#991b1b' : '#92400e';
+
+      const rows = conflicts.map(c => {
+        const isErr = c.severity === 'ERROR';
+        const badgeBg = isErr ? '#dc2626' : '#d97706';
+        const badgeText = isErr ? '冲突' : '提醒';
+        return `<div style="display:flex; align-items:flex-start; gap:6px; margin-bottom:4px;">` +
+          `<span style="flex-shrink:0; background:${badgeBg}; color:#fff; font-size:10px; font-weight:700; padding:1px 5px; border-radius:4px; margin-top:1px;">${badgeText}</span>` +
+          `<div><div style="font-weight:700;">${escapeRuleBannerHtml(c.message)}</div>` +
+          (c.suggestion ? `<div style="font-size:10.5px; opacity:0.88; margin-top:1px;">建议：${escapeRuleBannerHtml(c.suggestion)}</div>` : '') +
+          `</div></div>`;
+      }).join('');
+
+      panel.innerHTML = rows;
+    };
 
     window.onFloorOnlyChanged = function() {
       const isFloor = document.getElementById('sku-edit-floor-only').value === 'true';
@@ -9096,7 +9201,10 @@
         document.getElementById('sku-edit-fragile').value = 'true';
         showToast('已应用【易碎防压封顶】预设模板 (绝对封顶，上方严禁放物品)', 'info');
       }
+      const keepEl = document.getElementById('sku-edit-keep-upright');
+      if (keepEl) keepEl.value = (document.getElementById('sku-edit-ori').value === 'upright') ? 'true' : 'false';
       onFloorOnlyChanged();
+      if (window.updateSKUSettingsConflictBanner) window.updateSKUSettingsConflictBanner();
     };
 
     window.closeSKUSettingsModal = function() {
@@ -9161,6 +9269,8 @@
       const profileValues = {
         allowedOrientation: item.allowedOrientation,
         allowUpright: item.allowUpright,
+        flatOnlyOnTop: item.flatOnlyOnTop,
+        maxFlatLayers: item.maxFlatLayers,
         maxStackLayers: item.maxStackLayers,
         maxBearingKg: item.maxBearingKg,
         maxPressureKgM2: item.maxPressureKgM2,

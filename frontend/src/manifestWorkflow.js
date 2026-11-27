@@ -114,6 +114,17 @@
     const allowFlat = orientationMode === 'allow_flat' || orientationMode === 'any' || orientationMode === 'flat_only';
     const allowSide = orientationMode === 'allow_side' || orientationMode === 'any';
     const topState = String(values.topFillState || 'AUTO').toUpperCase();
+    const flatOnlyOnTop = values.flatOnlyOnTop === true;
+    const parsePositiveNumber = (val) => {
+      if (val === null || val === undefined || val === '') return null;
+      const num = Number(val);
+      return Number.isFinite(num) && num > 0 ? num : null;
+    };
+    const maxFlatLayers = parsePositiveNumber(values.maxFlatLayers) ?? parsePositiveNumber(values.topFillMaxLayers) ?? 1;
+    const flatAllowedRegions = flatOnlyOnTop
+      ? ['TOP_FILL']
+      : ['MAIN_BODY', 'TOP_FILL', 'DOOR_ZONE'];
+    const flatCondition = orientationMode === 'flat_only' ? 'ALWAYS' : 'UPRIGHT_DOES_NOT_FIT';
     const orientationRules = [];
 
     if (allowUpright) {
@@ -122,11 +133,11 @@
       });
     }
     if (allowFlat) orientationRules.push({
-      orientation: 'FLAT', allowedRegions: ['TOP_FILL'],
-      maxTopFillLayers: Number(values.topFillMaxLayers) || 1,
+      orientation: 'FLAT', allowedRegions: flatAllowedRegions,
+      maxTopFillLayers: maxFlatLayers,
       minBaseHeight: Number(values.topFillMinBaseHeight) || 0,
       minSupportRatio: Number(values.minSupportRatio) || 0.70,
-      condition: 'UPRIGHT_DOES_NOT_FIT'
+      condition: flatCondition
     });
     if (allowSide) orientationRules.push({
       orientation: 'SIDE', allowedRegions: ['TOP_FILL', 'DOOR_ZONE'], condition: 'EXPLICIT_PROFILE'
@@ -134,7 +145,7 @@
     return {
       geometryPolicy: { source, clearanceM: Number(values.clearanceM) || 0 },
       orientationPolicy: {
-        source, allowUpright, allowFlat, allowSide, maxFlatLayers: Number(values.topFillMaxLayers) || 1,
+        source, allowUpright, allowFlat, allowSide, maxFlatLayers,
         rules: orientationRules
       },
       placementPolicy: {
@@ -181,6 +192,111 @@
     };
   }
 
+  // 前后端同构的 SKU 规则冲突实时检查（零网络延迟，语义与后端 6 类冲突严格对齐）
+  function inspectSkuRuleConflicts(itemValues, containerLz) {
+    const v = itemValues || {};
+    const lz = (Number.isFinite(Number(containerLz)) && Number(containerLz) > 0)
+      ? Number(containerLz)
+      : 2.698;
+    const skuId = String(v.sku || v.sku_id || '').trim();
+    const conflicts = [];
+
+    const orientationMode = String(v.allowedOrientation || (v.allowFlat ? 'allow_flat' : 'upright')).toLowerCase();
+    const allowUpright = v.allowUpright !== undefined ? Boolean(v.allowUpright) : (orientationMode !== 'flat_only');
+    const allowFlat = v.allowFlat !== undefined
+      ? Boolean(v.allowFlat)
+      : (orientationMode === 'allow_flat' || orientationMode === 'any' || orientationMode === 'flat_only');
+    const keepUpright = v.keepUpright === true || v.keep_upright === true;
+
+    // 1. ERR_ORI_CONFLICT (ERROR): flat_only 与 keepUpright 矛盾
+    if ((orientationMode === 'flat_only' || (!allowUpright && allowFlat)) && keepUpright) {
+      conflicts.push({
+        code: 'ERR_ORI_CONFLICT',
+        severity: 'ERROR',
+        sku_id: skuId,
+        message: '朝向设为“仅限平放”，但同时启用了“保持直立 (keepUpright)”，规则互相冲突',
+        suggestion: '请关闭“保持直立”或将摆放朝向改为“允许平放 / 标准立放”'
+      });
+    }
+
+    // 2. WARN_DEAD_FLAT_PARAM (WARN): upright 下填写了 flatOnlyOnTop 或 maxFlatLayers
+    const flatOnlyOnTop = v.flatOnlyOnTop === true || v.flat_only_on_top === true || v.flatScope === 'top_only';
+    const rawMaxFlat = v.maxFlatLayers ?? v.max_flat_layers;
+    const hasMaxFlatLayers = rawMaxFlat !== null && rawMaxFlat !== undefined && rawMaxFlat !== '' && Number(rawMaxFlat) > 0;
+    const isUprightOnly = orientationMode === 'upright' || (keepUpright && !allowFlat);
+    if (isUprightOnly && (flatOnlyOnTop || hasMaxFlatLayers)) {
+      conflicts.push({
+        code: 'WARN_DEAD_FLAT_PARAM',
+        severity: 'WARN',
+        sku_id: skuId,
+        message: '当前为纯立放模式（upright），填写的“仅顶层平放”或“平放层数”参数不会生效',
+        suggestion: '如需平放请将朝向切换为“允许平放 / 任意朝向 / 仅限平放”，否则请清空平放参数'
+      });
+    }
+
+    // 3. WARN_COLUMN_LOCK (WARN): mustBeOnFloor + FORBIDDEN 且箱高 < 0.75 * containerLz
+    const mustBeOnFloor = v.mustBeOnFloor === true || v.must_be_on_floor === true;
+    const topPermRaw = String(v.topStackPermission || v.top_stack_permission || '').toUpperCase();
+    const isForbiddenTop = topPermRaw === 'FORBIDDEN' ||
+      (!topPermRaw && (v.allowStackingOnTop === false || v.allow_stacking_on_top === false) && v.stackOnSelf === false);
+    const boxH = Number(v.h ?? v.height ?? 0);
+    if (mustBeOnFloor && isForbiddenTop && boxH > 0 && boxH < 0.75 * lz) {
+      conflicts.push({
+        code: 'WARN_COLUMN_LOCK',
+        severity: 'WARN',
+        sku_id: skuId,
+        message: `必须落地置底且顶部绝对封顶，箱高 ${boxH.toFixed(2)}m 小于柜高 75%（${(0.75 * lz).toFixed(2)}m），将锁死整根垂直立柱并造成上方空腔`,
+        suggestion: '建议放宽顶部堆叠许可（如“仅限同款自叠”）或取消“必须落地置底”'
+      });
+    }
+
+    // 4. WARN_FORBIDDEN_LAYERS (WARN): FORBIDDEN 但 maxStackLayers > 1
+    const maxStackLayers = Number(v.maxStackLayers ?? v.max_stack_layers ?? 0);
+    if (isForbiddenTop && Number.isFinite(maxStackLayers) && maxStackLayers > 1) {
+      conflicts.push({
+        code: 'WARN_FORBIDDEN_LAYERS',
+        severity: 'WARN',
+        sku_id: skuId,
+        message: `顶部许可为“绝对封顶 (FORBIDDEN)”，但最大堆叠层数设为 ${maxStackLayers} 层，实际最多仅能放置 1 层`,
+        suggestion: '请将最大堆叠层数改为 1，或将上方承载堆叠许可改为“仅限同款自叠 / 允许任意货物”'
+      });
+    }
+
+    // 5. WARN_FRAGILE_UNPROTECTED (WARN): fragile=true 且 ALLOW_ALL 未设承重/压强上限
+    const isFragile = v.fragile === true || /易碎|玻璃/.test(String(v.name || ''));
+    const isAllowAllTop = topPermRaw === 'ALLOW_ALL' ||
+      (!topPermRaw && v.allowStackingOnTop !== false && v.allow_stacking_on_top !== false);
+    const maxBearing = Number(v.maxBearingKg ?? v.max_bearing_kg ?? 0);
+    const maxPressure = Number(v.maxPressureKgM2 ?? v.max_pressure_kg_m2 ?? 0);
+    const hasLoadLimit = (Number.isFinite(maxBearing) && maxBearing > 0) || (Number.isFinite(maxPressure) && maxPressure > 0);
+    if (isFragile && isAllowAllTop && !hasLoadLimit) {
+      conflicts.push({
+        code: 'WARN_FRAGILE_UNPROTECTED',
+        severity: 'WARN',
+        sku_id: skuId,
+        message: '已标记为易碎货物且允许上方任意堆叠，但未设置单箱承重或表面压强上限，存在压损风险',
+        suggestion: '建议改为“绝对封顶 (FORBIDDEN)”或在高级参数中设置承重/压强上限'
+      });
+    }
+
+    // 6. WARN_ZONE_STOP_CONFLICT (WARN): unloadStop === 1 且要求 放最里面/REAR
+    const unloadStop = Number(v.unloadStop ?? v.unload_stop ?? 0);
+    const reqText = String(v.requirement || '');
+    const reqZones = [...(v.requiredZones || []), ...(v.preferredZones || [])].map(z => String(z).toUpperCase());
+    const isRearZone = /最里面|柜尾|rear/i.test(reqText) || reqZones.includes('REAR');
+    if (unloadStop === 1 && isRearZone) {
+      conflicts.push({
+        code: 'WARN_ZONE_STOP_CONFLICT',
+        severity: 'WARN',
+        sku_id: skuId,
+        message: '卸货站序为第 1 站（应靠柜门先卸），但纵向区间要求“放最里面 (REAR)”，装卸顺序矛盾',
+        suggestion: '请将纵向区间改为“封柜门 / 随意放置”，或调整卸货站序'
+      });
+    }
+
+    return conflicts;
+  }
+
   return { CalculationStatus, deleteSelected, validateManifest, validateDoorWallAdmission,
-    doorPolicyStatus, buildCargoProfile };
+    doorPolicyStatus, buildCargoProfile, inspectSkuRuleConflicts };
 });
