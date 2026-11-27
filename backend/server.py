@@ -67,6 +67,136 @@ def _has_saas_auth_header(headers) -> bool:
 def _safe_user(user: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in user.items() if k != 'password_hash'}
 
+
+_VALID_PALLET_MODES = ('EUR_EPAL', 'US_GMA', 'ISO_1100')
+
+
+def _parse_pallet_params(payload: Dict[str, Any]) -> tuple:
+    """解析请求中的托盘化参数（palletMode / palletDoubleStack）。"""
+    raw_mode = payload.get('palletMode')
+    if raw_mode is None:
+        raw_mode = payload.get('pallet_mode')
+    mode_norm = str(raw_mode or '').strip().upper()
+    if mode_norm in ('', 'NONE', 'OFF', 'FALSE'):
+        pallet_mode = None
+    elif mode_norm in _VALID_PALLET_MODES:
+        pallet_mode = mode_norm
+    else:
+        raise ValueError(f"不支持的 palletMode '{raw_mode}'，可选: none, {', '.join(_VALID_PALLET_MODES)}")
+
+    raw_double = payload.get('palletDoubleStack')
+    if raw_double is None:
+        raw_double = payload.get('pallet_double_stack')
+    if raw_double is None:
+        allow_double_stack = True
+    elif isinstance(raw_double, str):
+        allow_double_stack = raw_double.strip().lower() not in ('false', '0', 'no', 'off')
+    else:
+        allow_double_stack = bool(raw_double)
+    return pallet_mode, allow_double_stack
+
+
+def _estimate_raw_unit_weight_kg(item: Dict[str, Any]) -> float:
+    """估算原始货单条目的单箱重量（kg），与 InputAdapter 语义对齐。"""
+    src = item.get('source') if isinstance(item.get('source'), dict) else item
+    raw_w = src.get('weight', src.get('weightKg', item.get('weight', item.get('weightKg'))))
+    if raw_w is None:
+        return 0.0
+    try:
+        w = float(raw_w)
+    except (TypeError, ValueError):
+        return 0.0
+    return w if w > 0 else 0.0
+
+
+def _apply_industrial_tolerance_preset(
+    raw_container: Any,
+    raw_manifest: Any,
+    preset: Any,
+) -> tuple:
+    """应用 M2 工业工艺公差快捷档位（standard 默认零改动；forklift_bulge 注入叉车顶隙/纸箱鼓胀/重货人工举升限高）。"""
+    preset_norm = str(preset or 'standard').strip().lower()
+    if preset_norm != 'forklift_bulge':
+        return raw_container, raw_manifest
+
+    container_out = dict(raw_container) if isinstance(raw_container, dict) else {}
+    if (
+        container_out.get('topForkliftClearanceM') is None
+        and container_out.get('top_forklift_clearance_m') is None
+    ):
+        container_out['top_forklift_clearance_m'] = 0.05
+
+    manifest_out = []
+    for raw_item in (raw_manifest or []):
+        if not isinstance(raw_item, dict):
+            manifest_out.append(raw_item)
+            continue
+        item_out = dict(raw_item)
+        src = item_out.get('source') if isinstance(item_out.get('source'), dict) else item_out
+        prof = item_out.get('cargoProfile') or src.get('cargoProfile') or {}
+        geom_prof = prof.get('geometryPolicy') if isinstance(prof, dict) else {}
+        hand_prof = prof.get('handlingPolicy') if isinstance(prof, dict) else {}
+
+        has_bulge = any(
+            v is not None for v in (
+                item_out.get('bulgeXyM'), item_out.get('bulge_xy_m'),
+                src.get('bulgeXyM'), src.get('bulge_xy_m'),
+                (geom_prof or {}).get('bulgeXyM'), (geom_prof or {}).get('bulge_xy_m'),
+            )
+        )
+        if not has_bulge:
+            item_out['bulge_xy_m'] = 0.005
+
+        has_manual_lift = any(
+            v is not None for v in (
+                item_out.get('maxManualLiftZM'), item_out.get('max_manual_lift_z_m'),
+                src.get('maxManualLiftZM'), src.get('max_manual_lift_z_m'),
+                (hand_prof or {}).get('maxManualLiftZM'), (hand_prof or {}).get('max_manual_lift_z_m'),
+            )
+        )
+        if not has_manual_lift and _estimate_raw_unit_weight_kg(item_out) >= 25.0:
+            item_out['max_manual_lift_z_m'] = 1.50
+
+        manifest_out.append(item_out)
+
+    return container_out, manifest_out
+
+
+def _build_palletized_solver_solution(pallet_res, container_spec, allow_double_stack: bool):
+    """将两阶段托盘化求解结果转换为标准 SolverSolution 与 metrics.palletization 元数据。"""
+    from backend.solver_v2.solver.baseline_solver import SolverSolution, SolverTelemetry
+    from backend.solver_v2.validation.types import ValidationResult
+
+    inner_sol = pallet_res.solver_solution
+    telemetry = inner_sol.telemetry if inner_sol is not None else SolverTelemetry()
+    validation_result = pallet_res.validation_result or ValidationResult(is_valid=True, violations=[])
+    total_gross_weight = (
+        round(sum(float(b.get('gross_weight_kg', 0.0)) for b in pallet_res.pallet_bases), 2)
+        if pallet_res.pallet_bases
+        else round(sum(float(p.weight_kg) for p in pallet_res.placements), 2)
+    )
+    solution = SolverSolution(
+        status=pallet_res.status,
+        container=container_spec,
+        placements=list(pallet_res.placements),
+        placed_count=len(pallet_res.placements),
+        unplaced_count=sum(int(v) for v in (pallet_res.unplaced_skus or {}).values()),
+        volume_utilization_pct=float(pallet_res.utilization),
+        total_weight_kg=total_gross_weight,
+        validation_result=validation_result,
+        telemetry=telemetry,
+    )
+    palletization_meta = {
+        'enabled': True,
+        'pallet_code': pallet_res.pallet_spec.code,
+        'pallet_name': pallet_res.pallet_spec.name,
+        'allow_double_stack': bool(allow_double_stack),
+        'pallet_count': int(pallet_res.pallet_count),
+        'pallet_bases': list(pallet_res.pallet_bases),
+        'unwrapped_issues': list(pallet_res.unwrapped_issues),
+    }
+    return solution, palletization_meta
+
 def _shadow_plan_ranker(plans: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """P1 影子排序：只读候选 meta，返回模型推荐；默认关闭，不改变交付方案。
 
@@ -1034,6 +1164,9 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
 
                 raw_container = body.get('container') or body.get('containerSpec', {})
                 raw_manifest = body.get('manifest') or body.get('cargo') or body.get('sku', [])
+                _tol_preset = body.get('industrialTolerancePreset') or body.get('industrial_tolerance_preset') or 'standard'
+                raw_container, raw_manifest = _apply_industrial_tolerance_preset(raw_container, raw_manifest, _tol_preset)
+                _pallet_mode, _pallet_double_stack = _parse_pallet_params(body)
                 container_spec = InputAdapter.parse_container(raw_container)
                 cargo_skus = InputAdapter.parse_cargo_list(raw_manifest)
                 validate_manifest_size(cargo_skus)
@@ -1071,22 +1204,40 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     'doorOpenStability': bool(float(_solve_options.get('door_step_depth', 0) or 0) > 0
                                               or _solve_options.get('door_open_stability')),
                     'doorStepDepth': _solve_options.get('door_step_depth'),
+                    'industrialTolerancePreset': str(_tol_preset).strip().lower(),
+                    'palletMode': _pallet_mode or 'none',
+                    'palletDoubleStack': _pallet_double_stack,
                     'progressive': True,
                     'wsls': False, 'placementsByModel': False,
                 }
 
                 def _worker():
                     try:
-                        solver = UnifiedSolver(container_spec)
-                        _solve_options['progress_callback'] = (
-                            lambda event: DEFAULT_LOADING_API.apply_progress_event(job_id, event))
-                        # 快照协议已支持 trial 级 reset + generation 覆盖与最终对账，
-                        # 放开完整多 trial 择优，确保实时推演与标准同步模式求解质量 100% 一致。
-                        _solve_options['progress_single_trial'] = False
-                        solution = solver.solve(
-                            cargo_skus, mode=mode_str, seed=seed,
-                            time_budget=time_budget, options=_solve_options,
-                        )
+                        _palletization_meta = None
+                        if _pallet_mode in _VALID_PALLET_MODES:
+                            from backend.solver_v2.palletization import solve_palletized
+                            _solve_options['time_budget_sec'] = time_budget
+                            pallet_res = solve_palletized(
+                                container_spec,
+                                cargo_skus,
+                                pallet_code=_pallet_mode,
+                                allow_double_stack=_pallet_double_stack,
+                                options=_solve_options,
+                            )
+                            solution, _palletization_meta = _build_palletized_solver_solution(
+                                pallet_res, container_spec, _pallet_double_stack,
+                            )
+                        else:
+                            solver = UnifiedSolver(container_spec)
+                            _solve_options['progress_callback'] = (
+                                lambda event: DEFAULT_LOADING_API.apply_progress_event(job_id, event))
+                            # 快照协议已支持 trial 级 reset + generation 覆盖与最终对账，
+                            # 放开完整多 trial 择优，确保实时推演与标准同步模式求解质量 100% 一致。
+                            _solve_options['progress_single_trial'] = False
+                            solution = solver.solve(
+                                cargo_skus, mode=mode_str, seed=seed,
+                                time_budget=time_budget, options=_solve_options,
+                            )
                         sequence = compute_loading_order(solution.placements, container_spec)
                         gate = evaluate_delivery(solution, cargo_skus, container_spec,
                                                  sequence_report=sequence)
@@ -1095,6 +1246,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                             plan_score={'score': 0}, plans=[], recommended_plan='main',
                             plan_group_id=job_id, algorithm_provenance={
                                 **_prov, 'gate': gate.get('verdict')},
+                            palletization=_palletization_meta,
                         )
                         DEFAULT_LOADING_API.finish_progress(job_id)
                     except Exception as exc:
@@ -1155,6 +1307,9 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     # Parse canonical container and cargo
                     raw_container = payload.get('container') or payload.get('containerSpec', {})
                     raw_manifest = payload.get('manifest') or payload.get('cargo') or payload.get('sku', [])
+                    _tol_preset = payload.get('industrialTolerancePreset') or payload.get('industrial_tolerance_preset') or 'standard'
+                    raw_container, raw_manifest = _apply_industrial_tolerance_preset(raw_container, raw_manifest, _tol_preset)
+                    _pallet_mode, _pallet_double_stack = _parse_pallet_params(payload)
                     container_spec = InputAdapter.parse_container(raw_container)
                     cargo_skus = InputAdapter.parse_cargo_list(raw_manifest)
                     validate_manifest_size(cargo_skus)
@@ -1258,11 +1413,27 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                             'category': 'CAPACITY', 'retryable': True},
                             ensure_ascii=False).encode('utf-8'))
                         return
+                    _palletization_meta = None
                     try:
-                        solution = solver.solve(
-                            cargo_skus, mode=mode_str, seed=seed, time_budget=time_budget,
-                            options=_solve_options,
-                        )
+                        if _pallet_mode in _VALID_PALLET_MODES:
+                            from backend.solver_v2.palletization import solve_palletized
+                            _pallet_opts = dict(_solve_options)
+                            _pallet_opts['time_budget_sec'] = time_budget
+                            _pallet_res = solve_palletized(
+                                container_spec,
+                                cargo_skus,
+                                pallet_code=_pallet_mode,
+                                allow_double_stack=_pallet_double_stack,
+                                options=_pallet_opts,
+                            )
+                            solution, _palletization_meta = _build_palletized_solver_solution(
+                                _pallet_res, container_spec, _pallet_double_stack,
+                            )
+                        else:
+                            solution = solver.solve(
+                                cargo_skus, mode=mode_str, seed=seed, time_budget=time_budget,
+                                options=_solve_options,
+                            )
                     finally:
                         SOLVE_GATE.release()
                     _sequence_report = compute_loading_order(
@@ -1297,7 +1468,10 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                         # 备选按策略档生成，不继承主方案的请求覆盖，保证对比公平
                         return build_product_options(cargo_skus, policy=profile)
 
-                    _alt_count = validate_alternatives(payload.get("alternatives", 0) or 0)
+                    _alt_count = (
+                        0 if _pallet_mode in _VALID_PALLET_MODES
+                        else validate_alternatives(payload.get("alternatives", 0) or 0)
+                    )
                     _alt_budget = validate_alternative_budget(
                         payload.get("alternativeBudgetSec",
                                     max(1.0, min(60.0, time_budget))),
@@ -1429,6 +1603,9 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                             or _solve_options.get('door_open_stability')),
                         'doorStepDepth': _solve_options.get('door_step_depth'),
                         'doorSealConfine': _solve_options.get('door_seal_confine'),
+                        'industrialTolerancePreset': str(_tol_preset).strip().lower(),
+                        'palletMode': _pallet_mode or 'none',
+                        'palletDoubleStack': _pallet_double_stack,
                         'wsls': False,
                         'planRanker': False,
                         'editRanker': False,
@@ -1444,6 +1621,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                         learning_suggestion=_learning,
                         sequence_report=_chosen.get("sequence_report"),
                         algorithm_provenance=_algorithm_provenance,
+                        palletization=_palletization_meta,
                     )
                     DEFAULT_LOADING_API.register_alternatives(
                         solution_id,
@@ -1461,6 +1639,8 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     result['loadingApiBase'] = f"/api/v1/loading/{solution_id}"
                     result['sequenceFeasible'] = loading_result['sequence']['feasible']
                     result.setdefault('metrics', {})['algorithm_provenance'] = _algorithm_provenance
+                    if _palletization_meta is not None:
+                        result.setdefault('metrics', {})['palletization'] = _palletization_meta
 
                     if is_job_endpoint:
                         result = {

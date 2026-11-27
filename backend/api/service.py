@@ -94,21 +94,59 @@ def _sku_diagnostics(solution, cargo):
     }
 
 
-def build_loading_result(job_id,container,cargo,placements,plan,repair_result=None,solver_metrics=None,recomposition=None):
+def _build_pallet_base_scene_objects(pallet_bases):
+    """将托盘底座元数据转换为前端 Three.js 可直接渲染的 scene.objects 条目。"""
+    objects = []
+    for base in (pallet_bases or []):
+        x = float(base.get("x", 0.0))
+        y = float(base.get("y", 0.0))
+        z = float(base.get("z", 0.0))
+        dx = float(base.get("dx", 0.0))
+        dy = float(base.get("dy", 0.0))
+        dz = float(base.get("dz", 0.0))
+        pid = str(base.get("pallet_id") or f"pallet_{len(objects) + 1}")
+        objects.append({
+            "uuid": f"pallet_base_{pid}",
+            "type": "PALLET_BASE",
+            "position": [round(x + dx / 2.0, 6), round(y + dy / 2.0, 6), round(z + dz / 2.0, 6)],
+            "scale": [round(dx, 6), round(dy, 6), round(dz, 6)],
+            "rotation": [0, 0, 0],
+            "style": {"color": "#C49A6C", "opacity": 0.95},
+            "metadata": {
+                "isPalletBase": True,
+                "pallet_id": pid,
+                "pallet_code": str(base.get("pallet_code") or ""),
+                "gross_weight_kg": base.get("gross_weight_kg"),
+                "gross_height_m": base.get("gross_height_m"),
+                "is_homogeneous": bool(base.get("is_homogeneous", True)),
+                "rotated_90": bool(base.get("rotated_90", False)),
+            },
+        })
+    return objects
+
+
+def build_loading_result(job_id,container,cargo,placements,plan,repair_result=None,solver_metrics=None,recomposition=None,palletization=None):
     final_plan=repair_result.updated_loading_plan if repair_result and repair_result.repaired else plan
     repair_groups=repair_result.groups if repair_result and repair_result.repaired else []
     cargo_model=LayoutAdapter.cargo(placements,cargo,container,final_plan,repair_groups,recomposition)
     walls=LayoutAdapter.walls(placements,container)
     sequence=SequenceAdapter.sequence(final_plan,repair_groups)
     placement_map={p.placement_id:p for p in placements}
+    scene_model=SceneAdapter.scene(cargo_model,container)
+    metrics_dict={"placement_count":len(placements),"wall_count":len(walls),
+                  "sequence_steps":len(sequence["steps"]),"sequence_feasible":final_plan.sequence_feasible,
+                  **(solver_metrics or {})}
+    if palletization and palletization.get("enabled"):
+        metrics_dict["palletization"]=palletization
+        scene_model["objects"].extend(
+            _build_pallet_base_scene_objects(palletization.get("pallet_bases") or [])
+        )
     result={"id":job_id,"container":LayoutAdapter.container(container),"cargo":cargo_model,
             "walls":walls,"sequence":sequence,"repair":RepairAdapter.adapt(repair_result),
-            "scene":SceneAdapter.scene(cargo_model,container),
+            "scene":scene_model,
             "animation":SequenceAdapter.animation(final_plan,placement_map,container),
             "camera":SceneAdapter.camera(container),
-            "metrics":{"placement_count":len(placements),"wall_count":len(walls),
-                       "sequence_steps":len(sequence["steps"]),"sequence_feasible":final_plan.sequence_feasible,
-                       **(solver_metrics or {})},"version":"BLK007C"}
+            "metrics":metrics_dict,"version":"BLK007C"}
     ResponseValidator.validate_result(result)
     return result
 
@@ -128,7 +166,7 @@ class LoadingAPIService:
                                plan_score=None,plans=None,recommended_plan=None,
                                plan_group_id=None,learning_suggestion=None,
                                store_result: bool = True,sequence_report=None,
-                               algorithm_provenance=None):
+                               algorithm_provenance=None,palletization=None):
         from backend.solver_v2.loading.planner import LoadingStep, LoadingPlan, LoadingDependencyGraph
         if sequence_report is None:
             # 物理可执行装载顺序（拓扑排序）：替换此前"按 placements 枚举下标"的假顺序
@@ -195,7 +233,8 @@ class LoadingAPIService:
             "solver_profile": "STRICT_A",
             "algorithm_provenance": algorithm_provenance or {
                 "solver": "UnifiedSolver", "profile": "STRICT_A"}},
-            recomposition
+            recomposition,
+            palletization=palletization,
         )
         if store_result:
             evicted = self.store.put(job_id, result)
