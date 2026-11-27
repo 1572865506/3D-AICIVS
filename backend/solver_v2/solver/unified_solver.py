@@ -1189,6 +1189,7 @@ class UnifiedSolver:
             # 优先自家尾数封顶（例如 100 箱放 5 层 95 箱后剩余 5 箱直接落第 6 层），避免被异色 SKU 抢顶后流落门外。
             _base_sku_ids: Set[str] = set()
             _base_min_w: Optional[float] = None
+            _base_max_x: float = 0.0
             for _bp in placements:
                 if (abs((_bp["z"] + _bp["dz"]) - cur_h) <= 0.02
                         and _bp["x"] < current_x + strip_l - 0.01
@@ -1196,9 +1197,16 @@ class UnifiedSolver:
                         and _bp["y"] < base_y + strip_w - 0.01
                         and (_bp["y"] + _bp["dy"]) > base_y + 0.01):
                     _base_sku_ids.add(_bp["sku_id"])
+                    _base_max_x = max(_base_max_x, round(_bp["x"] + _bp["dx"], 4))
                     _bw = float(_bp.get("weight_kg", 0.0) or 0.0)
                     if _bw > 0.0 and (_base_min_w is None or _bw < _base_min_w):
                         _base_min_w = _bw
+            # 防止高层补顶沿 +X 悬挑侵入相邻后排/前排领空：以当前 cur_h 真实支撑顶面前沿约束有效纵深
+            _eff_strip_l = (
+                min(strip_l, round(_base_max_x - current_x, 4))
+                if (not is_door and _base_max_x > current_x + 0.12)
+                else strip_l
+            )
             _is_heavy_base = (_base_min_w is not None and _base_min_w >= 12.0)
 
             def _top_sort_key(tc: UniversalCargoTensor):
@@ -1263,8 +1271,8 @@ class UnifiedSolver:
                     # TOP_FILL 上下文不允许 SIDE 侧放朝向（策略 allowed_contexts_for_side 不含 TOP_FILL）
                     if not is_door and getattr(to, "is_side", False):
                         continue
-                    if to.dx <= (strip_l + 1e-4) and to.dy <= (strip_w + 1e-4) and to.dz <= (rem_headroom + 1e-4):
-                        trx_c = max(1, int((strip_l + 1e-4) / to.dx))
+                    if to.dx <= (_eff_strip_l + 1e-4) and to.dy <= (strip_w + 1e-4) and to.dz <= (rem_headroom + 1e-4):
+                        trx_c = max(1, int((_eff_strip_l + 1e-4) / to.dx))
                         # 门区跨 SKU 补顶纵深匹配门禁：刚性大件若压在更深门墙上留出 >0.18m 死坑（如 0.68m 压在 0.98m 上），
                         # 且自身库存足以独立成墙，则不抢占该顶面，留待自身独立成墙并由更贴合的门封件零缝填满。
                         if (is_door
@@ -1287,7 +1295,7 @@ class UnifiedSolver:
                 cand_oris.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]), reverse=True)
                 for _, _, _, _, _, to in cand_oris:
                     if True:
-                        trx = max(1, int((strip_l + 1e-4) / to.dx))
+                        trx = max(1, int((_eff_strip_l + 1e-4) / to.dx))
                         tcy = max(1, int((strip_w + 1e-4) / to.dy))
                         tlz = max(1, int((rem_headroom + 1e-4) / to.dz))
                         if tc.max_stack_layers:
@@ -1304,10 +1312,47 @@ class UnifiedSolver:
                                     and strip_w >= 0.80
                                     and layer_cov < 0.35):
                                 continue
+                            # 若本层起始角 base_y 已被异色小件占据（如 0.50m 角落箱），自动将 Y 起点紧贴障碍物右边缘，
+                            # 避免整数网格 cy*to.dy 卡在中间造成 40cm 错位死缝与大底面刚性尾数漏装。
+                            y_origin = base_y
+                            eff_tcy = tcy
+                            _skip_protruding_side_fill = False
+                            if not is_door:
+                                _corner_obs_boxes = [
+                                    p for p in placements
+                                    if p["x"] < current_x + to.dx - 1e-3
+                                    and (p["x"] + p["dx"]) > current_x + 1e-3
+                                    and p["z"] < cur_h + to.dz - 1e-3
+                                    and (p["z"] + p["dz"]) > cur_h + 1e-3
+                                    and p["y"] <= base_y + to.dy - 1e-3
+                                    and (p["y"] + p["dy"]) > base_y + 1e-3
+                                ]
+                                if _corner_obs_boxes:
+                                    _cand_y0 = max(round(p["y"] + p["dy"], 4) for p in _corner_obs_boxes)
+                                    _obs_x1 = max(round(p["x"] + p["dx"], 4) for p in _corner_obs_boxes)
+                                    _rem_y_span = round(base_y + strip_w - _cand_y0, 4)
+                                    if _rem_y_span >= to.dy - 1e-4:
+                                        # 防止细长薄箱并排补窄缝时沿 +X 伸出前排障碍物前沿 >2cm 刺穿后半排大平顶，
+                                        # 保护后半排完整平顶给尚有余量的大底面刚性尾数。
+                                        if (to.dy < 0.25
+                                                and round(current_x + to.dx, 4) > round(_obs_x1 + 0.02, 4)
+                                                and round(current_x + _eff_strip_l - _obs_x1, 4) >= 0.38
+                                                and any(
+                                                    not getattr(oc, "is_elastic", False)
+                                                    and min(oc.length, oc.width) >= 0.40
+                                                    and 0 < remaining_qty.get(oc.sku_id, 0) <= 12
+                                                    for oc in top_pool
+                                                )):
+                                            _skip_protruding_side_fill = True
+                                        else:
+                                            y_origin = _cand_y0
+                                            eff_tcy = max(1, int((_rem_y_span + 1e-4) / to.dy))
+                            if _skip_protruding_side_fill:
+                                continue
                             t_pl = 0
                             for lz in range(tlz):
                                 for rx in range(trx):
-                                    for cy in range(tcy):
+                                    for cy in range(eff_tcy):
                                         if t_pl >= t_act or remaining_qty[tc.sku_id] <= 0:
                                             break
                                         tag_val = "DOOR_SEAL" if is_door else "TOP_FILL"
@@ -1315,7 +1360,7 @@ class UnifiedSolver:
                                         t_pos = {
                                             "sku_id": tc.sku_id,
                                             "x": round(current_x + rx * to.dx, 4),
-                                            "y": round(base_y + cy * to.dy, 4),
+                                            "y": round(y_origin + cy * to.dy, 4),
                                             "z": round(cur_h + lz * to.dz, 4),
                                             "dx": to.dx, "dy": to.dy, "dz": to.dz,
                                             "weight_kg": tc.weight_kg,
@@ -2349,7 +2394,7 @@ class UnifiedSolver:
         if not active_pool:
             return 0, step_idx
 
-        max_y_bound = round(self.cW - 0.004, 4)
+        max_y_bound = round(self.cW - 0.002, 4)
         max_z_bound = round(self.cH - 0.03, 4)
         rel_boxes = [
             p for p in placements
@@ -2518,7 +2563,7 @@ class UnifiedSolver:
         has_door_skus = bool(getattr(self, "_door_sku_ids", None))
         door_lock_x = float(getattr(self, "_door_lockout_x", self.cL) or self.cL)
         door_contiguous = bool(getattr(self, "_door_contiguous_mode", False))
-        max_y_bound = round(self.cW - 0.004, 4)
+        max_y_bound = round(self.cW - 0.002, 4)
         max_z_bound = round(self.cH - 0.03, 4)
         added_total = 0
 
@@ -2810,7 +2855,7 @@ class UnifiedSolver:
             decks.items(),
             key=lambda kv: -sum(p["dx"] * p["dy"] for p in kv[1]),
         )
-        for (in_door, zt), boxes in ordered_decks[:18]:
+        for (in_door, zt), boxes in ordered_decks[:32]:
             if deadline is not None and time.perf_counter() > deadline - 0.25:
                 break
             if in_door:
@@ -2833,8 +2878,21 @@ class UnifiedSolver:
             if not pool:
                 continue
 
-            # 刚性优先，其次按高度升序（扁箱易吃顶缝）
-            pool.sort(key=lambda c: (1 if getattr(c, "is_elastic", False) else 0, c.height, -c.volume_m3))
+            # 刚性优先，其次大底面刚性小尾数（难以塞入窄缝，如 min(L,W)>=0.40 且 rem<=12）优先于细长薄箱，
+            # 避免细长薄箱先占宽顶面或微悬挑卡死大底面刚性尾数；其余按高度升序（扁箱易吃顶缝）
+            pool.sort(
+                key=lambda c: (
+                    1 if getattr(c, "is_elastic", False) else 0,
+                    0 if (
+                        not in_door
+                        and not getattr(c, "is_elastic", False)
+                        and min(c.length, c.width) >= 0.40
+                        and 0 < remaining_qty.get(c.sku_id, 0) <= 12
+                    ) else 1,
+                    c.height,
+                    -c.volume_m3,
+                )
+            )
             deck_x0 = max(x_min_lim, round(min(p["x"] for p in boxes), 4))
             deck_x1 = min(x_max_lim, round(max(p["x"] + p["dx"] for p in boxes), 4))
             deck_y0 = max(0.0, round(min(p["y"] for p in boxes), 4))
@@ -2858,17 +2916,27 @@ class UnifiedSolver:
                     and (p["y"] + p["dy"]) > deck_y0 + 0.02
                     for p in placements
                 )
+                # 刚性件允许 <=10% 合法微悬挑（与 _has_sufficient_support(min_ratio=0.90) 严格对齐），
+                # 避免如 0.460m 刚性大底面尾数落在 0.422m 顶面（91.7% 支撑率）时被粗筛误杀。
+                _overhang_fac = (1.0 / 0.90) if not getattr(c, "is_elastic", False) else 1.0
                 oris = [
                     o for o in self._get_permitted_orientations(c)
                     if o.dz <= rem_h + 1e-4
-                    and o.dx <= (deck_x1 - deck_x0) + 1e-4
-                    and o.dy <= (deck_y1 - deck_y0) + 1e-4
+                    and o.dx <= (deck_x1 - deck_x0) * _overhang_fac + 1e-4
+                    and o.dy <= (deck_y1 - deck_y0) * _overhang_fac + 1e-4
                     and (
                         (2.0 * o.dx) / max(o.dz, 1e-6) >= 1.5 - 1e-4
                         or (has_fwd_wall and o.is_upright and not o.is_flat and not o.is_side)
                     )
                 ]
-                oris.sort(key=lambda oo: (1 if (2.0 * oo.dx) / max(oo.dz, 1e-6) >= 1.5 - 1e-4 else 0, -oo.dx, oo.dz), reverse=True)
+                _rem_c_qty = remaining_qty.get(c.sku_id, 0)
+                def _ori_deck_fit(oo) -> Tuple[int, int, float, float]:
+                    _self_s = 1 if (2.0 * oo.dx) / max(oo.dz, 1e-6) >= 1.5 - 1e-4 else 0
+                    _nx = max(1, int(((deck_x1 - deck_x0) + 1e-4) // oo.dx))
+                    _ny = max(1, int(((deck_y1 - deck_y0) + 1e-4) // oo.dy))
+                    _nz = min(c.max_stack_layers or 99, max(1, int((rem_h + 1e-4) // oo.dz)))
+                    return (_self_s, min(_rem_c_qty, _nx * _ny * _nz), -oo.dx, oo.dz)
+                oris.sort(key=_ori_deck_fit, reverse=True)
                 for o in oris:
                     if remaining_qty.get(c.sku_id, 0) <= 0:
                         break
@@ -2883,40 +2951,45 @@ class UnifiedSolver:
                         layer_ok = 0
                         for rx in range(nx_d):
                             if is_self_stable_o:
-                                cx = round(deck_x0 + rx * o.dx, 4)
-                                if cx + o.dx > x_max_lim + 1e-4:
-                                    break
+                                _cx_cands = [round(deck_x0 + rx * o.dx, 4)]
+                                if o.dx > (deck_x1 - deck_x0) + 1e-4 and rx == 0:
+                                    _cx_back = round(deck_x1 - o.dx, 4)
+                                    if _cx_back >= x_min_lim - 1e-4:
+                                        _cx_cands.append(_cx_back)
                             else:
                                 # 窄 dx 竖立件沿 -X 紧贴前墙 deck_x1 倒推落位，确保逐排前向接触支承
-                                cx = round(deck_x1 - (rx + 1) * o.dx, 4)
-                                if cx < deck_x0 - 1e-4:
-                                    break
-                            for cyi in range(ny_d):
-                                if remaining_qty.get(c.sku_id, 0) <= 0:
-                                    break
-                                cy = round(deck_y0 + cyi * o.dy, 4)
-                                if cy + o.dy > max_y_bound + 1e-4:
-                                    break
-                                cand = {
-                                    "sku_id": c.sku_id,
-                                    "x": cx, "y": cy, "z": cz,
-                                    "dx": o.dx, "dy": o.dy, "dz": o.dz,
-                                    "weight_kg": c.weight_kg,
-                                    "orientation": o.name,
-                                    "step": step_idx,
-                                    "tag": tag_v,
-                                    "context": ctx_v,
-                                }
-                                if (not self._violates_heavy_over_light(cand, placements)
-                                        and not self._violates_door_face_polish_guard(cand, placements)
-                                        and self._check_candidate_validity_with_reason(cand, placements)
-                                        and self._has_sufficient_support(cand, placements, min_ratio=min_sup)):
-                                    self._add_placement(cand, placements)
-                                    remaining_qty[c.sku_id] -= 1
-                                    step_idx += 1
-                                    added += 1
-                                    layer_ok += 1
-                                    zone_counts[z_key] = zone_counts.get(z_key, 0) + 1
+                                _cx_cands = [round(deck_x1 - (rx + 1) * o.dx, 4)]
+                            for cx in _cx_cands:
+                                if is_self_stable_o and cx + o.dx > x_max_lim + 1e-4:
+                                    continue
+                                if (not is_self_stable_o) and cx < deck_x0 - 1e-4:
+                                    continue
+                                for cyi in range(ny_d):
+                                    if remaining_qty.get(c.sku_id, 0) <= 0:
+                                        break
+                                    cy = round(deck_y0 + cyi * o.dy, 4)
+                                    if cy + o.dy > max_y_bound + 1e-4:
+                                        break
+                                    cand = {
+                                        "sku_id": c.sku_id,
+                                        "x": cx, "y": cy, "z": cz,
+                                        "dx": o.dx, "dy": o.dy, "dz": o.dz,
+                                        "weight_kg": c.weight_kg,
+                                        "orientation": o.name,
+                                        "step": step_idx,
+                                        "tag": tag_v,
+                                        "context": ctx_v,
+                                    }
+                                    if (not self._violates_heavy_over_light(cand, placements)
+                                            and not self._violates_door_face_polish_guard(cand, placements)
+                                            and self._check_candidate_validity_with_reason(cand, placements)
+                                            and self._has_sufficient_support(cand, placements, min_ratio=min_sup)):
+                                        self._add_placement(cand, placements)
+                                        remaining_qty[c.sku_id] -= 1
+                                        step_idx += 1
+                                        added += 1
+                                        layer_ok += 1
+                                        zone_counts[z_key] = zone_counts.get(z_key, 0) + 1
                         if layer_ok == 0:
                             break
         return added, step_idx
@@ -4098,6 +4171,31 @@ class UnifiedSolver:
                             if not pat_success:
                                 break
 
+                        # 侧壁地板裸露缝前置即时回填（先于顶面补顶）：
+                        # 若基础墙列在靠前壁（y -> cW）留出 >= 0.12m 裸露地板缝（例如 2.204m 留出 0.148m），
+                        # 必须在顶箱伸出遮挡或耗尽薄箱之前，立刻将可直放刚性薄箱贴壁填满地板缝。
+                        if pat_success and col_top_profiles and not is_door:
+                            _base_max_y = max(p_item[1] for p_item in col_top_profiles)
+                            if self.cW - _base_max_y >= 0.12:
+                                _pre_side_pool = [
+                                    c for c in (list(sku_group) + list(companion_pool))
+                                    if not getattr(c, "is_elastic", False) and remaining_qty.get(c.sku_id, 0) > 0
+                                ]
+                                if _pre_side_pool:
+                                    _pre_side_x1 = min(max_zone_x, round(pat_start_x + pat.flush_depth, 4))
+                                    _pre_s_add, step_idx = self._fill_exact_side_wall_strips(
+                                        x_min=pat_start_x,
+                                        x_max=_pre_side_x1,
+                                        pool=_pre_side_pool,
+                                        remaining_qty=remaining_qty,
+                                        placements=placements,
+                                        zone_counts=zone_counts,
+                                        step_idx=step_idx,
+                                        is_door=False,
+                                        deadline=deadline,
+                                    )
+                                    wall_items += _pre_s_add
+
                         # 墙顶层优先平铺（Layer-First Flat Decking）：
                         # 1) 先按基础列高从低到高拉平矮列（尽量对齐最高列高，消除柱形深坑）；
                         # 2) 合并相邻等高宽平面整片铺顶（保持同区域同 SKU 朝向一致）；
@@ -4967,11 +5065,29 @@ class UnifiedSolver:
             unplaced = [c for c in cargo_list if remaining_qty[c.sku_id] > 0]
             if not unplaced:
                 break
-            # Prioritize rigid non-elastic SKUs, especially those with 0 placements so far (like SKU-10)
+            # 首轮大件先行：因 PASS 4 外层按 X 升序扫锚点，若不分层会导致前排窄缝锚点先放细长薄箱并前伸刺穿后排大平顶；
+            # 首轮仅对 0 放置防饥饿件与大底面刚性小尾数（min(L,W)>=0.40, rem<=12）扫全柜大平顶，次轮起再放细长薄箱补缝。
+            if round_idx == 0:
+                _p4_priority_round = [
+                    c for c in unplaced
+                    if not getattr(c, 'is_elastic', False) and (
+                        remaining_qty[c.sku_id] == c.quantity_required
+                        or (min(c.length, c.width) >= 0.40 and remaining_qty[c.sku_id] <= 12)
+                    )
+                ]
+                if _p4_priority_round and len(_p4_priority_round) < len(unplaced):
+                    unplaced = _p4_priority_round
+            # Prioritize rigid non-elastic SKUs: 0-placed anti-starvation first, then bulky rigid tails
+            # (min(L,W)>=0.40, rem<=12, hard to squeeze into narrow slits after thin boxes fragment flat decks)
             unplaced.sort(
                 key=lambda c: (
                     0 if getattr(c, 'is_elastic', False) else 1,
                     1 if remaining_qty[c.sku_id] == c.quantity_required else 0,
+                    1 if (
+                        not getattr(c, 'is_elastic', False)
+                        and min(c.length, c.width) >= 0.40
+                        and 0 < remaining_qty[c.sku_id] <= 12
+                    ) else 0,
                     remaining_qty[c.sku_id] / max(1, c.quantity_required),
                     -c.volume_m3
                 ),
