@@ -238,8 +238,14 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             except Exception as exc:
                 self._saas_error(400, 'INVALID_INPUT', self._req_locale(user), detail=str(exc))
             return
-        self.send_response(404)
-        self.end_headers()
+        # 消费未读完的 POST 请求体后再返回 404 JSON，避免 Safari 等浏览器因 TCP RST 报 Load failed 无法触发回退
+        try:
+            _unread_len = int(self.headers.get('Content-Length') or 0)
+            if 0 < _unread_len <= MAX_BODY_BYTES:
+                self.rfile.read(_unread_len)
+        except Exception:
+            pass
+        self._send_json(404, {'success': False, 'code': 'NOT_FOUND', 'error': 'Not Found'})
 
     def end_headers(self):
         """Inject no-cache and CORS for all responses."""
@@ -1046,7 +1052,9 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                         solver = UnifiedSolver(container_spec)
                         _solve_options['progress_callback'] = (
                             lambda event: DEFAULT_LOADING_API.apply_progress_event(job_id, event))
-                        _solve_options['progress_single_trial'] = True
+                        # 快照协议已支持 trial 级 reset + generation 覆盖与最终对账，
+                        # 放开完整多 trial 择优，确保实时推演与标准同步模式求解质量 100% 一致。
+                        _solve_options['progress_single_trial'] = False
                         solution = solver.solve(
                             cargo_skus, mode=mode_str, seed=seed,
                             time_budget=time_budget, options=_solve_options,
@@ -1488,8 +1496,14 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                     pass
             return
 
-        self.send_response(404)
-        self.end_headers()
+        # 消费未读完的 POST 请求体后再返回 404 JSON，避免 Safari 等浏览器因 TCP RST 报 Load failed 无法触发回退
+        try:
+            _unread_len = int(self.headers.get('Content-Length') or 0)
+            if 0 < _unread_len <= MAX_BODY_BYTES:
+                self.rfile.read(_unread_len)
+        except Exception:
+            pass
+        self._send_json(404, {'success': False, 'code': 'NOT_FOUND', 'error': 'Not Found'})
 
     def log_message(self, format, *args):
         """Override to add timestamp prefix."""

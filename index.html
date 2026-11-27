@@ -2346,11 +2346,45 @@
   <script src="/frontend/src/visualizationCore.js"></script>
   <script src="/frontend/src/crossSectionSlicer.js"></script>
   <script src="/frontend/src/expertAnnotation.js"></script>
+  <script src="/frontend/src/issueAnnotator.js?v=4"></script>
   <script src="/frontend/src/manualEditor.js"></script>
   <script src="/frontend/src/orderPlannerStyles.js"></script>
   <script src="/frontend/src/orderPlannerRender.js"></script>
   <script src="/frontend/src/orderPlannerUI.js"></script>
   <script src="/frontend/src/orderPlanner.js"></script>
+  <style>body:not(.dev-mode) .dev-only{display:none !important;}</style>
+  <script>
+    (function () {
+      const KEY = 'aicivs_dev_mode';
+      function applyDevMode(enabled, notify) {
+        if (document.body) document.body.classList.toggle('dev-mode', Boolean(enabled));
+        try { localStorage.setItem(KEY, enabled ? '1' : '0'); } catch (_) {}
+        if (notify && typeof window.showToast === 'function') {
+          window.showToast(enabled ? '🔧 已开启内部研发模式（全部调试与勘误工具已显示）' : '✨ 已切换回商业洁净模式', 'info', '界面模式');
+        }
+      }
+      function initDevMode() {
+        const params = new URLSearchParams(window.location.search || '');
+        const q = params.get('dev');
+        let enabled = false;
+        if (q === '1' || q === 'true') enabled = true;
+        else if (q === '0' || q === 'false') enabled = false;
+        else { try { enabled = localStorage.getItem(KEY) === '1'; } catch (_) {} }
+        applyDevMode(enabled, false);
+      }
+      window.toggleDevMode = function (force) {
+        const cur = document.body && document.body.classList.contains('dev-mode');
+        applyDevMode(typeof force === 'boolean' ? force : !cur, true);
+      };
+      document.addEventListener('DOMContentLoaded', initDevMode);
+      window.addEventListener('keydown', function (e) {
+        if ((e.metaKey || e.ctrlKey) && e.shiftKey && String(e.key || '').toLowerCase() === 'd') {
+          e.preventDefault();
+          window.toggleDevMode();
+        }
+      });
+    })();
+  </script>
 </head>
 <body>
   <div id="webgl-container"></div>
@@ -2416,8 +2450,8 @@
         <button class="btn-action-pill secondary" id="btn-i18n-unit" onclick="window.I18N && window.I18N.toggleUnitSystem()" title="切换公英制单位 / Toggle Metric & Imperial">📏 m·kg</button>
         <button class="btn-action-pill secondary" id="btn-saas-account" onclick="window.SaasClient && window.SaasClient.openSmartModal()" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;" title="登录账号 / 查看套餐与配额">👤 登录 / 套餐配额</button>
 
-        <!-- Algorithm Model Generation Badge & Selector -->
-        <div class="model-gen-badge" id="hud-model-badge" title="切换求解算法内核版本（可在 3D 视图中直接对比效果）" style="gap:6px;">
+        <!-- Algorithm Model Generation Badge & Selector (Dev Only) -->
+        <div class="model-gen-badge dev-only" id="hud-model-badge" title="切换求解算法内核版本（可在 3D 视图中直接对比效果）" style="gap:6px;">
           <span style="display:inline-block; width:6px; height:6px; border-radius:50%; background:#6366f1; flex-shrink:0;"></span>
           <select id="hud-algo-select" style="background:transparent; border:none; color:inherit; font:inherit; font-weight:700; cursor:pointer; outline:none; padding-right:2px;">
             <option value="unified" style="color:#0f172a;">UnifiedSolver · 严格 A（生产）</option>
@@ -2425,14 +2459,14 @@
             <option value="proto_ems_flex6" style="color:#0f172a;">原型 · 双向EMS+混高块 (6向放开)</option>
           </select>
         </div>
-        <label title="实验：算柜过程中增量显示 placement；服务端未开启时自动回退" style="display:flex; align-items:center; gap:4px; font-size:10px; color:#475569; white-space:nowrap;">
+        <label class="dev-only" title="实验：算柜过程中增量显示 placement；服务端未开启时自动回退" style="display:flex; align-items:center; gap:4px; font-size:10px; color:#475569; white-space:nowrap;">
           <input type="checkbox" id="hud-progressive-toggle" style="accent-color:#0f766e;" />
           实时推演
         </label>
-        <span id="progressive-status" style="font-size:10px; color:#0f766e; white-space:nowrap;"></span>
+        <span class="dev-only" id="progressive-status" style="font-size:10px; color:#0f766e; white-space:nowrap;"></span>
 
-        <!-- Clean Cache Quick Action Icon Button -->
-        <button class="btn-header-icon" id="btn-clean-cache" onclick="clearAllAppCaches()" title="一键清理所有本地计算与状态缓存并重置">
+        <!-- Clean Cache Quick Action Icon Button (Dev Only) -->
+        <button class="btn-header-icon dev-only" id="btn-clean-cache" onclick="clearAllAppCaches()" title="一键清理所有本地计算与状态缓存并重置">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="1 4 1 10 7 10"></polyline>
             <polyline points="23 20 23 14 17 14"></polyline>
@@ -2440,12 +2474,12 @@
           </svg>
         </button>
 
-        <a href="/test_dashboard.html" target="_blank" class="btn-action-pill" id="btn-open-test-dashboard" style="background: linear-gradient(135deg, #059669 0%, #10b981 100%); color: #ffffff; text-decoration: none; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 4px 12px rgba(16,185,129,0.3);">
+        <a href="/test_dashboard.html" target="_blank" class="btn-action-pill dev-only" id="btn-open-test-dashboard" style="background: linear-gradient(135deg, #059669 0%, #10b981 100%); color: #ffffff; text-decoration: none; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 4px 12px rgba(16,185,129,0.3);">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
           <span style="font-weight: 700;">测试看板</span>
         </a>
 
-        <a href="/algorithm_space.html" target="_blank" class="btn-action-pill" id="btn-open-algo-space" style="background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%); color: #ffffff; text-decoration: none; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 4px 12px rgba(37,99,235,0.3);">
+        <a href="/algorithm_space.html" target="_blank" class="btn-action-pill dev-only" id="btn-open-algo-space" style="background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%); color: #ffffff; text-decoration: none; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 4px 12px rgba(37,99,235,0.3);">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
           <span style="font-weight: 700;">算法空间</span>
         </a>
@@ -2455,7 +2489,7 @@
           <span>货柜与货单配置</span>
         </button>
 
-        <button class="btn-action-pill secondary" id="btn-toggle-weights" onclick="toggleWeightsPanel()">
+        <button class="btn-action-pill secondary dev-only" id="btn-toggle-weights" onclick="toggleWeightsPanel()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
           <span>算法动态权重</span>
         </button>
@@ -2465,20 +2499,20 @@
           <span>3D 剖面透视</span>
         </button>
 
-        <button class="btn-action-pill secondary" id="btn-toggle-cavity" onclick="toggleCavityOverlay()" style="border-color: #dc2626; color: #b91c1c;" title="叠加显示未填满空腔：红色=封闭空洞，橙色=顶部开口">
+        <button class="btn-action-pill secondary dev-only" id="btn-toggle-cavity" onclick="toggleCavityOverlay()" style="border-color: #dc2626; color: #b91c1c;" title="叠加显示未填满空腔：红色=封闭空洞，橙色=顶部开口">
           <span>🕳️ 空洞可视化</span>
         </button>
 
-        <button class="btn-action-pill secondary" id="btn-toggle-health" onclick="togglePlanHealth()" style="border-color: #7c3aed; color: #6d28d9;" title="方案体检：墙体连续性/层平面度/聚集度/重心高度/门面平整/碎片化">
+        <button class="btn-action-pill secondary dev-only" id="btn-toggle-health" onclick="togglePlanHealth()" style="border-color: #7c3aed; color: #6d28d9;" title="方案体检：墙体连续性/层平面度/聚集度/重心高度/门面平整/碎片化">
           <span>🩺 方案体检</span>
         </button>
 
         <button class="btn-action-pill secondary" id="btn-manual-edit" onclick="toggleManualEdit()" style="border-color:#0d9488; color:#0f766e; font-weight:700;" title="人工微调箱子位置：选中后微调，保存时走独立验证器">✏️ 人工调整</button>
-        <button class="btn-action-pill secondary" id="btn-toggle-expert" onclick="toggleExpertPanel()" style="border-color: #f59e0b; color: #b45309; font-weight:700;">
+        <button class="btn-action-pill secondary dev-only" id="btn-toggle-expert" onclick="toggleExpertPanel()" style="border-color: #f59e0b; color: #b45309; font-weight:700;">
           <span>🥇 专家评审打标</span>
         </button>
 
-        <button class="btn-action-pill secondary" id="btn-toggle-studio" onclick="toggleStudioDrawer()">
+        <button class="btn-action-pill secondary dev-only" id="btn-toggle-studio" onclick="toggleStudioDrawer()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
           <span>渲染调优控制台</span>
         </button>
@@ -2830,7 +2864,7 @@
             <span style="font-size:9.5px; color:#059669; font-weight:700; background:#ecfdf5; padding:1px 6px; border-radius:4px; border:1px solid #a7f3d0;">吸顶常驻</span>
           </div>
           <div class="section-content-inner">
-            <div class="chip-grid-2">
+            <div class="chip-grid-2 dev-only">
               <button class="btn-chip active" id="btn-strat-cluster" onclick="setPackingStrategy('cluster')">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
                 <span>同品聚合+重力支撑</span>
@@ -2875,8 +2909,8 @@
               </div>
             </div>
 
-            <!-- 多方案对比：同一货单额外计算不同约束档位的备选，统一评分后对比 -->
-            <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px;">
+            <!-- 多方案对比：同一货单额外计算不同约束档位的备选，统一评分后对比 (Dev Only) -->
+            <div class="param-row dev-only" style="margin-top: 2px; padding: 6px 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px;">
               <div class="param-meta" style="margin-bottom: 4px;">
                 <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="8.5" y="14" width="7" height="7" rx="1"/></svg>
@@ -3227,6 +3261,12 @@
           <span id="txt-orientation-mode">真实贴图</span>
         </button>
 
+        <button class="btn-island-action dev-only" id="btn-issue-annotator" onclick="toggleIssueAnnotator()" title="打开 3D 问题点勘误标注台，点箱体或空腔插旗并一键复制勘误报告">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span>问题标注</span>
+          <span class="ia-badge" id="issue-pin-badge">0</span>
+        </button>
+
         <div class="screenshot-wrapper" id="screenshot-wrapper">
           <button class="btn-island-action" id="btn-screenshot" onclick="toggleScreenshotMenu(event)" title="截图选项：复制/下载 (纯3D 或 带UI)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
@@ -3276,7 +3316,7 @@
         <div class="anchor-chips-grid" id="anchor-chips-wrap"></div>
       </div>
 
-      <section class="error-log-panel interactive" id="error-log-panel" aria-live="polite" aria-label="开发错误日志">
+      <section class="error-log-panel interactive dev-only" id="error-log-panel" aria-live="polite" aria-label="开发错误日志">
         <div class="error-log-header" id="error-log-header" role="button" tabindex="0" aria-expanded="false">
           <span class="error-log-status">●</span>
           <span class="error-log-title">程序错误日志</span>
@@ -4867,7 +4907,7 @@
     // 旧版本缓存一律丢弃，防止"旧引擎结果冒充新结果"直接进入交付。
     const RESULT_SCHEMA_VERSION = 6;
     // 引擎/配置版本：求解器、门封、门区预留等变化必须手动 +1，旧缓存自动作废。
-    const RESULT_ENGINE_VERSION = 'STRICT_A_0.82';
+    const RESULT_ENGINE_VERSION = 'STRICT_A_2026_11_INDUSTRIAL_V10';
     const CACHED_LOADING_RESULT_KEY = '3D_AICIVS_CACHED_LOADING_RESULT_V47_PROVENANCE';
     // 清理历史契约的缓存键（旧结构结果不得再被读取）
     try {
@@ -6520,6 +6560,7 @@
       }
 
       controls = new THREE.OrbitControls(camera, renderer.domElement);
+      window.controls = controls;
       controls.enableDamping = true;
       controls.dampingFactor = 0.085; // 增强交互阻尼感，丝滑稳健
       controls.rotateSpeed = 0.85;
@@ -6527,8 +6568,8 @@
       controls.zoomSpeed = 1.0;
       controls.minZoom = 0.45;
       controls.maxZoom = 4.0;
-      controls.minPolarAngle = 0.03;
-      controls.maxPolarAngle = Math.PI / 2 - 0.015;
+      controls.minPolarAngle = 0.0001;
+      controls.maxPolarAngle = Math.PI / 2;
       controls.screenSpacePanning = true;
       controls.target.set(0, currentSpec.extH / 2, 0);
       controls.update();
@@ -6582,6 +6623,13 @@
 
       renderer.domElement.addEventListener('dblclick', (e) => handleBoxSelection(e));
       renderer.domElement.addEventListener('click', (e) => {
+        // -1. 3D 问题点勘误标注台：优先拦截点击以落点插旗（支持箱体与空腔）
+        if (window.issueAnnotator && window.issueAnnotator.isActive()) {
+          if (window.issueAnnotator.handleCanvasClick(e, mouse, raycaster)) {
+            return;
+          }
+        }
+
         // 0. 人工编辑模式：点击箱子直接选中，等待微调
         if (window.manualEditor && window.manualEditor.isActive()) {
           raycaster.setFromCamera(mouse, camera);
@@ -8048,16 +8096,23 @@
       if (!CONTAINER_SPECS[typeCode]) return;
       currentContainerType = typeCode;
       currentSpec = CONTAINER_SPECS[typeCode];
+      window.currentSpec = currentSpec;
 
       saveAppState();
 
-      const aspect = window.innerWidth / window.innerHeight;
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
       const frustumSize = currentSpec.cameraDist;
-      camera.left = -frustumSize * aspect / 2;
-      camera.right = frustumSize * aspect / 2;
-      camera.top = frustumSize / 2;
-      camera.bottom = -frustumSize / 2;
-      camera.updateProjectionMatrix();
+      if (orthoCamera) {
+        orthoCamera.left = -frustumSize * aspect / 2;
+        orthoCamera.right = frustumSize * aspect / 2;
+        orthoCamera.top = frustumSize / 2;
+        orthoCamera.bottom = -frustumSize / 2;
+        orthoCamera.updateProjectionMatrix();
+      }
+      if (perspectiveCamera) {
+        perspectiveCamera.aspect = aspect;
+        perspectiveCamera.updateProjectionMatrix();
+      }
       controls.target.set(0, currentSpec.extH / 2, 0);
       controls.update();
 
@@ -10149,6 +10204,17 @@
       if (label) label.textContent = cameraMode === 'perspective' ? '透视展示' : '正交工程';
     }
 
+    function syncOrthoFrustum() {
+      if (!orthoCamera || !currentSpec) return;
+      const aspect = window.innerWidth / Math.max(1, window.innerHeight);
+      const frustumSize = currentSpec.cameraDist;
+      orthoCamera.left = -frustumSize * aspect / 2;
+      orthoCamera.right = frustumSize * aspect / 2;
+      orthoCamera.top = frustumSize / 2;
+      orthoCamera.bottom = -frustumSize / 2;
+      orthoCamera.updateProjectionMatrix();
+    }
+
     window.setCameraProjection = function(mode, preset) {
       if (isPackingAnimating) {
         showToast('演示装柜中镜头自动跟随；可先在演示 HUD 关闭跟随', 'info', '装柜演示');
@@ -10161,6 +10227,8 @@
       if (nextMode === 'perspective') {
         perspectiveCamera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
         perspectiveCamera.updateProjectionMatrix();
+      } else {
+        syncOrthoFrustum();
       }
       window.camera = camera;
       if (controls) controls.object = camera;
@@ -10175,6 +10243,17 @@
         return;
       }
       currentCameraPreset = type || 'iso';
+      // 工程三视图（正视/侧视/俯视）自动使用严格正交投影，避免透视近大远小变形
+      if ((currentCameraPreset === 'front' || currentCameraPreset === 'side' || currentCameraPreset === 'top') && cameraMode !== 'ortho') {
+        cameraMode = 'ortho';
+        renderConfig.cameraMode = 'ortho';
+        camera = orthoCamera;
+        syncOrthoFrustum();
+        window.camera = camera;
+        if (controls) controls.object = camera;
+        applyViewMode();
+        updateCameraProjectionUI();
+      }
       document.querySelectorAll('.bottom-island .seg-btn').forEach(b => b.classList.remove('active'));
       const activeBtn = document.getElementById('btn-cam-' + currentCameraPreset);
       if (activeBtn) activeBtn.classList.add('active');
@@ -10184,13 +10263,13 @@
       if (cameraMode === 'perspective') {
         targetPos = getPerspectivePresetPosition(currentCameraPreset, targetLook);
       } else {
-        targetPos = new THREE.Vector3();
+        syncOrthoFrustum();
         switch (currentCameraPreset) {
-          case 'iso': targetPos.set(-20, 19.8, 20); break;
-          case 'front': targetPos.set(-30, currentSpec.extH / 2, 0); break;
-          case 'side': targetPos.set(0, currentSpec.extH / 2, 30); break;
-          case 'top': targetPos.set(0, 35, 0.01); break;
-          default: targetPos.set(-20, 19.8, 20); break;
+          case 'iso': targetPos = targetLook.clone().add(new THREE.Vector3(-20, 20, 20)); break;
+          case 'front': targetPos = targetLook.clone().add(new THREE.Vector3(-30, 0, 0)); break;
+          case 'side': targetPos = targetLook.clone().add(new THREE.Vector3(0, 0, 30)); break;
+          case 'top': targetPos = targetLook.clone().add(new THREE.Vector3(0, 35, 0.004)); break;
+          default: targetPos = targetLook.clone().add(new THREE.Vector3(-20, 20, 20)); break;
         }
       }
 
