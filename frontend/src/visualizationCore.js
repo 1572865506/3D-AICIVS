@@ -27,6 +27,7 @@
 
   // State
   let boxMeshes = [];
+  let palletMeshes = [];
   let hoveredBox = null;
   let cogIndicatorGroup = null;
   let showCoGIndicator = true;
@@ -35,6 +36,135 @@
   let slicingGroundMarkerMesh = null;
   let packageOrientationDisplayMode = root.BLK007F78 ? root.BLK007F78.DisplayMode.PHYSICAL : 'PHYSICAL';
   let orientationAssistLine = null;
+
+  // Pallet base shared materials & spec labels
+  const PALLET_SPEC_LABELS = {
+    EUR_EPAL: '欧标 EUR_EPAL',
+    US_GMA: '美标 US_GMA',
+    ISO_1100: '亚太 ISO_1100'
+  };
+  let palletWoodMaterial = null;
+  let palletBorderMaterial = null;
+  let palletHoverBorderMaterial = null;
+
+  function initPalletResources() {
+    const THREE = getTHREE();
+    if (!THREE || palletWoodMaterial) return;
+    palletWoodMaterial = new THREE.MeshStandardMaterial({
+      color: 0xc89b6e,
+      roughness: 0.78,
+      metalness: 0.04
+    });
+    palletBorderMaterial = new THREE.LineBasicMaterial({
+      color: 0x7c5329,
+      transparent: true,
+      opacity: 0.92
+    });
+    palletHoverBorderMaterial = new THREE.LineBasicMaterial({
+      color: 0xffeb3b,
+      transparent: true,
+      opacity: 1.0
+    });
+  }
+
+  function formatPalletSpecLabel(code) {
+    if (!code) return '工业托盘';
+    return PALLET_SPEC_LABELS[code] || String(code);
+  }
+
+  function createPalletBaseMesh(baseRecord, usableDim) {
+    const THREE = getTHREE();
+    if (!THREE || !baseRecord || !usableDim) return null;
+    initPalletResources();
+
+    const dx = Math.max(0.01, Number(baseRecord.dx || (baseRecord.scale && baseRecord.scale[0]) || 1.2));
+    const dy = Math.max(0.01, Number(baseRecord.dy || (baseRecord.scale && baseRecord.scale[1]) || 0.8));
+    const dz = Math.max(0.01, Number(baseRecord.dz || (baseRecord.scale && baseRecord.scale[2]) || 0.144));
+
+    let posX, posY, posZ, rawX, rawY, rawZ;
+    if (Array.isArray(baseRecord.position) && baseRecord.position.length >= 3) {
+      const cx = Number(baseRecord.position[0] || 0);
+      const cy = Number(baseRecord.position[1] || 0);
+      const cz = Number(baseRecord.position[2] || 0);
+      posX = usableDim.length / 2 - cx;
+      posY = -usableDim.height / 2 + cz;
+      posZ = -usableDim.width / 2 + cy;
+      rawX = cx - dx / 2;
+      rawZ = cy - dy / 2;
+      rawY = cz - dz / 2;
+    } else {
+      rawX = Number(baseRecord.x || 0);
+      rawZ = Number(baseRecord.y || 0);
+      rawY = Number(baseRecord.z || 0);
+      const pos = convertCanonicalToThree(rawX, rawZ, rawY, dx, dy, dz, usableDim);
+      posX = pos.posX;
+      posY = pos.posY;
+      posZ = pos.posZ;
+    }
+
+    const geomW = Math.max(0.01, dx - 0.002);
+    const geomH = dz;
+    const geomD = Math.max(0.01, dy - 0.002);
+    const geometry = new THREE.BoxGeometry(geomW, geomH, geomD);
+    const mesh = new THREE.Mesh(geometry, palletWoodMaterial);
+    mesh.position.set(posX, posY, posZ);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+
+    const edgesGeo = new THREE.EdgesGeometry(geometry);
+    const borderLine = new THREE.LineSegments(edgesGeo, palletBorderMaterial);
+    borderLine.name = 'palletBaseBorder';
+    mesh.add(borderLine);
+
+    const palletId = baseRecord.pallet_id || baseRecord.palletId || baseRecord.uuid || 'PLT';
+    const palletCode = baseRecord.pallet_code || baseRecord.palletCode || 'EUR_EPAL';
+    const specLabel = formatPalletSpecLabel(palletCode);
+
+    mesh.name = `pallet_base_${palletId}`;
+    mesh.userData = {
+      isPalletBase: true,
+      isCargoBox: false,
+      objectId: baseRecord.uuid || `pallet_base_${palletId}`,
+      palletId,
+      palletCode,
+      palletSpecLabel: specLabel,
+      dimensions: `${Math.round(dx * 1000)} × ${Math.round(dy * 1000)} × ${Math.round(dz * 1000)} mm`,
+      grossWeightKg: baseRecord.gross_weight_kg != null ? Number(baseRecord.gross_weight_kg) : null,
+      grossHeightM: baseRecord.gross_height_m != null ? Number(baseRecord.gross_height_m) : null,
+      rotated90: Boolean(baseRecord.rotated_90),
+      isHomogeneous: baseRecord.is_homogeneous !== false,
+      position: `X:${(rawX + dx / 2).toFixed(2)} Y:${(rawZ + dy / 2).toFixed(2)} Z:${(rawY + dz / 2).toFixed(2)}`,
+      rawX,
+      rawW: dx,
+      rawY,
+      rawH: dz,
+      rawZ,
+      rawD: dy,
+      maxX: rawX + dx,
+      borderLine,
+      palletBorderMaterial,
+      palletHoverBorderMaterial
+    };
+    return mesh;
+  }
+
+  function updatePalletizationHud(loadingResult) {
+    const itemEl = document.getElementById('kpi-pallet-item');
+    const badgeEl = document.getElementById('hud-pallet-badge');
+    if (!itemEl || !badgeEl) return;
+    const pal = loadingResult && loadingResult.metrics && loadingResult.metrics.palletization;
+    if (pal && pal.enabled) {
+      const code = pal.pallet_code || pal.palletCode || 'EUR_EPAL';
+      const count = pal.pallet_count != null
+        ? Number(pal.pallet_count)
+        : (Array.isArray(pal.pallet_bases) ? pal.pallet_bases.length : 0);
+      badgeEl.textContent = `🪵 ${formatPalletSpecLabel(code)} · ${count} 托`;
+      itemEl.style.display = '';
+    } else {
+      badgeEl.textContent = '';
+      itemEl.style.display = 'none';
+    }
+  }
 
   // Caches & Registries
   const skuMaterialRegistry = new Map();
@@ -564,6 +694,17 @@
       }
     });
 
+    if (palletMeshes && palletMeshes.length > 0) {
+      palletMeshes.forEach(pallet => {
+        let isVisible = true;
+        if (isSlicingActive) {
+          const palletMaxX = pallet.userData.maxX ?? (pallet.userData.rawX + pallet.userData.rawW);
+          if (palletMaxX > X_cut + 0.001) isVisible = false;
+        }
+        pallet.visible = isVisible;
+      });
+    }
+
     if (root.BLK007F78 && packageOrientationDisplayMode === root.BLK007F78.DisplayMode.ASSIST) {
       rebuildOrientationAssist();
     }
@@ -589,8 +730,19 @@
     if (containerGroup) containerGroup.add(cargoGroup);
     boxMeshes = [];
     root.boxMeshes = boxMeshes;
+    palletMeshes = [];
+    root.palletMeshes = palletMeshes;
 
     const cargoById = new Map(loadingResult.cargo.map(item => [item.id, item]));
+    const palletMetaList = (loadingResult.metrics && loadingResult.metrics.palletization && Array.isArray(loadingResult.metrics.palletization.pallet_bases))
+      ? loadingResult.metrics.palletization.pallet_bases
+      : [];
+    const palletMetaById = new Map();
+    palletMetaList.forEach(base => {
+      if (base && base.pallet_id) palletMetaById.set(String(base.pallet_id), base);
+    });
+    const renderedPalletIds = new Set();
+
     skuMaterialRegistry.clear();
     if (orientationMaterialCache) orientationMaterialCache.clear();
 
@@ -605,6 +757,22 @@
 
     if (root.BLK007D) {
       root.BLK007D.sceneObjects(loadingResult).forEach(object => {
+        if (object.metadata && object.metadata.isPalletBase === true) {
+          const pid = String(object.metadata.pallet_id || object.metadata.palletId || object.uuid);
+          const merged = Object.assign({}, palletMetaById.get(pid) || {}, object.metadata, {
+            uuid: object.uuid,
+            pallet_id: pid,
+            position: object.position,
+            scale: object.scale
+          });
+          const pMesh = createPalletBaseMesh(merged, usableDim);
+          if (pMesh) {
+            cargoGroup.add(pMesh);
+            palletMeshes.push(pMesh);
+            renderedPalletIds.add(pid);
+          }
+          return;
+        }
         const cargo = cargoById.get(object.uuid);
         if (!cargo) throw new Error(`Scene object has no cargo record: ${object.uuid}`);
         const skuItem = activeManifest.find(item => item.sku === object.metadata.sku);
@@ -664,6 +832,19 @@
         boxMeshes.push(mesh);
       });
     }
+
+    palletMetaList.forEach((base, idx) => {
+      if (!base) return;
+      const pid = String(base.pallet_id || `PLT_${idx + 1}`);
+      if (renderedPalletIds.has(pid)) return;
+      const pMesh = createPalletBaseMesh(base, usableDim);
+      if (pMesh) {
+        cargoGroup.add(pMesh);
+        palletMeshes.push(pMesh);
+        renderedPalletIds.add(pid);
+      }
+    });
+    updatePalletizationHud(loadingResult);
 
     rebuildOrientationAssist();
 
@@ -732,10 +913,13 @@
     if (cargoGroup) cargoGroup.clear();
     boxMeshes = [];
     root.boxMeshes = boxMeshes;
+    palletMeshes = [];
+    root.palletMeshes = palletMeshes;
     root.activePackingResult = null;
     root.activeLoadingResult = null;
     root.activeLoadingJobId = null;
     if (root.stateManager) root.stateManager.activePackingResult = null;
+    updatePalletizationHud(null);
 
     ['kpi-util', 'kpi-vol', 'kpi-count', 'kpi-weight'].forEach(id => {
       const el = document.getElementById(id);
@@ -746,6 +930,8 @@
   return {
     convertCanonicalToThree,
     getOrCreateFaceTextures,
+    createPalletBaseMesh,
+    updatePalletizationHud,
     attachOutlineStrokeToMesh,
     setMeshOutlineState,
     updateCoGIndicatorMesh,
@@ -760,6 +946,8 @@
     applyBackendLoadingResult,
     clearVisualization,
     get boxMeshes() { return boxMeshes; },
-    set boxMeshes(m) { boxMeshes = m; }
+    set boxMeshes(m) { boxMeshes = m; },
+    get palletMeshes() { return palletMeshes; },
+    set palletMeshes(m) { palletMeshes = m; }
   };
 });
