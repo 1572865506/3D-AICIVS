@@ -984,6 +984,34 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 self.wfile.write(json.dumps({'status': 'error', 'message': f'货单解析失败: {e}'}, ensure_ascii=False).encode('utf-8'))
             return
 
+        # 只读规则冲突预检：接收 {"manifest": [...], "container": {...}}，不触发求解
+        if path_only == '/api/v1/loading/precheck-rules':
+            try:
+                body = self._read_json_body(max_bytes=MAX_BODY_BYTES)
+            except ValueError as exc:
+                too_large = str(exc) == 'PAYLOAD_TOO_LARGE'
+                self._send_json(413 if too_large else 400, {
+                    'success': False,
+                    'code': 'PAYLOAD_TOO_LARGE' if too_large else 'INPUT_INVALID',
+                    'error': '请求体过大' if too_large else str(exc),
+                })
+                return
+            except Exception as exc:
+                self._send_json(400, {'success': False, 'code': 'INPUT_INVALID', 'error': str(exc)})
+                return
+            manifest = body.get('manifest') if 'manifest' in body else (body.get('cargo') or body.get('sku') or [])
+            if not isinstance(manifest, list):
+                self._send_json(400, {
+                    'success': False, 'code': 'INPUT_INVALID', 'error': 'manifest 必须为数组',
+                })
+                return
+            from backend.solver_v2.api.rule_conflict_inspector import inspect_manifest_rule_conflicts
+            report = inspect_manifest_rule_conflicts(
+                manifest, container=body.get('container') or body.get('containerSpec'),
+            )
+            self._send_json(200, {'success': True, **report})
+            return
+
         # 渐进式推演：后台 job，立即返回 job_id；进度走 /loading/{id}/progress。
         # 仅 opt-in，不改变原同步 /loading/jobs。
         if (path_only == '/api/v1/loading/jobs/progressive'
