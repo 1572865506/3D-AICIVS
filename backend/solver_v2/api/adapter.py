@@ -565,12 +565,18 @@ class InputNormalizer:
             forbidden_above_categories=tuple(CargoClass(str(v).upper()) for v in stack.get("forbiddenAboveCategories", ())),
             source=source(stack),
         )
+        _raw_kit_gid = placement.get("kitGroupId", placement.get("kit_group_id"))
+        _kit_group_id = str(_raw_kit_gid).strip() if _raw_kit_gid is not None and str(_raw_kit_gid).strip() else None
+        _raw_kit_qty = placement.get("kitUnitQty", placement.get("kit_unit_qty", 1))
+        _kit_unit_qty = max(1, int(_raw_kit_qty)) if _raw_kit_qty is not None else 1
         placement_policy = PlacementPolicy(
             source=source(placement),
             load_priority=int(placement.get("loadPriority", 0)),
             reduction_allowed=bool(placement.get("reductionAllowed", False)),
             minimum_quantity=int(placement.get("minimumQuantity", 0)),
             packing_roles=tuple(PackingRole(str(v).upper()) for v in placement.get("packingRoles", ("MAIN_WALL",))),
+            kit_group_id=_kit_group_id,
+            kit_unit_qty=_kit_unit_qty,
         )
         zone_policy = ZonePolicy(
             source=source(zone),
@@ -601,6 +607,21 @@ class InputNormalizer:
         _max_manual_lift_z_m = (
             max(0.0, float(_raw_manual_lift)) if _raw_manual_lift is not None else None
         )
+        _raw_seg_tag = handling.get("segregationTag", handling.get("segregation_tag"))
+        _seg_tag = (
+            str(_raw_seg_tag).strip().upper()
+            if _raw_seg_tag is not None and str(_raw_seg_tag).strip()
+            else None
+        )
+        _raw_incomp = handling.get("incompatibleTags", handling.get("incompatible_tags", ()))
+        if isinstance(_raw_incomp, str):
+            _incomp_tags = tuple(t.strip().upper() for t in _raw_incomp.split(",") if t.strip())
+        else:
+            _incomp_tags = tuple(
+                str(t).strip().upper() for t in (_raw_incomp or ()) if str(t).strip()
+            )
+        _raw_min_sep = handling.get("minSeparationM", handling.get("min_separation_m", 0.05))
+        _min_sep_m = max(0.0, float(_raw_min_sep)) if _raw_min_sep is not None else 0.05
         return CargoProfile(
             geometry_policy=GeometryPolicy(
                 source=source(geometry),
@@ -620,6 +641,9 @@ class InputNormalizer:
                 fragile=bool(handling.get("fragile", False)),
                 special_instructions=tuple(str(v) for v in handling.get("specialInstructions", ())),
                 max_manual_lift_z_m=_max_manual_lift_z_m,
+                segregation_tag=_seg_tag,
+                incompatible_tags=_incomp_tags,
+                min_separation_m=_min_sep_m,
             ),
             source_audit=tuple(source_audit),
         )
@@ -820,7 +844,7 @@ class InputAdapter:
             stack_policy = profile.stack_policy if profile is not None else InputNormalizer.parse_stacking_policy(policy_src)
             cargo_class = InputNormalizer.classify_cargo_class(name, req_text, box, weight_kg)
 
-            # M2 工艺公差与作业安全扁平字段解析（仅在显式提供时合成或补充 CargoProfile，默认零影响）
+            # M2/M3 工艺公差、作业安全、齐套绑定与货物隔离扁平字段解析（仅在显式提供时合成或补充 CargoProfile，默认零影响）
             _flat_bulge = next(
                 (v for v in (item.get("bulgeXyM"), item.get("bulge_xy_m"), src.get("bulgeXyM"), src.get("bulge_xy_m")) if v is not None),
                 None,
@@ -829,12 +853,63 @@ class InputAdapter:
                 (v for v in (item.get("maxManualLiftZM"), item.get("max_manual_lift_z_m"), src.get("maxManualLiftZM"), src.get("max_manual_lift_z_m")) if v is not None),
                 None,
             )
-            if _flat_bulge is not None or _flat_manual_lift is not None:
+            _flat_kit_gid = next(
+                (v for v in (item.get("kitGroupId"), item.get("kit_group_id"), src.get("kitGroupId"), src.get("kit_group_id")) if v is not None and str(v).strip()),
+                None,
+            )
+            _flat_kit_qty = next(
+                (v for v in (item.get("kitUnitQty"), item.get("kit_unit_qty"), src.get("kitUnitQty"), src.get("kit_unit_qty")) if v is not None),
+                None,
+            )
+            _flat_seg_tag = next(
+                (v for v in (item.get("segregationTag"), item.get("segregation_tag"), src.get("segregationTag"), src.get("segregation_tag")) if v is not None and str(v).strip()),
+                None,
+            )
+            _flat_incomp = next(
+                (v for v in (item.get("incompatibleTags"), item.get("incompatible_tags"), src.get("incompatibleTags"), src.get("incompatible_tags")) if v is not None),
+                None,
+            )
+            _flat_min_sep = next(
+                (v for v in (item.get("minSeparationM"), item.get("min_separation_m"), src.get("minSeparationM"), src.get("min_separation_m")) if v is not None),
+                None,
+            )
+            _has_m2_m3_flat = any(
+                v is not None
+                for v in (
+                    _flat_bulge,
+                    _flat_manual_lift,
+                    _flat_kit_gid,
+                    _flat_kit_qty,
+                    _flat_seg_tag,
+                    _flat_incomp,
+                    _flat_min_sep,
+                )
+            )
+            if _has_m2_m3_flat:
                 _bulge_val = max(0.0, float(_flat_bulge)) if _flat_bulge is not None else (
                     profile.geometry_policy.bulge_xy_m if profile is not None else 0.0
                 )
                 _lift_val = max(0.0, float(_flat_manual_lift)) if _flat_manual_lift is not None else (
                     profile.handling_policy.max_manual_lift_z_m if profile is not None else None
+                )
+                _kit_gid_val = str(_flat_kit_gid).strip() if _flat_kit_gid is not None else (
+                    profile.placement_policy.kit_group_id if profile is not None else None
+                )
+                _kit_qty_val = max(1, int(_flat_kit_qty)) if _flat_kit_qty is not None else (
+                    profile.placement_policy.kit_unit_qty if profile is not None else 1
+                )
+                _seg_tag_val = str(_flat_seg_tag).strip().upper() if _flat_seg_tag is not None else (
+                    profile.handling_policy.segregation_tag if profile is not None else None
+                )
+                if _flat_incomp is not None:
+                    if isinstance(_flat_incomp, str):
+                        _incomp_val = tuple(t.strip().upper() for t in _flat_incomp.split(",") if t.strip())
+                    else:
+                        _incomp_val = tuple(str(t).strip().upper() for t in _flat_incomp if str(t).strip())
+                else:
+                    _incomp_val = profile.handling_policy.incompatible_tags if profile is not None else ()
+                _min_sep_val = max(0.0, float(_flat_min_sep)) if _flat_min_sep is not None else (
+                    profile.handling_policy.min_separation_m if profile is not None else 0.05
                 )
                 if profile is None:
                     profile = CargoProfile(
@@ -843,10 +918,21 @@ class InputAdapter:
                             bulge_xy_m=_bulge_val,
                         ),
                         orientation_policy=ori_policy,
+                        placement_policy=PlacementPolicy(
+                            source=PolicySource.USER_DEFINED if (_flat_kit_gid is not None or _flat_kit_qty is not None) else PolicySource.DEFAULT,
+                            reduction_allowed=is_elastic,
+                            minimum_quantity=min_qty,
+                            packing_roles=roles,
+                            kit_group_id=_kit_gid_val,
+                            kit_unit_qty=_kit_qty_val,
+                        ),
                         stack_policy=stack_policy,
                         handling_policy=HandlingPolicy(
-                            source=PolicySource.USER_DEFINED if _flat_manual_lift is not None else PolicySource.DEFAULT,
+                            source=PolicySource.USER_DEFINED if (_flat_manual_lift is not None or _flat_seg_tag is not None or _flat_incomp is not None) else PolicySource.DEFAULT,
                             max_manual_lift_z_m=_lift_val,
+                            segregation_tag=_seg_tag_val,
+                            incompatible_tags=_incomp_val,
+                            min_separation_m=_min_sep_val,
                         ),
                     )
                 else:
@@ -857,7 +943,15 @@ class InputAdapter:
                             bulge_xy_m=_bulge_val if profile.geometry_policy.bulge_xy_m == 0.0 else profile.geometry_policy.bulge_xy_m,
                         ),
                         orientation_policy=profile.orientation_policy,
-                        placement_policy=profile.placement_policy,
+                        placement_policy=PlacementPolicy(
+                            source=profile.placement_policy.source,
+                            load_priority=profile.placement_policy.load_priority,
+                            reduction_allowed=profile.placement_policy.reduction_allowed,
+                            minimum_quantity=profile.placement_policy.minimum_quantity,
+                            packing_roles=profile.placement_policy.packing_roles,
+                            kit_group_id=_kit_gid_val if profile.placement_policy.kit_group_id is None else profile.placement_policy.kit_group_id,
+                            kit_unit_qty=_kit_qty_val if profile.placement_policy.kit_unit_qty == 1 else profile.placement_policy.kit_unit_qty,
+                        ),
                         stack_policy=profile.stack_policy,
                         compression_policy=profile.compression_policy,
                         stability_policy=profile.stability_policy,
@@ -869,6 +963,9 @@ class InputAdapter:
                             fragile=profile.handling_policy.fragile,
                             special_instructions=profile.handling_policy.special_instructions,
                             max_manual_lift_z_m=_lift_val if profile.handling_policy.max_manual_lift_z_m is None else profile.handling_policy.max_manual_lift_z_m,
+                            segregation_tag=_seg_tag_val if profile.handling_policy.segregation_tag is None else profile.handling_policy.segregation_tag,
+                            incompatible_tags=_incomp_val if not profile.handling_policy.incompatible_tags else profile.handling_policy.incompatible_tags,
+                            min_separation_m=_min_sep_val if _flat_min_sep is not None else profile.handling_policy.min_separation_m,
                         ),
                         source_audit=profile.source_audit,
                     )

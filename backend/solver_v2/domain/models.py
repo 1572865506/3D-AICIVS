@@ -281,6 +281,9 @@ class PlacementPolicy:
     reduction_allowed: bool = False
     minimum_quantity: int = 0
     packing_roles: Tuple[PackingRole, ...] = (PackingRole.MAIN_WALL,)
+    # M3 齐套绑定：同一 kit_group_id 的 SKU 按 kit_unit_qty 比例成套配额，默认 None/1 不启用
+    kit_group_id: Optional[str] = None
+    kit_unit_qty: int = 1
 
 
 @dataclass(frozen=True)
@@ -335,6 +338,10 @@ class HandlingPolicy:
     special_instructions: Tuple[str, ...] = ()
     # 重箱人工举高上限（箱底 Z 坐标最大值，m），默认 None 不限制
     max_manual_lift_z_m: Optional[float] = None
+    # M3 货物隔离：隔离标签、互斥标签集合与最小隔离净距（m），默认关闭
+    segregation_tag: Optional[str] = None
+    incompatible_tags: Tuple[str, ...] = ()
+    min_separation_m: float = 0.05
 
 
 @dataclass(frozen=True)
