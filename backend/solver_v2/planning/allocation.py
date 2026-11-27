@@ -60,15 +60,104 @@ def clone_with_quantity(sku: CargoSKU, qty: int) -> CargoSKU:
     return replace(sku, quantity=quantity)
 
 
+def get_kit_binding(sku: CargoSKU) -> Tuple[Optional[str], int]:
+    """读取 SKU 的齐套绑定配置 (kit_group_id, kit_unit_qty)；未配置时返回 (None, 1)。"""
+    profile = getattr(sku, "cargo_profile", None)
+    placement_policy = getattr(profile, "placement_policy", None) if profile is not None else None
+    if placement_policy is None:
+        return None, 1
+    gid = getattr(placement_policy, "kit_group_id", None)
+    if gid is None or not str(gid).strip():
+        return None, 1
+    raw_unit = getattr(placement_policy, "kit_unit_qty", 1)
+    unit_qty = max(1, int(raw_unit)) if raw_unit is not None else 1
+    return str(gid).strip(), unit_qty
+
+
+def align_kit_quantities(
+    cargo_list: Sequence[CargoSKU],
+    quantities: Mapping[str, int],
+) -> Tuple[Dict[str, int], Dict[str, int], List[str]]:
+    """按齐套绑定比例协同对齐各 SKU 目标配额，绝不拆出半套废货。
+
+    规则：
+        对同一 kit_group_id 的成员，按最小可成套倍数
+        K = min(avail_i // kit_unit_qty_i) 计算目标配额 target_i = K * kit_unit_qty_i；
+        未成套余量 leftover_i = avail_i - target_i 显式返回至 unplaced，并生成中文建议。
+    返回：
+        (aligned_quantities, unplaced_leftovers, suggestions)
+    """
+    aligned: Dict[str, int] = {
+        sku.sku_id: max(0, int(quantities.get(sku.sku_id, 0) or 0))
+        for sku in cargo_list
+    }
+    groups: Dict[str, List[Tuple[CargoSKU, int]]] = {}
+    for sku in cargo_list:
+        gid, unit_qty = get_kit_binding(sku)
+        if gid is not None:
+            groups.setdefault(gid, []).append((sku, unit_qty))
+
+    if not groups:
+        return aligned, {}, []
+
+    unplaced: Dict[str, int] = {}
+    suggestions: List[str] = []
+    for gid in sorted(groups.keys()):
+        members = groups[gid]
+        k_sets = min(
+            max(0, int(quantities.get(sku.sku_id, 0) or 0)) // unit_qty
+            for sku, unit_qty in members
+        )
+        leftover_parts: List[str] = []
+        for sku, unit_qty in members:
+            avail = max(0, int(quantities.get(sku.sku_id, 0) or 0))
+            target = k_sets * unit_qty
+            aligned[sku.sku_id] = target
+            leftover = avail - target
+            if leftover > 0:
+                unplaced[sku.sku_id] = leftover
+                leftover_parts.append(f"{sku.sku_id} 余 {leftover} 件（单套需 {unit_qty} 件）")
+        if leftover_parts:
+            ratio_desc = ":".join(f"{sku.sku_id}×{u}" for sku, u in members)
+            suggestions.append(
+                f"齐套组 {gid}（比例 {ratio_desc}）按最大整套数对齐为 {k_sets} 套，"
+                f"未成套余量暂不装柜以避免半套废货：{'、'.join(leftover_parts)}；"
+                f"建议补齐缺口件数或单独发运。"
+            )
+    return aligned, unplaced, suggestions
+
+
+def align_kit_manifest(
+    cargo_list: Sequence[CargoSKU],
+) -> Tuple[List[CargoSKU], Dict[str, int], List[str]]:
+    """对单柜/多柜货单执行齐套比例对齐，返回对齐后的 CargoSKU 列表、未成套余量与中文建议。"""
+    qmap = quantity_map(cargo_list)
+    aligned, unplaced, suggestions = align_kit_quantities(cargo_list, qmap)
+    if not unplaced:
+        return list(cargo_list), {}, []
+    out: List[CargoSKU] = []
+    for sku in cargo_list:
+        target = int(aligned.get(sku.sku_id, 0) or 0)
+        if target != int(sku.quantity.required):
+            out.append(clone_with_quantity(sku, target))
+        else:
+            out.append(sku)
+    return out, unplaced, suggestions
+
+
 def manifest_for_quantities(
     cargo_list: Sequence[CargoSKU],
     quantities: Mapping[str, int],
     prioritize_rigid: bool = True,
+    align_kits: bool = True,
 ) -> List[CargoSKU]:
-    """把数量映射还原成 CargoSKU 子清单；默认刚性件排在弹性件之前。"""
+    """把数量映射还原成 CargoSKU 子清单；默认刚性件排在弹性件之前，启用齐套时按整套对齐。"""
+    effective_quantities: Mapping[str, int] = quantities
+    if align_kits:
+        effective_quantities, _, _ = align_kit_quantities(cargo_list, quantities)
     out: List[CargoSKU] = []
     for sku in cargo_list:
-        qty = int(quantities.get(sku.sku_id, 0) or 0)
+        qty = int(effective_quantities.get(sku.sku_id, 0) or 0)
         if qty > 0:
             out.append(clone_with_quantity(sku, qty))
     if prioritize_rigid:

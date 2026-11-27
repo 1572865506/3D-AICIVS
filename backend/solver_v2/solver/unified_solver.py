@@ -265,7 +265,18 @@ class UnifiedSolver:
             )
         self.cL = round(self.container.Lx, 4)
         self.cW = round(self.container.Ly, 4)
-        self.cH = round(self.container.Lz, 4)
+        _top_clearance = max(0.0, float(getattr(self.container, "top_forklift_clearance_m", 0.0) or 0.0))
+        self._top_forklift_clearance_m = _top_clearance
+        self.effective_cH = round(max(0.0, self.container.Lz - _top_clearance), 4)
+        self.cH = self.effective_cH
+        self._has_any_bulge = False
+        self._max_bulge_half_m = 0.0
+        self._bulge_half_by_sku: Dict[str, float] = {}
+        self._has_any_segregation = False
+        self._max_segregation_sep_m = 0.0
+        self._segregation_by_sku: Dict[str, Tuple[Optional[str], frozenset, float]] = {}
+        self._kit_unplaced: Dict[str, int] = {}
+        self._kit_suggestions: List[str] = []
         self.composite_builder = CompositeStripBuilder()
         self.pattern_engine = WidthPatternEngine(
             container_width=self.cW,
@@ -329,7 +340,16 @@ class UnifiedSolver:
             # 易碎件：含玻璃但可承压（仅标记）/ 不可承压（由 max_bearing_kg=0 或
             # allow_stacking_on_top=False 强制）。此处携带标记，供诊断与预检使用。
             _hp = getattr(getattr(s, "cargo_profile", None), "handling_policy", None)
+            _gp = getattr(getattr(s, "cargo_profile", None), "geometry_policy", None)
+            _pp = getattr(getattr(s, "cargo_profile", None), "placement_policy", None)
             setattr(tensor_list[-1], "fragile", bool(getattr(_hp, "fragile", False)))
+            setattr(tensor_list[-1], "max_manual_lift_z_m", getattr(_hp, "max_manual_lift_z_m", None))
+            setattr(tensor_list[-1], "bulge_xy_m", max(0.0, float(getattr(_gp, "bulge_xy_m", 0.0) or 0.0)))
+            setattr(tensor_list[-1], "segregation_tag", getattr(_hp, "segregation_tag", None))
+            setattr(tensor_list[-1], "incompatible_tags", tuple(getattr(_hp, "incompatible_tags", ()) or ()))
+            setattr(tensor_list[-1], "min_separation_m", max(0.0, float(getattr(_hp, "min_separation_m", 0.05) if _hp is not None else 0.05)))
+            setattr(tensor_list[-1], "kit_group_id", getattr(_pp, "kit_group_id", None))
+            setattr(tensor_list[-1], "kit_unit_qty", max(1, int(getattr(_pp, "kit_unit_qty", 1) or 1)))
             setattr(tensor_list[-1], "unload_stop", getattr(s, "unload_stop", None))
             setattr(tensor_list[-1], "min_support_ratio",
                     float(getattr(s.stacking_policy, "min_support_ratio", 0.70) or 0.70))
@@ -404,6 +424,17 @@ class UnifiedSolver:
                 validation_result=val_result,
                 telemetry=SolverTelemetry(runtime_ms=0.0),
             )
+
+        # M3 齐套绑定配额协同：若货单包含 kit_group_id，按最小整套数对齐目标配额，避免半套废货；
+        # 未启用齐套时 O(N) 快速跳过，零开销零回归。
+        self._kit_unplaced = {}
+        self._kit_suggestions = []
+        if any(
+            getattr(getattr(getattr(s, "cargo_profile", None), "placement_policy", None), "kit_group_id", None)
+            for s in cargo_list
+        ):
+            from backend.solver_v2.planning.allocation import align_kit_manifest
+            cargo_list, self._kit_unplaced, self._kit_suggestions = align_kit_manifest(cargo_list)
 
         tensor_cargo_list = self._convert_cargo_skus_to_tensors(cargo_list)
         # 原型算法对比路由（仅当前端/脚本显式指定 algorithm_mode 时分流，默认走生产 UnifiedSolver）
@@ -514,6 +545,46 @@ class UnifiedSolver:
             # 先装终点站（站序降序）
             cargo_list = sorted(cargo_list, key=lambda c: (-(getattr(c, "unload_stop", None) or 0), c.sku_id))
             tensor_cargo_list = self._convert_cargo_skus_to_tensors(cargo_list)
+
+        # M2 工业工艺公差与人因安全参数初始化（默认全关，零回归开销）
+        _opts = options or {}
+        _eu_us_compliance = bool(_opts.get("eu_us_compliance", False)) or str(
+            _opts.get("compliance_profile", "") or ""
+        ).upper() in ("EU_US", "OSHA_NIOSH", "EU", "US")
+        _opt_lift_z = _opts.get("max_manual_lift_z_m")
+        _lift_weight_thr = float(_opts.get("manual_lift_weight_threshold_kg", 15.0) or 15.0)
+        if _eu_us_compliance or _opt_lift_z is not None:
+            _default_lift_z = float(_opt_lift_z) if _opt_lift_z is not None else 1.50
+            for _t in tensor_cargo_list:
+                if getattr(_t, "max_manual_lift_z_m", None) is None:
+                    if _opt_lift_z is not None or float(getattr(_t, "weight_kg", 0.0) or 0.0) >= _lift_weight_thr:
+                        setattr(_t, "max_manual_lift_z_m", _default_lift_z)
+        self._bulge_half_by_sku = {
+            _t.sku_id: max(0.0, float(getattr(_t, "bulge_xy_m", 0.0) or 0.0)) * 0.5
+            for _t in tensor_cargo_list
+            if float(getattr(_t, "bulge_xy_m", 0.0) or 0.0) > 1e-9
+        }
+        self._has_any_bulge = bool(self._bulge_half_by_sku)
+        self._max_bulge_half_m = max(self._bulge_half_by_sku.values(), default=0.0)
+
+        # M3 货物隔离索引初始化（无 incompatible_tags 时 O(1) 跳过，零开销）
+        self._segregation_by_sku = {}
+        _has_incomp = False
+        for _t in tensor_cargo_list:
+            _stag = getattr(_t, "segregation_tag", None)
+            _incomp_raw = tuple(getattr(_t, "incompatible_tags", ()) or ())
+            if _stag is not None or _incomp_raw:
+                _incomp_set = frozenset(str(x).strip().upper() for x in _incomp_raw if str(x).strip())
+                _stag_norm = str(_stag).strip().upper() if _stag is not None and str(_stag).strip() else None
+                _sep_m = max(0.0, float(getattr(_t, "min_separation_m", 0.05) or 0.0))
+                self._segregation_by_sku[_t.sku_id] = (_stag_norm, _incomp_set, _sep_m)
+                if _incomp_set:
+                    _has_incomp = True
+        self._has_any_segregation = _has_incomp
+        self._max_segregation_sep_m = (
+            max((sep for _, _, sep in self._segregation_by_sku.values()), default=0.0)
+            if _has_incomp else 0.0
+        )
 
         trials = [
             {"name": "BALANCED_WALL", "volume_weight": 0.6, "density_weight": 0.4, "min_sec_vol": 0.40},
@@ -795,12 +866,17 @@ class UnifiedSolver:
                 print(f"[SOLVER] candidate collection skipped: {exc}")
                 self._candidate_plans = []
 
+        _kit_leftover_cnt = sum(getattr(self, "_kit_unplaced", {}).values())
+        _effective_unplaced_cnt = unplaced_cnt + _kit_leftover_cnt
+        _final_status = "SUCCESS" if (val_result.is_valid and _effective_unplaced_cnt == 0) else (
+            "VALID_PARTIAL" if val_result.is_valid else "INVALID"
+        )
         return SolverSolution(
-            status=status,
+            status=_final_status,
             container=self.container,
             placements=final_placements,
             placed_count=placed_cnt,
-            unplaced_count=unplaced_cnt,
+            unplaced_count=_effective_unplaced_cnt,
             volume_utilization_pct=util_pct,
             total_weight_kg=total_weight,
             validation_result=val_result,
@@ -5982,16 +6058,55 @@ class UnifiedSolver:
 
     def _has_collision(self, cand: Dict, placements: Optional[List[Dict]] = None) -> bool:
         eps = 1e-4
+        eff_cH = getattr(self, "effective_cH", self.cH)
         cx0, cx1 = cand["x"] + eps, cand["x"] + cand["dx"] - eps
         cy0, cy1 = cand["y"] + eps, cand["y"] + cand["dy"] - eps
         cz0, cz1 = cand["z"] + eps, cand["z"] + cand["dz"] - eps
 
-        if cx1 > self.cL + eps or cy1 > self.cW + eps or cz1 > self.cH + eps:
+        if cx1 > self.cL + eps or cy1 > self.cW + eps or cz1 > eff_cH + eps:
             self._record_rejection("OUT_OF_CONTAINER")
             return True
         if cx0 < -eps or cy0 < -eps or cz0 < -eps:
             self._record_rejection("OUT_OF_CONTAINER")
             return True
+
+        _has_bulge = bool(getattr(self, "_has_any_bulge", False))
+        if _has_bulge:
+            _bulge_map = getattr(self, "_bulge_half_by_sku", {})
+            h_cand = float(_bulge_map.get(cand.get("sku_id"), 0.0))
+            bx0, bx1 = cand["x"] - h_cand + eps, cand["x"] + cand["dx"] + h_cand - eps
+            by0, by1 = cand["y"] - h_cand + eps, cand["y"] + cand["dy"] + h_cand - eps
+            if getattr(self, "_spatial_idx", None) is not None and len(self._spatial_idx) > 0:
+                cand_aabb = AABB(
+                    min_x=cand["x"],
+                    min_y=cand["y"],
+                    min_z=cand["z"],
+                    max_x=round(cand["x"] + cand["dx"], 4),
+                    max_y=round(cand["y"] + cand["dy"], 4),
+                    max_z=round(cand["z"] + cand["dz"], 4),
+                )
+                expand = h_cand + float(getattr(self, "_max_bulge_half_m", 0.0)) + eps
+                for cid in self._spatial_idx.query_candidate_ids(cand_aabb, expand_eps=expand):
+                    item = self._spatial_idx.get_item(cid)
+                    if item is None or item.data is None:
+                        continue
+                    p = item.data
+                    h_p = float(_bulge_map.get(p.get("sku_id"), 0.0))
+                    if (bx0 < p["x"] + p["dx"] + h_p and bx1 > p["x"] - h_p and
+                        by0 < p["y"] + p["dy"] + h_p and by1 > p["y"] - h_p and
+                        cz0 < p["z"] + p["dz"] and cz1 > p["z"]):
+                        self._record_rejection("COLLISION")
+                        return True
+                return False
+            if placements is not None:
+                for p in placements:
+                    h_p = float(_bulge_map.get(p.get("sku_id"), 0.0))
+                    if (bx0 < p["x"] + p["dx"] + h_p and bx1 > p["x"] - h_p and
+                        by0 < p["y"] + p["dy"] + h_p and by1 > p["y"] - h_p and
+                        cz0 < p["z"] + p["dz"] and cz1 > p["z"]):
+                        self._record_rejection("COLLISION")
+                        return True
+            return False
 
         if getattr(self, "_spatial_idx", None) is not None and len(self._spatial_idx) > 0:
             cand_aabb = AABB(
@@ -6464,8 +6579,20 @@ class UnifiedSolver:
                 self._record_rejection("PAYLOAD_LIMIT_EXCEEDED")
                 return False
 
+        # 1.5 M3 货物隔离前置检查（覆盖 PASS1 等直接调用 _check_placement_constraints 的路径）
+        if getattr(self, "_has_any_segregation", False):
+            if not self._check_segregation_constraints(cand, placements):
+                self._record_rejection("INCOMPATIBLE_NEIGHBOR")
+                return False
+
         if not c_sku:
             return True
+
+        # 1.6 M2 重箱人工举高上限检查
+        _max_lift_z = getattr(c_sku, "max_manual_lift_z_m", None)
+        if _max_lift_z is not None and cand["z"] > _max_lift_z + 1e-5:
+            self._record_rejection("MANUAL_LIFT_HEIGHT_EXCEEDED")
+            return False
 
         # 2. Floor-only check (仅允许在同款SKU上方合法自堆叠，严禁非同款杂货垫底及超层)
         if getattr(c_sku, "must_be_on_floor", False):
@@ -7062,6 +7189,73 @@ class UnifiedSolver:
         entry = bucket.setdefault(sku_id, {})
         entry[reason] = entry.get(reason, 0) + 1
 
+    def _check_segregation_constraints(self, cand: Dict, placements: List[Dict]) -> bool:
+        """M3 货物隔离前置门禁：基于空间网格索引 O(1) 查邻域并做对称互斥校验。
+
+        当 A 排斥 B 或 B 排斥 A 时，要求候选 AABB 与已放箱体在三维轴向至少满足
+        min_separation_m 净距（含零接触），否则返回 False。
+        """
+        seg_map = getattr(self, "_segregation_by_sku", None)
+        if not seg_map:
+            return True
+        cand_seg = seg_map.get(cand.get("sku_id"))
+        if cand_seg is None:
+            return True
+        cand_tag, cand_incomp, cand_sep = cand_seg
+        if not cand_incomp and cand_tag is None:
+            return True
+
+        eps = 1e-5
+        cx0, cx1 = cand["x"], cand["x"] + cand["dx"]
+        cy0, cy1 = cand["y"], cand["y"] + cand["dy"]
+        cz0, cz1 = cand["z"], cand["z"] + cand["dz"]
+
+        if getattr(self, "_spatial_idx", None) is not None and len(self._spatial_idx) > 0:
+            cand_aabb = AABB(
+                min_x=cx0,
+                min_y=cy0,
+                min_z=cz0,
+                max_x=round(cx1, 4),
+                max_y=round(cy1, 4),
+                max_z=round(cz1, 4),
+            )
+            expand = max(cand_sep, float(getattr(self, "_max_segregation_sep_m", 0.0))) + 1e-4
+            cand_ids = self._spatial_idx.query_candidate_ids(cand_aabb, expand_eps=expand)
+            neighbors = [
+                self._spatial_idx.get_item(cid).data
+                for cid in cand_ids
+                if self._spatial_idx.get_item(cid) is not None
+                and self._spatial_idx.get_item(cid).data is not None
+            ]
+        else:
+            neighbors = placements
+
+        for p in neighbors:
+            p_seg = seg_map.get(p.get("sku_id"))
+            if p_seg is None:
+                continue
+            p_tag, p_incomp, p_sep = p_seg
+            cand_rejects_p = p_tag is not None and p_tag in cand_incomp
+            p_rejects_cand = cand_tag is not None and cand_tag in p_incomp
+            if not (cand_rejects_p or p_rejects_cand):
+                continue
+            req_sep = 0.0
+            if cand_rejects_p:
+                req_sep = max(req_sep, cand_sep)
+            if p_rejects_cand:
+                req_sep = max(req_sep, p_sep)
+            gap_x = max(cx0 - (p["x"] + p["dx"]), p["x"] - cx1, 0.0)
+            gap_y = max(cy0 - (p["y"] + p["dy"]), p["y"] - cy1, 0.0)
+            gap_z = max(cz0 - (p["z"] + p["dz"]), p["z"] - cz1, 0.0)
+            # 当三轴间距均小于要求隔离净距（含 0 净距时的零接触判定 <= eps）时判定为违规邻接
+            if req_sep <= eps:
+                if gap_x <= eps and gap_y <= eps and gap_z <= eps:
+                    return False
+            else:
+                if gap_x < req_sep - eps and gap_y < req_sep - eps and gap_z < req_sep - eps:
+                    return False
+        return True
+
     def _record_rejection(self, reason: str, rejection_counts: Optional[Dict[str, int]] = None) -> None:
         target = rejection_counts if rejection_counts is not None else getattr(self, "_current_rejection_counts", None)
         if target is not None:
@@ -7089,18 +7283,34 @@ class UnifiedSolver:
                 _attempts = {}
                 self._attempts_by_sku = _attempts
             _attempts[_sku] = _attempts.get(_sku, 0) + 1
+        eff_cH = getattr(self, "effective_cH", self.cH)
         if (cand["x"] < -eps or cand["y"] < -eps or cand["z"] < -eps
                 or cand["x"] + cand["dx"] > self.cL + eps
                 or cand["y"] + cand["dy"] > self.cW + eps
-                or cand["z"] + cand["dz"] > self.cH + eps):
+                or cand["z"] + cand["dz"] > eff_cH + eps):
             self._record_rejection("OUT_OF_CONTAINER", rejection_counts)
             self._record_sku_rejection(_sku, "OUT_OF_CONTAINER")
+            return False
+
+        # M2 人工举高上限前置门禁（仅当 SKU 或合规档配置了 max_manual_lift_z_m 时生效）
+        _sku_tensor = getattr(self, "_sku_tensor_map", {}).get(_sku) if _sku else None
+        _max_lift_z = getattr(_sku_tensor, "max_manual_lift_z_m", None) if _sku_tensor is not None else None
+        if _max_lift_z is not None and cand["z"] > _max_lift_z + 1e-5:
+            self._record_rejection("MANUAL_LIFT_HEIGHT_EXCEEDED", rejection_counts)
+            self._record_sku_rejection(_sku, "MANUAL_LIFT_HEIGHT_EXCEEDED")
             return False
 
         if self._has_collision(cand, placements):
             self._record_rejection("COLLISION", rejection_counts)
             self._record_sku_rejection(_sku, "COLLISION")
             return False
+
+        # M3 货物隔离前置门禁（无隔离标签时 O(1) 跳过，零开销；命中对称隔离规则即拒放）
+        if getattr(self, "_has_any_segregation", False):
+            if not self._check_segregation_constraints(cand, placements):
+                self._record_rejection("INCOMPATIBLE_NEIGHBOR", rejection_counts)
+                self._record_sku_rejection(_sku, "INCOMPATIBLE_NEIGHBOR")
+                return False
 
         if not self._has_sufficient_support(cand, placements):
             self._record_rejection("INSUFFICIENT_SUPPORT", rejection_counts)

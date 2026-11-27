@@ -270,6 +270,8 @@ class StackingPolicy:
 class GeometryPolicy:
     source: PolicySource = PolicySource.DEFAULT
     clearance_m: float = 0.0
+    # 瓦楞纸箱水平方向（X/Y）满载鼓包公差总裕量（m），默认 0.0 不启用
+    bulge_xy_m: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -279,6 +281,9 @@ class PlacementPolicy:
     reduction_allowed: bool = False
     minimum_quantity: int = 0
     packing_roles: Tuple[PackingRole, ...] = (PackingRole.MAIN_WALL,)
+    # M3 齐套绑定：同一 kit_group_id 的 SKU 按 kit_unit_qty 比例成套配额，默认 None/1 不启用
+    kit_group_id: Optional[str] = None
+    kit_unit_qty: int = 1
 
 
 @dataclass(frozen=True)
@@ -331,6 +336,12 @@ class HandlingPolicy:
     keep_upright: bool = True
     fragile: bool = False
     special_instructions: Tuple[str, ...] = ()
+    # 重箱人工举高上限（箱底 Z 坐标最大值，m），默认 None 不限制
+    max_manual_lift_z_m: Optional[float] = None
+    # M3 货物隔离：隔离标签、互斥标签集合与最小隔离净距（m），默认关闭
+    segregation_tag: Optional[str] = None
+    incompatible_tags: Tuple[str, ...] = ()
+    min_separation_m: float = 0.05
 
 
 @dataclass(frozen=True)
@@ -377,6 +388,8 @@ class ContainerSpec:
     tare_weight_kg: float = 0.0
     door_zone_length_m: float = 1.2
     rear_zone_length_m: float = 1.0
+    # 顶部叉车/人工作业预留净空（m），默认 0.0 不扣减
+    top_forklift_clearance_m: float = 0.0
 
     @property
     def Lx(self) -> float:
