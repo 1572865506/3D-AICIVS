@@ -270,6 +270,8 @@ class StackingPolicy:
 class GeometryPolicy:
     source: PolicySource = PolicySource.DEFAULT
     clearance_m: float = 0.0
+    # 瓦楞纸箱水平方向（X/Y）满载鼓包公差总裕量（m），默认 0.0 不启用
+    bulge_xy_m: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -331,6 +333,8 @@ class HandlingPolicy:
     keep_upright: bool = True
     fragile: bool = False
     special_instructions: Tuple[str, ...] = ()
+    # 重箱人工举高上限（箱底 Z 坐标最大值，m），默认 None 不限制
+    max_manual_lift_z_m: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -377,6 +381,8 @@ class ContainerSpec:
     tare_weight_kg: float = 0.0
     door_zone_length_m: float = 1.2
     rear_zone_length_m: float = 1.0
+    # 顶部叉车/人工作业预留净空（m），默认 0.0 不扣减
+    top_forklift_clearance_m: float = 0.0
 
     @property
     def Lx(self) -> float:

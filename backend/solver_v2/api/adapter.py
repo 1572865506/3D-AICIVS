@@ -595,8 +595,18 @@ class InputNormalizer:
             min_support_ratio=float(topfill.get("minSupportRatio", stability_policy.min_support_ratio)),
             residual_height_target=(float(topfill["residualHeightTarget"]) if topfill.get("residualHeightTarget") is not None else None),
         )
+        _raw_bulge = geometry.get("bulgeXyM", geometry.get("bulge_xy_m", 0.0))
+        _bulge_xy_m = max(0.0, float(_raw_bulge)) if _raw_bulge is not None else 0.0
+        _raw_manual_lift = handling.get("maxManualLiftZM", handling.get("max_manual_lift_z_m"))
+        _max_manual_lift_z_m = (
+            max(0.0, float(_raw_manual_lift)) if _raw_manual_lift is not None else None
+        )
         return CargoProfile(
-            geometry_policy=GeometryPolicy(source=source(geometry), clearance_m=float(geometry.get("clearanceM", 0.0))),
+            geometry_policy=GeometryPolicy(
+                source=source(geometry),
+                clearance_m=float(geometry.get("clearanceM", 0.0)),
+                bulge_xy_m=_bulge_xy_m,
+            ),
             orientation_policy=orientation_policy,
             placement_policy=placement_policy,
             stack_policy=stack_policy,
@@ -609,6 +619,7 @@ class InputNormalizer:
                 keep_upright=bool(handling.get("keepUpright", True)),
                 fragile=bool(handling.get("fragile", False)),
                 special_instructions=tuple(str(v) for v in handling.get("specialInstructions", ())),
+                max_manual_lift_z_m=_max_manual_lift_z_m,
             ),
             source_audit=tuple(source_audit),
         )
@@ -662,12 +673,19 @@ class InputAdapter:
         elif 'maxPayloadTons' in raw_container:
             max_payload_kg = float(raw_container['maxPayloadTons']) * 1000.0
 
+        raw_top_clearance = raw_container.get(
+            'topForkliftClearanceM',
+            raw_container.get('top_forklift_clearance_m', 0.0),
+        )
+        top_forklift_clearance_m = max(0.0, float(raw_top_clearance)) if raw_top_clearance is not None else 0.0
+
         return ContainerSpec(
             code=str(code),
             inner_dim=BoxDim(x=x, y=y, z=z),
             max_payload_kg=max_payload_kg,
             door_zone_length_m=float(raw_container.get('doorZoneLengthM', 1.2)),
-            rear_zone_length_m=float(raw_container.get('rearZoneLengthM', 1.0))
+            rear_zone_length_m=float(raw_container.get('rearZoneLengthM', 1.0)),
+            top_forklift_clearance_m=top_forklift_clearance_m,
         )
 
     @staticmethod
@@ -801,6 +819,59 @@ class InputAdapter:
             ori_policy = profile.orientation_policy if profile is not None else InputNormalizer.parse_orientation_policy(policy_src)
             stack_policy = profile.stack_policy if profile is not None else InputNormalizer.parse_stacking_policy(policy_src)
             cargo_class = InputNormalizer.classify_cargo_class(name, req_text, box, weight_kg)
+
+            # M2 工艺公差与作业安全扁平字段解析（仅在显式提供时合成或补充 CargoProfile，默认零影响）
+            _flat_bulge = next(
+                (v for v in (item.get("bulgeXyM"), item.get("bulge_xy_m"), src.get("bulgeXyM"), src.get("bulge_xy_m")) if v is not None),
+                None,
+            )
+            _flat_manual_lift = next(
+                (v for v in (item.get("maxManualLiftZM"), item.get("max_manual_lift_z_m"), src.get("maxManualLiftZM"), src.get("max_manual_lift_z_m")) if v is not None),
+                None,
+            )
+            if _flat_bulge is not None or _flat_manual_lift is not None:
+                _bulge_val = max(0.0, float(_flat_bulge)) if _flat_bulge is not None else (
+                    profile.geometry_policy.bulge_xy_m if profile is not None else 0.0
+                )
+                _lift_val = max(0.0, float(_flat_manual_lift)) if _flat_manual_lift is not None else (
+                    profile.handling_policy.max_manual_lift_z_m if profile is not None else None
+                )
+                if profile is None:
+                    profile = CargoProfile(
+                        geometry_policy=GeometryPolicy(
+                            source=PolicySource.USER_DEFINED if _flat_bulge is not None else PolicySource.DEFAULT,
+                            bulge_xy_m=_bulge_val,
+                        ),
+                        orientation_policy=ori_policy,
+                        stack_policy=stack_policy,
+                        handling_policy=HandlingPolicy(
+                            source=PolicySource.USER_DEFINED if _flat_manual_lift is not None else PolicySource.DEFAULT,
+                            max_manual_lift_z_m=_lift_val,
+                        ),
+                    )
+                else:
+                    profile = CargoProfile(
+                        geometry_policy=GeometryPolicy(
+                            source=profile.geometry_policy.source,
+                            clearance_m=profile.geometry_policy.clearance_m,
+                            bulge_xy_m=_bulge_val if profile.geometry_policy.bulge_xy_m == 0.0 else profile.geometry_policy.bulge_xy_m,
+                        ),
+                        orientation_policy=profile.orientation_policy,
+                        placement_policy=profile.placement_policy,
+                        stack_policy=profile.stack_policy,
+                        compression_policy=profile.compression_policy,
+                        stability_policy=profile.stability_policy,
+                        top_fill_policy=profile.top_fill_policy,
+                        zone_policy=profile.zone_policy,
+                        handling_policy=HandlingPolicy(
+                            source=profile.handling_policy.source,
+                            keep_upright=profile.handling_policy.keep_upright,
+                            fragile=profile.handling_policy.fragile,
+                            special_instructions=profile.handling_policy.special_instructions,
+                            max_manual_lift_z_m=_lift_val if profile.handling_policy.max_manual_lift_z_m is None else profile.handling_policy.max_manual_lift_z_m,
+                        ),
+                        source_audit=profile.source_audit,
+                    )
 
             # Color
             color_hex = item.get('color', src.get('color'))
