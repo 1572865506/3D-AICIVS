@@ -2418,6 +2418,10 @@
             <span class="kpi-label">装载件数</span>
             <span class="kpi-val" id="kpi-count">—</span>
           </div>
+          <div class="kpi-item" id="kpi-pallet-item" style="display:none; padding: 4px 10px;" title="出海托盘化装柜模式">
+            <span class="kpi-label">托盘化方案</span>
+            <span class="kpi-val" id="hud-pallet-badge" style="font-size: 11.5px; font-weight: 800; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; padding: 2px 7px; white-space: nowrap;"></span>
+          </div>
           <div class="kpi-item" id="kpi-gate-item" title="交付门禁：REJECT 表示存在必须拦截的交付缺陷">
             <span class="kpi-label">交付质检</span>
             <span class="kpi-val" id="kpi-gate" style="font-size: 13px; font-weight: 800;">—</span>
@@ -2907,6 +2911,33 @@
                 <button class="btn-chip active" id="btn-door-open-on" onclick="setDoorOpenStability(true)">开启 (门面不超高)</button>
                 <button class="btn-chip" id="btn-door-open-off" onclick="setDoorOpenStability(false)">关闭 (允许齐顶)</button>
               </div>
+            </div>
+
+            <!-- 出海托盘化模式与工业工艺公差档位（商业洁净版常驻） -->
+            <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px;">
+              <div class="param-meta" style="margin-bottom: 4px;">
+                <label for="opt-pallet-mode" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
+                  <span>🪵 出海托盘化模式</span>
+                </label>
+              </div>
+              <select id="opt-pallet-mode" class="styled-select" onchange="setPalletMode(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #fcd34d; background:#ffffff; color:#0f172a; font-weight:600;">
+                <option value="none">散箱直装（默认）</option>
+                <option value="EUR_EPAL">欧标托盘 EUR_EPAL (1200×800mm)</option>
+                <option value="US_GMA">美标托盘 US_GMA (48×40in)</option>
+                <option value="ISO_1100">亚太标托盘 ISO_1100 (1100×1100mm)</option>
+              </select>
+            </div>
+
+            <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
+              <div class="param-meta" style="margin-bottom: 4px;">
+                <label for="opt-industrial-tolerance" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
+                  <span>🛠️ 工业工艺公差档位</span>
+                </label>
+              </div>
+              <select id="opt-industrial-tolerance" class="styled-select" onchange="setIndustrialTolerancePreset(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; font-weight:600;">
+                <option value="standard">标准紧贴（默认）</option>
+                <option value="forklift_bulge">防鼓包 + 叉车顶隙(5cm) + 重箱限高(1.5m)</option>
+              </select>
             </div>
 
             <!-- 多方案对比：同一货单额外计算不同约束档位的备选，统一评分后对比 (Dev Only) -->
@@ -4723,6 +4754,154 @@
     let currentStrategy = 'cluster';
     let isCoGBalanceEnabled = true;
     let isDoorOpenStabilityEnabled = true;
+    let currentPalletMode = 'none';
+    let currentIndustrialTolerancePreset = 'standard';
+    let palletMeshes = [];
+
+    const PALLET_SPEC_LABELS = {
+      EUR_EPAL: '欧标 EUR_EPAL',
+      US_GMA: '美标 US_GMA',
+      ISO_1100: '亚太 ISO_1100'
+    };
+
+    function formatPalletSpecLabel(code) {
+      if (!code) return '工业托盘';
+      return PALLET_SPEC_LABELS[code] || String(code);
+    }
+
+    function getSelectedPalletMode() {
+      const el = document.getElementById('opt-pallet-mode');
+      return (el && el.value) ? el.value : (currentPalletMode || 'none');
+    }
+
+    function getSelectedIndustrialTolerancePreset() {
+      const el = document.getElementById('opt-industrial-tolerance');
+      return (el && el.value) ? el.value : (currentIndustrialTolerancePreset || 'standard');
+    }
+
+    window.setPalletMode = function(mode) {
+      currentPalletMode = mode || 'none';
+      const el = document.getElementById('opt-pallet-mode');
+      if (el && el.value !== currentPalletMode) el.value = currentPalletMode;
+      saveAppState();
+      markManifestDirty('pallet_mode_changed', false);
+    };
+
+    window.setIndustrialTolerancePreset = function(preset) {
+      currentIndustrialTolerancePreset = preset || 'standard';
+      const el = document.getElementById('opt-industrial-tolerance');
+      if (el && el.value !== currentIndustrialTolerancePreset) el.value = currentIndustrialTolerancePreset;
+      saveAppState();
+      markManifestDirty('industrial_tolerance_changed', false);
+    };
+
+    function updatePalletizationHud(loadingResult) {
+      const itemEl = document.getElementById('kpi-pallet-item');
+      const badgeEl = document.getElementById('hud-pallet-badge');
+      if (!itemEl || !badgeEl) return;
+      const pal = loadingResult && loadingResult.metrics && loadingResult.metrics.palletization;
+      if (pal && pal.enabled) {
+        const code = pal.pallet_code || pal.palletCode || 'EUR_EPAL';
+        const count = pal.pallet_count != null
+          ? Number(pal.pallet_count)
+          : (Array.isArray(pal.pallet_bases) ? pal.pallet_bases.length : 0);
+        badgeEl.textContent = `🪵 ${formatPalletSpecLabel(code)} · ${count} 托`;
+        itemEl.style.display = '';
+      } else {
+        badgeEl.textContent = '';
+        itemEl.style.display = 'none';
+      }
+    }
+
+    let _palletWoodMat = null;
+    let _palletBorderMat = null;
+    let _palletHoverBorderMat = null;
+
+    function createPalletBaseMesh(baseRecord, usableDim) {
+      if (!baseRecord || !usableDim) return null;
+      if (!_palletWoodMat) {
+        _palletWoodMat = new THREE.MeshStandardMaterial({
+          color: 0xc89b6e,
+          roughness: 0.78,
+          metalness: 0.04
+        });
+        _palletBorderMat = new THREE.LineBasicMaterial({
+          color: 0x7c5329,
+          transparent: true,
+          opacity: 0.92
+        });
+        _palletHoverBorderMat = new THREE.LineBasicMaterial({
+          color: 0xffeb3b,
+          transparent: true,
+          opacity: 1.0
+        });
+      }
+
+      const dx = Math.max(0.01, Number(baseRecord.dx || (baseRecord.scale && baseRecord.scale[0]) || 1.2));
+      const dy = Math.max(0.01, Number(baseRecord.dy || (baseRecord.scale && baseRecord.scale[1]) || 0.8));
+      const dz = Math.max(0.01, Number(baseRecord.dz || (baseRecord.scale && baseRecord.scale[2]) || 0.144));
+
+      let posX, posY, posZ, rawX, rawY, rawZ;
+      if (Array.isArray(baseRecord.position) && baseRecord.position.length >= 3) {
+        const cx = Number(baseRecord.position[0] || 0);
+        const cy = Number(baseRecord.position[1] || 0);
+        const cz = Number(baseRecord.position[2] || 0);
+        posX = usableDim.length / 2 - cx;
+        posY = -usableDim.height / 2 + cz;
+        posZ = -usableDim.width / 2 + cy;
+        rawX = cx - dx / 2;
+        rawZ = cy - dy / 2;
+        rawY = cz - dz / 2;
+      } else {
+        rawX = Number(baseRecord.x || 0);
+        rawZ = Number(baseRecord.y || 0);
+        rawY = Number(baseRecord.z || 0);
+        posX = usableDim.length / 2 - rawX - dx / 2;
+        posY = -usableDim.height / 2 + rawY + dz / 2;
+        posZ = -usableDim.width / 2 + rawZ + dy / 2;
+      }
+
+      const geometry = new THREE.BoxGeometry(Math.max(0.01, dx - 0.002), dz, Math.max(0.01, dy - 0.002));
+      const mesh = new THREE.Mesh(geometry, _palletWoodMat);
+      mesh.position.set(posX, posY, posZ);
+      mesh.castShadow = false;
+      mesh.receiveShadow = Boolean(renderConfig.cargoReceiveShadow);
+
+      const borderLine = new THREE.LineSegments(new THREE.EdgesGeometry(geometry), _palletBorderMat);
+      borderLine.name = 'palletBaseBorder';
+      mesh.add(borderLine);
+
+      const palletId = baseRecord.pallet_id || baseRecord.palletId || baseRecord.uuid || 'PLT';
+      const palletCode = baseRecord.pallet_code || baseRecord.palletCode || 'EUR_EPAL';
+      const specLabel = formatPalletSpecLabel(palletCode);
+
+      mesh.name = `pallet_base_${palletId}`;
+      mesh.userData = {
+        isPalletBase: true,
+        isCargoBox: false,
+        objectId: baseRecord.uuid || `pallet_base_${palletId}`,
+        palletId,
+        palletCode,
+        palletSpecLabel: specLabel,
+        dimensions: `${Math.round(dx * 1000)} × ${Math.round(dy * 1000)} × ${Math.round(dz * 1000)} mm`,
+        grossWeightKg: baseRecord.gross_weight_kg != null ? Number(baseRecord.gross_weight_kg) : null,
+        grossHeightM: baseRecord.gross_height_m != null ? Number(baseRecord.gross_height_m) : null,
+        rotated90: Boolean(baseRecord.rotated_90),
+        isHomogeneous: baseRecord.is_homogeneous !== false,
+        position: `X:${(rawX + dx / 2).toFixed(2)} Y:${(rawZ + dy / 2).toFixed(2)} Z:${(rawY + dz / 2).toFixed(2)}`,
+        rawX,
+        rawW: dx,
+        rawY,
+        rawH: dz,
+        rawZ,
+        rawD: dy,
+        maxX: rawX + dx,
+        borderLine,
+        palletBorderMaterial: _palletBorderMat,
+        palletHoverBorderMaterial: _palletHoverBorderMat
+      };
+      return mesh;
+    }
     // 多方案对比：0=单方案；1=主方案+1备选；2=主方案+2备选。
     // 备选用不同约束档位（装载率优先/仅封门件归位）完整重算，统一评分后对比。
     let alternativesCount = 1;
@@ -4775,6 +4954,9 @@
       }
       boxMeshes = [];
       window.boxMeshes = boxMeshes;
+      palletMeshes = [];
+      window.palletMeshes = palletMeshes;
+      updatePalletizationHud(null);
       activePackingResult = null;
       window.activePackingResult = null;
       window.activeLoadingResult = null;
@@ -4867,6 +5049,8 @@
           containerType: currentContainerType,
           strategy: currentStrategy,
           gap: currentGap,
+          palletMode: getSelectedPalletMode(),
+          industrialTolerancePreset: getSelectedIndustrialTolerancePreset(),
           activeManifest: activeManifest,
           unselectedDisplayMode: unselectedDisplayMode,
           algorithmWeights: activeAlgorithmWeights
@@ -4885,6 +5069,16 @@
           }
           if (state.strategy) currentStrategy = state.strategy;
           if (typeof state.gap === 'number') currentGap = state.gap;
+          if (state.palletMode) {
+            currentPalletMode = state.palletMode;
+            const palEl = document.getElementById('opt-pallet-mode');
+            if (palEl) palEl.value = currentPalletMode;
+          }
+          if (state.industrialTolerancePreset) {
+            currentIndustrialTolerancePreset = state.industrialTolerancePreset;
+            const tolEl = document.getElementById('opt-industrial-tolerance');
+            if (tolEl) tolEl.value = currentIndustrialTolerancePreset;
+          }
           if (Array.isArray(state.activeManifest) && state.activeManifest.length > 0) {
             activeManifest = state.activeManifest;
           }
@@ -4910,7 +5104,7 @@
     // 旧版本缓存一律丢弃，防止"旧引擎结果冒充新结果"直接进入交付。
     const RESULT_SCHEMA_VERSION = 6;
     // 引擎/配置版本：求解器、门封、门区预留等变化必须手动 +1，旧缓存自动作废。
-    const RESULT_ENGINE_VERSION = 'STRICT_A_2026_11_INDUSTRIAL_V10';
+    const RESULT_ENGINE_VERSION = 'STRICT_A_2026_11_INDUSTRIAL_V11';
     const CACHED_LOADING_RESULT_KEY = '3D_AICIVS_CACHED_LOADING_RESULT_V47_PROVENANCE';
     // 清理历史契约的缓存键（旧结构结果不得再被读取）
     try {
@@ -4924,6 +5118,8 @@
     function currentPackingConfigSignature(manifest, spec, usableDim) {
       const algoEl = document.getElementById('hud-algo-select');
       const algorithmMode = (algoEl && algoEl.value) || 'unified';
+      const palletMode = getSelectedPalletMode();
+      const industrialTolerancePreset = getSelectedIndustrialTolerancePreset();
       const m = (manifest || []).map(it => `${it.sku}_${it.quantity}_${it.w}x${it.d}x${it.h}_${it.weight}_${it.requirement || ''}`).join('|');
       return JSON.stringify({
         engine: RESULT_ENGINE_VERSION,
@@ -4932,6 +5128,8 @@
         strategy: currentStrategy,
         gap: currentGap,
         doorOpenStability: !!isDoorOpenStabilityEnabled,
+        palletMode,
+        industrialTolerancePreset,
         algorithmMode,
         timeBudgetSec: 30,
         manifest: m
@@ -7942,8 +8140,18 @@
       cargoGroup = new THREE.Group();
       if (containerGroup) containerGroup.add(cargoGroup);
       boxMeshes = [];
+      palletMeshes = [];
 
       const cargoById = new Map(loadingResult.cargo.map(item => [item.id, item]));
+      const palletMetaList = (loadingResult.metrics && loadingResult.metrics.palletization && Array.isArray(loadingResult.metrics.palletization.pallet_bases))
+        ? loadingResult.metrics.palletization.pallet_bases
+        : [];
+      const palletMetaById = new Map();
+      palletMetaList.forEach(base => {
+        if (base && base.pallet_id) palletMetaById.set(String(base.pallet_id), base);
+      });
+      const renderedPalletIds = new Set();
+
       disposeSkuMaterialRegistry();
       orientationMaterialCache.clear();
       activeManifest.forEach(skuItem => {
@@ -7954,6 +8162,22 @@
       pruneTextureCacheToActiveManifest(packagePaletteMode);
 
       window.BLK007D.sceneObjects(loadingResult).forEach(object => {
+        if (object.metadata && object.metadata.isPalletBase === true) {
+          const pid = String(object.metadata.pallet_id || object.metadata.palletId || object.uuid);
+          const merged = Object.assign({}, palletMetaById.get(pid) || {}, object.metadata, {
+            uuid: object.uuid,
+            pallet_id: pid,
+            position: object.position,
+            scale: object.scale
+          });
+          const pMesh = createPalletBaseMesh(merged, usableDim);
+          if (pMesh) {
+            cargoGroup.add(pMesh);
+            palletMeshes.push(pMesh);
+            renderedPalletIds.add(pid);
+          }
+          return;
+        }
         const cargo = cargoById.get(object.uuid);
         if (!cargo) throw new Error(`Scene object has no cargo record: ${object.uuid}`);
         const skuItem = activeManifest.find(item => item.sku === object.metadata.sku);
@@ -8014,13 +8238,26 @@
         cargoGroup.add(mesh);
         boxMeshes.push(mesh);
       });
+      palletMetaList.forEach((base, idx) => {
+        if (!base) return;
+        const pid = String(base.pallet_id || `PLT_${idx + 1}`);
+        if (renderedPalletIds.has(pid)) return;
+        const pMesh = createPalletBaseMesh(base, usableDim);
+        if (pMesh) {
+          cargoGroup.add(pMesh);
+          palletMeshes.push(pMesh);
+          renderedPalletIds.add(pid);
+        }
+      });
       window.boxMeshes = boxMeshes;
+      window.palletMeshes = palletMeshes;
       window.lastLoadingResult = loadingResult;
       invalidateShadowMap();
 
-      // 交付质检可视化：空腔叠加 + 门禁 HUD
+      // 交付质检可视化：空腔叠加 + 门禁 HUD + 托盘化 HUD
       renderCavityOverlay(loadingResult, usableDim);
       updateDeliveryGateKpi(loadingResult);
+      updatePalletizationHud(loadingResult);
       renderPlanHealth(loadingResult);
 
       rebuildOrientationAssist();
@@ -8345,6 +8582,8 @@
           timeBudgetSec: 30,
           randomSeed: 42,
           doorOpenStability: !!isDoorOpenStabilityEnabled,
+          palletMode: getSelectedPalletMode(),
+          industrialTolerancePreset: getSelectedIndustrialTolerancePreset(),
           alternatives: alternativesCount,
           container: {
             code: currentSpec.code,
@@ -9727,6 +9966,17 @@
           isVisible && isSolid && Boolean(renderConfig.cargoReceiveShadow)
         );
       });
+
+      if (palletMeshes && palletMeshes.length > 0) {
+        palletMeshes.forEach(pallet => {
+          let isVisible = true;
+          if (isSlicingActive) {
+            const palletMaxX = pallet.userData.maxX ?? (pallet.userData.rawX + pallet.userData.rawW);
+            if (palletMaxX > X_cut + 0.001) isVisible = false;
+          }
+          pallet.visible = isVisible;
+        });
+      }
 
       if (packageOrientationDisplayMode === window.BLK007F78.DisplayMode.ASSIST) rebuildOrientationAssist();
       isRaycastDirty = true;
@@ -11352,6 +11602,60 @@
       }
     }
 
+    function showPalletInfoHUD(palletData) {
+      if (!tooltip || !palletData) return;
+      if (ttColorDot) {
+        ttColorDot.style.background = '#c89b6e';
+        ttColorDot.style.boxShadow = '0 0 6px #7c5329';
+      }
+      if (ttSkuCode) ttSkuCode.textContent = `🪵 托盘 ${palletData.palletId || 'PLT'}`;
+      if (ttType) ttType.textContent = palletData.palletSpecLabel || formatPalletSpecLabel(palletData.palletCode);
+      if (ttStatusBadge) {
+        ttStatusBadge.textContent = palletData.isHomogeneous ? '📦 同品整托' : '🧩 混装整托';
+        ttStatusBadge.style.color = '#d97706';
+        ttStatusBadge.style.background = 'rgba(245, 158, 11, 0.15)';
+        ttStatusBadge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
+      }
+      if (ttReqTag) {
+        ttReqTag.textContent = palletData.rotated90 ? '90° 横置托盘' : '标准顺置托盘';
+        ttReqTag.className = 'req-tag req-any';
+      }
+      if (ttDim) ttDim.textContent = palletData.dimensions || '—';
+      if (ttOccupiedDim) {
+        ttOccupiedDim.textContent = palletData.grossHeightM
+          ? `整托高 ${Math.round(palletData.grossHeightM * 1000)}mm`
+          : (palletData.dimensions || '—');
+      }
+      if (ttWeight) {
+        ttWeight.textContent = palletData.grossWeightKg != null
+          ? `${palletData.grossWeightKg.toFixed(1)} kg (含货)`
+          : '木质工业托盘';
+      }
+      if (ttProgress) ttProgress.textContent = palletData.palletCode || 'PALLET';
+      if (ttPos) ttPos.textContent = palletData.position || '—';
+      tooltip.style.display = 'block';
+      setTimeout(() => tooltip.classList.add('active'), 10);
+    }
+
+    function setPalletHoverState(palletMesh, isHovered) {
+      if (!palletMesh || !palletMesh.userData || !palletMesh.userData.borderLine) return;
+      const u = palletMesh.userData;
+      u.borderLine.material = isHovered
+        ? (u.palletHoverBorderMaterial || _palletHoverBorderMat)
+        : (u.palletBorderMaterial || _palletBorderMat);
+    }
+
+    function clearHoveredTarget() {
+      if (!hoveredBox) return;
+      if (hoveredBox.userData && hoveredBox.userData.isPalletBase) {
+        setPalletHoverState(hoveredBox, false);
+      } else {
+        const isSel = selectedSKUs.has(hoveredBox.userData.sku) || hoveredSKU === hoveredBox.userData.sku;
+        setMeshOutlineState(hoveredBox, isSel, false);
+      }
+      hoveredBox = null;
+    }
+
     function checkRaycast() {
       if (isPackingAnimating) {
         const tooltip = document.getElementById('box-tooltip');
@@ -11363,29 +11667,32 @@
 
       raycaster.setFromCamera(mouse, camera);
       const activeBoxes = boxMeshes.filter(b => b.visible);
-      const intersects = raycaster.intersectObjects(activeBoxes);
+      let intersects = raycaster.intersectObjects(activeBoxes);
+      if (intersects.length === 0 && palletMeshes && palletMeshes.length > 0) {
+        const activePallets = palletMeshes.filter(p => p.visible);
+        intersects = raycaster.intersectObjects(activePallets);
+      }
 
       if (intersects.length > 0) {
         const hit = intersects[0].object;
         if (hoveredBox !== hit) {
-          if (hoveredBox) {
-            const isSel = selectedSKUs.has(hoveredBox.userData.sku) || hoveredSKU === hoveredBox.userData.sku;
-            setMeshOutlineState(hoveredBox, isSel, false);
-          }
+          clearHoveredTarget();
           hoveredBox = hit;
-          // Highlight only the hovered box via outline; never mutate the shared
-          // SKU material emissive (which used to light up every box of that SKU).
-          setMeshOutlineState(hoveredBox, true, true);
-
-          const d = hit.userData;
-          const matchedItem = activeManifest.find(m => m.sku === d.sku);
-          showSKUInfoHUD(matchedItem || d, d);
+          const d = hit.userData || {};
+          if (d.isPalletBase) {
+            setPalletHoverState(hoveredBox, true);
+            showPalletInfoHUD(d);
+          } else {
+            // Highlight only the hovered box via outline; never mutate the shared
+            // SKU material emissive (which used to light up every box of that SKU).
+            setMeshOutlineState(hoveredBox, true, true);
+            const matchedItem = activeManifest.find(m => m.sku === d.sku);
+            showSKUInfoHUD(matchedItem || d, d);
+          }
         }
       } else {
         if (hoveredBox) {
-          const isSel = selectedSKUs.has(hoveredBox.userData.sku) || hoveredSKU === hoveredBox.userData.sku;
-          setMeshOutlineState(hoveredBox, isSel, false);
-          hoveredBox = null;
+          clearHoveredTarget();
           if (!hoveredSKU) {
             hideSKUInfoHUD();
           }
