@@ -118,11 +118,16 @@ def test_solve_with_engine_legacy_and_hard_gate() -> None:
     assert report.is_valid is True
 
 
-def test_solve_with_engine_v2_placeholder_raises_clearly() -> None:
-    """engine='v2' 在 P0 阶段应抛出清晰的 EngineNotImplementedError 占位异常。"""
+def test_solve_with_engine_v2_enabled_and_hard_gate() -> None:
+    """engine='v2' 在 P1 阶段已接入，应返回合法 EnginePlan 且通过统一硬约束门禁。"""
     case = generate_case("br_low", seed=123, container_type="20GP")
     container = InputAdapter.parse_container(case["container"])
     skus = InputAdapter.parse_cargo_list(case["manifest"])
 
-    with pytest.raises(EngineNotImplementedError):
-        solve_with_engine(container, skus, engine="v2", budget_s=1.0, seed=42)
+    plan = solve_with_engine(container, skus, engine="v2", budget_s=2.0, seed=42)
+    assert isinstance(plan, EnginePlan)
+    assert plan.engine == "v2"
+    assert plan.score.placed_count > 0
+    assert plan.score.is_valid is True
+    assert plan.score.hard_violation_count == 0
+    assert issubclass(EngineNotImplementedError, NotImplementedError)

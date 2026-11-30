@@ -17,8 +17,9 @@
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
-from backend.solver_v2.domain.models import CargoSKU, ContainerSpec
+from backend.solver_v2.domain.models import CargoSKU, ContainerSpec, Placement
 from backend.solver_v2.engine.constraints import validate_plan_hard_constraints
+from backend.solver_v2.engine.construct import solve_v2_construct
 from backend.solver_v2.engine.model import (
     EngineContainer,
     EngineItem,
@@ -69,31 +70,50 @@ def solve_with_engine(
     - 不可变 EnginePlan，包含统一硬约束门禁复检报告。
     """
     engine_key = str(engine).strip().lower()
-    if engine_key == "v2":
-        raise EngineNotImplementedError(
-            "engine='v2' 通用新引擎尚未实现（计划于 P1 阶段落地），请暂时使用 engine='legacy'。"
-        )
-    if engine_key != "legacy":
+    if engine_key not in ("legacy", "v2"):
         raise ValueError(f"不支持的 engine 类型: {engine!r}，允许值为 'legacy' 或 'v2'。")
 
     sku_list: List[CargoSKU] = list(cargo_skus)
     t0 = time.perf_counter()
-    solver = UnifiedSolver(container_spec)
-    solution = solver.solve(
-        sku_list,
-        options=dict(options) if options else None,
-        seed=seed,
-        time_budget=float(budget_s),
-    )
-    runtime_s = time.perf_counter() - t0
+    if engine_key == "v2":
+        raw_placements: List[Placement] = solve_v2_construct(
+            container_spec,
+            sku_list,
+            budget_s=float(budget_s),
+            seed=seed,
+            options=dict(options) if options else None,
+        )
+        runtime_s = time.perf_counter() - t0
+        c_vol = max(container_spec.volume, 1e-9)
+        placed_vol = sum(p.volume for p in raw_placements)
+        util_pct = (placed_vol / c_vol) * 100.0
+        total_req = sum(int(s.quantity.required) for s in sku_list)
+        placed_count = len(raw_placements)
+        unplaced_count = max(0, total_req - placed_count)
+        total_weight_kg = sum(float(p.weight_kg) for p in raw_placements)
+        status = "OPTIMAL" if unplaced_count == 0 else "FEASIBLE"
+    else:
+        solver = UnifiedSolver(container_spec)
+        solution = solver.solve(
+            sku_list,
+            options=dict(options) if options else None,
+            seed=seed,
+            time_budget=float(budget_s),
+        )
+        runtime_s = time.perf_counter() - t0
+        raw_placements = list(solution.placements)
+        util_pct = float(solution.volume_utilization_pct)
+        placed_count = int(solution.placed_count)
+        unplaced_count = int(solution.unplaced_count)
+        total_weight_kg = float(solution.total_weight_kg)
+        status = str(solution.status)
 
     hard_report = validate_plan_hard_constraints(
         container_spec,
-        solution.placements,
+        raw_placements,
         sku_list,
     )
 
-    util_pct = float(solution.volume_utilization_pct)
     upper_pct = _compute_theoretical_upper_bound_pct(container_spec, sku_list)
     gap_pct = max(0.0, upper_pct - util_pct)
 
@@ -101,22 +121,22 @@ def solve_with_engine(
         volume_utilization_pct=round(util_pct, 4),
         theoretical_upper_bound_pct=round(upper_pct, 4),
         upper_bound_gap_pct=round(gap_pct, 4),
-        placed_count=int(solution.placed_count),
-        unplaced_count=int(solution.unplaced_count),
-        total_weight_kg=round(float(solution.total_weight_kg), 3),
+        placed_count=placed_count,
+        unplaced_count=unplaced_count,
+        total_weight_kg=round(total_weight_kg, 3),
         hard_violation_count=int(hard_report.total_hard_violations),
         is_valid=bool(hard_report.is_valid),
     )
 
     return EnginePlan(
         engine=engine_key,
-        status=str(solution.status),
+        status=status,
         container=EngineContainer.from_domain(container_spec),
         items=tuple(EngineItem.from_domain(s) for s in sku_list),
-        placements=tuple(EnginePlacement.from_domain(p) for p in solution.placements),
+        placements=tuple(EnginePlacement.from_domain(p) for p in raw_placements),
         score=score,
         runtime_s=round(runtime_s, 4),
-        raw_placements=tuple(solution.placements),
+        raw_placements=tuple(raw_placements),
         metadata={
             "seed": seed,
             "budget_s": float(budget_s),

@@ -29,6 +29,10 @@ from backend.solver_v2.engine.adapter import (
     EngineNotImplementedError,
     solve_with_engine,
 )
+from backend.solver_v2.engine.blocks import BlockItemSpec, CandidateBlock, gen_blocks
+from backend.solver_v2.engine.construct import solve_v2_construct
+from backend.solver_v2.engine.ems import EMS, EMSSet
+from backend.solver_v2.engine.objective import ObjectiveWeights, score_state
 
 __all__ = [
     "Box3D",
@@ -41,4 +45,12 @@ __all__ = [
     "validate_plan_hard_constraints",
     "EngineNotImplementedError",
     "solve_with_engine",
+    "EMS",
+    "EMSSet",
+    "BlockItemSpec",
+    "CandidateBlock",
+    "gen_blocks",
+    "ObjectiveWeights",
+    "score_state",
+    "solve_v2_construct",
 ]
