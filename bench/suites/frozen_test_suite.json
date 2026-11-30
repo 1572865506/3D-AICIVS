@@ -1,0 +1,2253 @@
+{
+  "cases": [
+    {
+      "case_id": "br_low_40hq_s9001",
+      "container": {
+        "code": "40HQ",
+        "inner": {
+          "x": 12.032,
+          "y": 2.352,
+          "z": 2.698
+        },
+        "maxPayloadKg": 26500.0
+      },
+      "family": "br_low",
+      "manifest": [
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.607,
+            "length": 0.515,
+            "width": 0.399
+          },
+          "isElastic": false,
+          "name": "标准纸箱-01",
+          "quantity": 251,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 27.06
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.639,
+            "length": 0.906,
+            "width": 0.786
+          },
+          "isElastic": false,
+          "name": "标准纸箱-02",
+          "quantity": 58,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 93.79
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.62,
+            "length": 1.134,
+            "width": 0.425
+          },
+          "isElastic": true,
+          "name": "标准纸箱-03",
+          "quantity": 102,
+          "requirement": "",
+          "sku": "GEN-003",
+          "weightKg": 39.41
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 88.178,
+        "container_volume_m3": 76.3514,
+        "sku_count": 3,
+        "total_quantity": 411,
+        "volume_ratio": 1.1549
+      },
+      "seed": 9001
+    },
+    {
+      "case_id": "br_low_45hq_s9002",
+      "container": {
+        "code": "45HQ",
+        "inner": {
+          "x": 13.556,
+          "y": 2.352,
+          "z": 2.698
+        },
+        "maxPayloadKg": 27600.0
+      },
+      "family": "br_low",
+      "manifest": [
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.453,
+            "length": 0.594,
+            "width": 0.3
+          },
+          "isElastic": false,
+          "name": "标准纸箱-01",
+          "quantity": 544,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 17.16
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.245,
+            "length": 0.508,
+            "width": 0.504
+          },
+          "isElastic": false,
+          "name": "标准纸箱-02",
+          "quantity": 629,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 7.86
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.574,
+            "length": 0.704,
+            "width": 0.337
+          },
+          "isElastic": true,
+          "name": "标准纸箱-03",
+          "quantity": 149,
+          "requirement": "",
+          "sku": "GEN-003",
+          "weightKg": 28.4
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 103.6609,
+        "container_volume_m3": 86.0223,
+        "sku_count": 3,
+        "total_quantity": 1322,
+        "volume_ratio": 1.205
+      },
+      "seed": 9002
+    },
+    {
+      "case_id": "br_mid_20gp_s9011",
+      "container": {
+        "code": "20GP",
+        "inner": {
+          "x": 5.898,
+          "y": 2.352,
+          "z": 2.393
+        },
+        "maxPayloadKg": 21700.0
+      },
+      "family": "br_mid",
+      "manifest": [
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.431,
+            "length": 0.911,
+            "width": 0.804
+          },
+          "isElastic": false,
+          "name": "标准纸箱-01",
+          "quantity": 6,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 60.62
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.478,
+            "length": 0.893,
+            "width": 0.432
+          },
+          "isElastic": false,
+          "name": "标准纸箱-02",
+          "quantity": 22,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 33.29
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.814,
+            "length": 0.691,
+            "width": 0.547
+          },
+          "isElastic": false,
+          "name": "标准纸箱-03",
+          "quantity": 11,
+          "requirement": "",
+          "sku": "GEN-003",
+          "weightKg": 63.47
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.359,
+            "length": 0.525,
+            "width": 0.271
+          },
+          "isElastic": false,
+          "name": "标准纸箱-04",
+          "quantity": 78,
+          "requirement": "",
+          "sku": "GEN-004",
+          "weightKg": 12.69
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.439,
+            "length": 0.332,
+            "width": 0.253
+          },
+          "isElastic": false,
+          "name": "标准纸箱-05",
+          "quantity": 192,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 7.72
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.883,
+            "length": 1.064,
+            "width": 0.491
+          },
+          "isElastic": true,
+          "name": "标准纸箱-06",
+          "quantity": 16,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 56.01
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.526,
+            "length": 1.017,
+            "width": 0.766
+          },
+          "isElastic": true,
+          "name": "标准纸箱-07",
+          "quantity": 15,
+          "requirement": "",
+          "sku": "GEN-007",
+          "weightKg": 84.45
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.248,
+            "length": 0.497,
+            "width": 0.344
+          },
+          "isElastic": true,
+          "name": "标准纸箱-08",
+          "quantity": 179,
+          "requirement": "",
+          "sku": "GEN-008",
+          "weightKg": 5.28
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 41.5161,
+        "container_volume_m3": 33.1959,
+        "sku_count": 8,
+        "total_quantity": 519,
+        "volume_ratio": 1.2506
+      },
+      "seed": 9011
+    },
+    {
+      "case_id": "br_mid_40hq_s9012",
+      "container": {
+        "code": "40HQ",
+        "inner": {
+          "x": 12.032,
+          "y": 2.352,
+          "z": 2.698
+        },
+        "maxPayloadKg": 26500.0
+      },
+      "family": "br_mid",
+      "manifest": [
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.622,
+            "length": 0.914,
+            "width": 0.596
+          },
+          "isElastic": false,
+          "name": "标准纸箱-01",
+          "quantity": 19,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 74.5
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.561,
+            "length": 0.445,
+            "width": 0.297
+          },
+          "isElastic": false,
+          "name": "标准纸箱-02",
+          "quantity": 236,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 16.83
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.299,
+            "length": 1.121,
+            "width": 0.807
+          },
+          "isElastic": false,
+          "name": "标准纸箱-03",
+          "quantity": 27,
+          "requirement": "",
+          "sku": "GEN-003",
+          "weightKg": 70.68
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.656,
+            "length": 0.732,
+            "width": 0.269
+          },
+          "isElastic": false,
+          "name": "标准纸箱-04",
+          "quantity": 123,
+          "requirement": "",
+          "sku": "GEN-004",
+          "weightKg": 18.46
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.286,
+            "length": 0.333,
+            "width": 0.319
+          },
+          "isElastic": false,
+          "name": "标准纸箱-05",
+          "quantity": 237,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 4.6
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.61,
+            "length": 0.747,
+            "width": 0.323
+          },
+          "isElastic": true,
+          "name": "标准纸箱-06",
+          "quantity": 74,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 24.31
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.389,
+            "length": 0.61,
+            "width": 0.359
+          },
+          "isElastic": true,
+          "name": "标准纸箱-07",
+          "quantity": 234,
+          "requirement": "",
+          "sku": "GEN-007",
+          "weightKg": 17.76
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.695,
+            "length": 1.115,
+            "width": 0.74
+          },
+          "isElastic": true,
+          "name": "标准纸箱-08",
+          "quantity": 15,
+          "requirement": "",
+          "sku": "GEN-008",
+          "weightKg": 159.55
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 93.7544,
+        "container_volume_m3": 76.3514,
+        "sku_count": 8,
+        "total_quantity": 965,
+        "volume_ratio": 1.2279
+      },
+      "seed": 9012
+    },
+    {
+      "case_id": "br_high_40gp_s9021",
+      "container": {
+        "code": "40GP",
+        "inner": {
+          "x": 12.032,
+          "y": 2.352,
+          "z": 2.393
+        },
+        "maxPayloadKg": 26500.0
+      },
+      "family": "br_high",
+      "manifest": [
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.294,
+            "length": 0.701,
+            "width": 0.392
+          },
+          "isElastic": false,
+          "name": "标准纸箱-01",
+          "quantity": 63,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 10.16
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.684,
+            "length": 0.866,
+            "width": 0.645
+          },
+          "isElastic": false,
+          "name": "标准纸箱-02",
+          "quantity": 14,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 70.1
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.817,
+            "length": 0.928,
+            "width": 0.548
+          },
+          "isElastic": false,
+          "name": "标准纸箱-03",
+          "quantity": 14,
+          "requirement": "",
+          "sku": "GEN-003",
+          "weightKg": 83.04
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.555,
+            "length": 0.982,
+            "width": 0.683
+          },
+          "isElastic": false,
+          "name": "标准纸箱-04",
+          "quantity": 11,
+          "requirement": "",
+          "sku": "GEN-004",
+          "weightKg": 63.15
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.658,
+            "length": 0.536,
+            "width": 0.486
+          },
+          "isElastic": false,
+          "name": "标准纸箱-05",
+          "quantity": 26,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 29.85
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.313,
+            "length": 0.943,
+            "width": 0.459
+          },
+          "isElastic": false,
+          "name": "标准纸箱-06",
+          "quantity": 31,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 22.83
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.678,
+            "length": 0.831,
+            "width": 0.771
+          },
+          "isElastic": false,
+          "name": "标准纸箱-07",
+          "quantity": 11,
+          "requirement": "",
+          "sku": "GEN-007",
+          "weightKg": 105.75
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.556,
+            "length": 1.048,
+            "width": 0.342
+          },
+          "isElastic": false,
+          "name": "标准纸箱-08",
+          "quantity": 15,
+          "requirement": "",
+          "sku": "GEN-008",
+          "weightKg": 48.78
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.84,
+            "length": 0.537,
+            "width": 0.359
+          },
+          "isElastic": false,
+          "name": "标准纸箱-09",
+          "quantity": 44,
+          "requirement": "",
+          "sku": "GEN-009",
+          "weightKg": 24.7
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.805,
+            "length": 0.57,
+            "width": 0.441
+          },
+          "isElastic": false,
+          "name": "标准纸箱-10",
+          "quantity": 16,
+          "requirement": "",
+          "sku": "GEN-010",
+          "weightKg": 52.1
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.685,
+            "length": 0.768,
+            "width": 0.391
+          },
+          "isElastic": false,
+          "name": "标准纸箱-11",
+          "quantity": 15,
+          "requirement": "",
+          "sku": "GEN-011",
+          "weightKg": 42.76
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.465,
+            "length": 0.718,
+            "width": 0.518
+          },
+          "isElastic": false,
+          "name": "标准纸箱-12",
+          "quantity": 12,
+          "requirement": "",
+          "sku": "GEN-012",
+          "weightKg": 39.58
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.443,
+            "length": 0.329,
+            "width": 0.283
+          },
+          "isElastic": false,
+          "name": "标准纸箱-13",
+          "quantity": 43,
+          "requirement": "",
+          "sku": "GEN-013",
+          "weightKg": 7.39
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.301,
+            "length": 0.855,
+            "width": 0.396
+          },
+          "isElastic": false,
+          "name": "标准纸箱-14",
+          "quantity": 20,
+          "requirement": "",
+          "sku": "GEN-014",
+          "weightKg": 27.88
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.856,
+            "length": 0.459,
+            "width": 0.302
+          },
+          "isElastic": true,
+          "name": "标准纸箱-15",
+          "quantity": 14,
+          "requirement": "",
+          "sku": "GEN-015",
+          "weightKg": 29.67
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.839,
+            "length": 0.362,
+            "width": 0.28
+          },
+          "isElastic": true,
+          "name": "标准纸箱-16",
+          "quantity": 55,
+          "requirement": "",
+          "sku": "GEN-016",
+          "weightKg": 10.28
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.57,
+            "length": 0.569,
+            "width": 0.419
+          },
+          "isElastic": true,
+          "name": "标准纸箱-17",
+          "quantity": 31,
+          "requirement": "",
+          "sku": "GEN-017",
+          "weightKg": 37.82
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.601,
+            "length": 0.809,
+            "width": 0.568
+          },
+          "isElastic": true,
+          "name": "标准纸箱-18",
+          "quantity": 19,
+          "requirement": "",
+          "sku": "GEN-018",
+          "weightKg": 33.91
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.351,
+            "length": 1.104,
+            "width": 0.79
+          },
+          "isElastic": true,
+          "name": "标准纸箱-19",
+          "quantity": 12,
+          "requirement": "",
+          "sku": "GEN-019",
+          "weightKg": 41.71
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.449,
+            "length": 1.097,
+            "width": 0.438
+          },
+          "isElastic": true,
+          "name": "标准纸箱-20",
+          "quantity": 15,
+          "requirement": "",
+          "sku": "GEN-020",
+          "weightKg": 35.72
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 78.8174,
+        "container_volume_m3": 67.7201,
+        "sku_count": 20,
+        "total_quantity": 481,
+        "volume_ratio": 1.1639
+      },
+      "seed": 9021
+    },
+    {
+      "case_id": "br_extreme_45hq_s9031",
+      "container": {
+        "code": "45HQ",
+        "inner": {
+          "x": 13.556,
+          "y": 2.352,
+          "z": 2.698
+        },
+        "maxPayloadKg": 27600.0
+      },
+      "family": "br_extreme",
+      "manifest": [
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.795,
+            "length": 1.1,
+            "width": 0.757
+          },
+          "isElastic": false,
+          "name": "标准纸箱-01",
+          "quantity": 4,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 133.56
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.69,
+            "length": 0.625,
+            "width": 0.323
+          },
+          "isElastic": false,
+          "name": "标准纸箱-02",
+          "quantity": 8,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 30.25
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.504,
+            "length": 1.147,
+            "width": 0.804
+          },
+          "isElastic": false,
+          "name": "标准纸箱-03",
+          "quantity": 3,
+          "requirement": "",
+          "sku": "GEN-003",
+          "weightKg": 120.37
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.5,
+            "length": 0.434,
+            "width": 0.416
+          },
+          "isElastic": false,
+          "name": "标准纸箱-04",
+          "quantity": 34,
+          "requirement": "",
+          "sku": "GEN-004",
+          "weightKg": 18.0
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.524,
+            "length": 0.613,
+            "width": 0.549
+          },
+          "isElastic": false,
+          "name": "标准纸箱-05",
+          "quantity": 5,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 28.33
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.256,
+            "length": 0.665,
+            "width": 0.652
+          },
+          "isElastic": false,
+          "name": "标准纸箱-06",
+          "quantity": 30,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 21.22
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.354,
+            "length": 0.517,
+            "width": 0.31
+          },
+          "isElastic": false,
+          "name": "标准纸箱-07",
+          "quantity": 23,
+          "requirement": "",
+          "sku": "GEN-007",
+          "weightKg": 10.92
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.818,
+            "length": 0.502,
+            "width": 0.365
+          },
+          "isElastic": false,
+          "name": "标准纸箱-08",
+          "quantity": 23,
+          "requirement": "",
+          "sku": "GEN-008",
+          "weightKg": 18.3
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.765,
+            "length": 0.83,
+            "width": 0.491
+          },
+          "isElastic": false,
+          "name": "标准纸箱-09",
+          "quantity": 12,
+          "requirement": "",
+          "sku": "GEN-009",
+          "weightKg": 58.04
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.241,
+            "length": 0.86,
+            "width": 0.327
+          },
+          "isElastic": false,
+          "name": "标准纸箱-10",
+          "quantity": 17,
+          "requirement": "",
+          "sku": "GEN-010",
+          "weightKg": 11.68
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.625,
+            "length": 0.602,
+            "width": 0.559
+          },
+          "isElastic": false,
+          "name": "标准纸箱-11",
+          "quantity": 7,
+          "requirement": "",
+          "sku": "GEN-011",
+          "weightKg": 47.73
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.875,
+            "length": 0.949,
+            "width": 0.254
+          },
+          "isElastic": false,
+          "name": "标准纸箱-12",
+          "quantity": 11,
+          "requirement": "",
+          "sku": "GEN-012",
+          "weightKg": 38.07
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.497,
+            "length": 1.003,
+            "width": 0.635
+          },
+          "isElastic": false,
+          "name": "标准纸箱-13",
+          "quantity": 7,
+          "requirement": "",
+          "sku": "GEN-013",
+          "weightKg": 62.8
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.725,
+            "length": 1.03,
+            "width": 0.652
+          },
+          "isElastic": false,
+          "name": "标准纸箱-14",
+          "quantity": 5,
+          "requirement": "",
+          "sku": "GEN-014",
+          "weightKg": 122.46
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.9,
+            "length": 1.002,
+            "width": 0.427
+          },
+          "isElastic": false,
+          "name": "标准纸箱-15",
+          "quantity": 7,
+          "requirement": "",
+          "sku": "GEN-015",
+          "weightKg": 85.32
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.694,
+            "length": 0.461,
+            "width": 0.43
+          },
+          "isElastic": false,
+          "name": "标准纸箱-16",
+          "quantity": 10,
+          "requirement": "",
+          "sku": "GEN-016",
+          "weightKg": 36.94
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.665,
+            "length": 0.315,
+            "width": 0.256
+          },
+          "isElastic": false,
+          "name": "标准纸箱-17",
+          "quantity": 16,
+          "requirement": "",
+          "sku": "GEN-017",
+          "weightKg": 11.74
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.533,
+            "length": 0.885,
+            "width": 0.555
+          },
+          "isElastic": false,
+          "name": "标准纸箱-18",
+          "quantity": 12,
+          "requirement": "",
+          "sku": "GEN-018",
+          "weightKg": 67.61
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.8,
+            "length": 0.506,
+            "width": 0.276
+          },
+          "isElastic": false,
+          "name": "标准纸箱-19",
+          "quantity": 23,
+          "requirement": "",
+          "sku": "GEN-019",
+          "weightKg": 24.46
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.429,
+            "length": 0.851,
+            "width": 0.37
+          },
+          "isElastic": false,
+          "name": "标准纸箱-20",
+          "quantity": 7,
+          "requirement": "",
+          "sku": "GEN-020",
+          "weightKg": 36.17
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.758,
+            "length": 0.542,
+            "width": 0.469
+          },
+          "isElastic": false,
+          "name": "标准纸箱-21",
+          "quantity": 13,
+          "requirement": "",
+          "sku": "GEN-021",
+          "weightKg": 32.88
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.51,
+            "length": 0.474,
+            "width": 0.269
+          },
+          "isElastic": false,
+          "name": "标准纸箱-22",
+          "quantity": 44,
+          "requirement": "",
+          "sku": "GEN-022",
+          "weightKg": 17.57
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.879,
+            "length": 0.86,
+            "width": 0.436
+          },
+          "isElastic": false,
+          "name": "标准纸箱-23",
+          "quantity": 6,
+          "requirement": "",
+          "sku": "GEN-023",
+          "weightKg": 70.33
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.753,
+            "length": 0.52,
+            "width": 0.267
+          },
+          "isElastic": false,
+          "name": "标准纸箱-24",
+          "quantity": 26,
+          "requirement": "",
+          "sku": "GEN-024",
+          "weightKg": 18.45
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.375,
+            "length": 0.692,
+            "width": 0.467
+          },
+          "isElastic": false,
+          "name": "标准纸箱-25",
+          "quantity": 22,
+          "requirement": "",
+          "sku": "GEN-025",
+          "weightKg": 23.03
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.89,
+            "length": 0.825,
+            "width": 0.49
+          },
+          "isElastic": false,
+          "name": "标准纸箱-26",
+          "quantity": 8,
+          "requirement": "",
+          "sku": "GEN-026",
+          "weightKg": 44.44
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.661,
+            "length": 1.0,
+            "width": 0.661
+          },
+          "isElastic": false,
+          "name": "标准纸箱-27",
+          "quantity": 5,
+          "requirement": "",
+          "sku": "GEN-027",
+          "weightKg": 90.61
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.534,
+            "length": 0.889,
+            "width": 0.336
+          },
+          "isElastic": false,
+          "name": "标准纸箱-28",
+          "quantity": 11,
+          "requirement": "",
+          "sku": "GEN-028",
+          "weightKg": 28.68
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.529,
+            "length": 0.531,
+            "width": 0.463
+          },
+          "isElastic": false,
+          "name": "标准纸箱-29",
+          "quantity": 21,
+          "requirement": "",
+          "sku": "GEN-029",
+          "weightKg": 33.91
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.731,
+            "length": 1.039,
+            "width": 0.368
+          },
+          "isElastic": false,
+          "name": "标准纸箱-30",
+          "quantity": 9,
+          "requirement": "",
+          "sku": "GEN-030",
+          "weightKg": 34.36
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.658,
+            "length": 0.807,
+            "width": 0.77
+          },
+          "isElastic": false,
+          "name": "标准纸箱-31",
+          "quantity": 3,
+          "requirement": "",
+          "sku": "GEN-031",
+          "weightKg": 93.48
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.457,
+            "length": 1.083,
+            "width": 0.596
+          },
+          "isElastic": false,
+          "name": "标准纸箱-32",
+          "quantity": 8,
+          "requirement": "",
+          "sku": "GEN-032",
+          "weightKg": 74.76
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.426,
+            "length": 0.425,
+            "width": 0.317
+          },
+          "isElastic": false,
+          "name": "标准纸箱-33",
+          "quantity": 28,
+          "requirement": "",
+          "sku": "GEN-033",
+          "weightKg": 10.7
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.24,
+            "length": 0.718,
+            "width": 0.443
+          },
+          "isElastic": false,
+          "name": "标准纸箱-34",
+          "quantity": 36,
+          "requirement": "",
+          "sku": "GEN-034",
+          "weightKg": 16.4
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.393,
+            "length": 0.943,
+            "width": 0.326
+          },
+          "isElastic": false,
+          "name": "标准纸箱-35",
+          "quantity": 11,
+          "requirement": "",
+          "sku": "GEN-035",
+          "weightKg": 29.58
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.814,
+            "length": 0.475,
+            "width": 0.25
+          },
+          "isElastic": true,
+          "name": "标准纸箱-36",
+          "quantity": 21,
+          "requirement": "",
+          "sku": "GEN-036",
+          "weightKg": 15.6
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.659,
+            "length": 0.5,
+            "width": 0.253
+          },
+          "isElastic": true,
+          "name": "标准纸箱-37",
+          "quantity": 36,
+          "requirement": "",
+          "sku": "GEN-037",
+          "weightKg": 17.14
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.755,
+            "length": 0.383,
+            "width": 0.362
+          },
+          "isElastic": true,
+          "name": "标准纸箱-38",
+          "quantity": 26,
+          "requirement": "",
+          "sku": "GEN-038",
+          "weightKg": 23.98
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.544,
+            "length": 0.454,
+            "width": 0.45
+          },
+          "isElastic": true,
+          "name": "标准纸箱-39",
+          "quantity": 21,
+          "requirement": "",
+          "sku": "GEN-039",
+          "weightKg": 21.6
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.284,
+            "length": 1.063,
+            "width": 0.481
+          },
+          "isElastic": true,
+          "name": "标准纸箱-40",
+          "quantity": 24,
+          "requirement": "",
+          "sku": "GEN-040",
+          "weightKg": 22.95
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.375,
+            "length": 1.123,
+            "width": 0.674
+          },
+          "isElastic": true,
+          "name": "标准纸箱-41",
+          "quantity": 12,
+          "requirement": "",
+          "sku": "GEN-041",
+          "weightKg": 76.54
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.668,
+            "length": 1.118,
+            "width": 0.587
+          },
+          "isElastic": true,
+          "name": "标准纸箱-42",
+          "quantity": 6,
+          "requirement": "",
+          "sku": "GEN-042",
+          "weightKg": 108.63
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.313,
+            "length": 0.851,
+            "width": 0.434
+          },
+          "isElastic": true,
+          "name": "标准纸箱-43",
+          "quantity": 16,
+          "requirement": "",
+          "sku": "GEN-043",
+          "weightKg": 17.15
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.537,
+            "length": 0.972,
+            "width": 0.29
+          },
+          "isElastic": true,
+          "name": "标准纸箱-44",
+          "quantity": 15,
+          "requirement": "",
+          "sku": "GEN-044",
+          "weightKg": 22.31
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.526,
+            "length": 0.705,
+            "width": 0.701
+          },
+          "isElastic": true,
+          "name": "标准纸箱-45",
+          "quantity": 5,
+          "requirement": "",
+          "sku": "GEN-045",
+          "weightKg": 40.54
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.897,
+            "length": 0.44,
+            "width": 0.286
+          },
+          "isElastic": true,
+          "name": "标准纸箱-46",
+          "quantity": 27,
+          "requirement": "",
+          "sku": "GEN-046",
+          "weightKg": 17.25
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.548,
+            "length": 1.033,
+            "width": 0.374
+          },
+          "isElastic": true,
+          "name": "标准纸箱-47",
+          "quantity": 14,
+          "requirement": "",
+          "sku": "GEN-047",
+          "weightKg": 36.59
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.59,
+            "length": 1.022,
+            "width": 0.406
+          },
+          "isElastic": true,
+          "name": "标准纸箱-48",
+          "quantity": 12,
+          "requirement": "",
+          "sku": "GEN-048",
+          "weightKg": 65.53
+        },
+        {
+          "allowFlat": false,
+          "dimensions": {
+            "height": 0.753,
+            "length": 0.381,
+            "width": 0.368
+          },
+          "isElastic": true,
+          "name": "标准纸箱-49",
+          "quantity": 32,
+          "requirement": "",
+          "sku": "GEN-049",
+          "weightKg": 17.42
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.498,
+            "length": 0.638,
+            "width": 0.401
+          },
+          "isElastic": true,
+          "name": "标准纸箱-50",
+          "quantity": 19,
+          "requirement": "",
+          "sku": "GEN-050",
+          "weightKg": 19.83
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 115.9508,
+        "container_volume_m3": 86.0223,
+        "sku_count": 50,
+        "total_quantity": 801,
+        "volume_ratio": 1.3479
+      },
+      "seed": 9031
+    },
+    {
+      "case_id": "industrial_mixed_20gp_s9040",
+      "container": {
+        "code": "20GP",
+        "inner": {
+          "x": 5.898,
+          "y": 2.352,
+          "z": 2.393
+        },
+        "maxPayloadKg": 21700.0
+      },
+      "family": "industrial_mixed",
+      "manifest": [
+        {
+          "dimensions": {
+            "height": 0.425,
+            "length": 0.72,
+            "width": 0.434
+          },
+          "isElastic": false,
+          "maxStackLayers": 4,
+          "mustBeOnFloor": false,
+          "name": "重型电源模块",
+          "quantity": 46,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 44.2
+        },
+        {
+          "dimensions": {
+            "height": 0.492,
+            "length": 0.616,
+            "width": 0.511
+          },
+          "isElastic": false,
+          "maxStackLayers": 4,
+          "name": "五金机电箱",
+          "quantity": 38,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 37.95
+        },
+        {
+          "allowFlat": false,
+          "allowSide": false,
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 0.53,
+            "length": 0.71,
+            "width": 0.211
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "精密液晶显示器-27寸",
+          "quantity": 63,
+          "requirement": "易碎品，必须竖放，顶部不可重压",
+          "sku": "GEN-003",
+          "weightKg": 9.3
+        },
+        {
+          "allowFlat": false,
+          "allowSide": false,
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 0.617,
+            "length": 0.855,
+            "width": 0.203
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "精密液晶显示器-32寸",
+          "quantity": 55,
+          "requirement": "易碎品，必须竖放，顶部不可重压",
+          "sku": "GEN-004",
+          "weightKg": 12.8
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.414,
+            "length": 0.505,
+            "width": 0.42
+          },
+          "isElastic": false,
+          "name": "标准配件箱-A",
+          "quantity": 63,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 12.79
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.439,
+            "length": 0.507,
+            "width": 0.385
+          },
+          "isElastic": true,
+          "name": "轻质塑料件-B",
+          "quantity": 37,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 8.95
+        },
+        {
+          "allowDoorZone": true,
+          "dimensions": {
+            "height": 0.418,
+            "length": 0.426,
+            "width": 0.392
+          },
+          "isElastic": true,
+          "name": "门区缓冲轻箱",
+          "placement_rules": {
+            "is_door_stopper": true,
+            "zone_preference": "DOOR"
+          },
+          "quantity": 63,
+          "requirement": "门区封门缓冲件",
+          "sku": "GEN-007",
+          "weightKg": 6.71
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 35.9862,
+        "container_volume_m3": 33.1959,
+        "sku_count": 7,
+        "total_quantity": 365,
+        "volume_ratio": 1.0841
+      },
+      "seed": 9040
+    },
+    {
+      "case_id": "industrial_mixed_40gp_s9041",
+      "container": {
+        "code": "40GP",
+        "inner": {
+          "x": 12.032,
+          "y": 2.352,
+          "z": 2.393
+        },
+        "maxPayloadKg": 26500.0
+      },
+      "family": "industrial_mixed",
+      "manifest": [
+        {
+          "dimensions": {
+            "height": 0.445,
+            "length": 0.671,
+            "width": 0.535
+          },
+          "isElastic": false,
+          "maxStackLayers": 4,
+          "mustBeOnFloor": false,
+          "name": "重型电源模块",
+          "quantity": 107,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 39.71
+        },
+        {
+          "dimensions": {
+            "height": 0.484,
+            "length": 0.671,
+            "width": 0.49
+          },
+          "isElastic": false,
+          "maxStackLayers": 4,
+          "name": "五金机电箱",
+          "quantity": 53,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 36.37
+        },
+        {
+          "allowFlat": false,
+          "allowSide": false,
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 0.531,
+            "length": 0.768,
+            "width": 0.189
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "精密液晶显示器-27寸",
+          "quantity": 87,
+          "requirement": "易碎品，必须竖放，顶部不可重压",
+          "sku": "GEN-003",
+          "weightKg": 8.12
+        },
+        {
+          "allowFlat": false,
+          "allowSide": false,
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 0.575,
+            "length": 0.829,
+            "width": 0.214
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "精密液晶显示器-32寸",
+          "quantity": 133,
+          "requirement": "易碎品，必须竖放，顶部不可重压",
+          "sku": "GEN-004",
+          "weightKg": 14.11
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.309,
+            "length": 0.528,
+            "width": 0.447
+          },
+          "isElastic": false,
+          "name": "标准配件箱-A",
+          "quantity": 246,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 11.58
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.394,
+            "length": 0.629,
+            "width": 0.394
+          },
+          "isElastic": true,
+          "name": "轻质塑料件-B",
+          "quantity": 77,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 5.55
+        },
+        {
+          "allowDoorZone": true,
+          "dimensions": {
+            "height": 0.358,
+            "length": 0.482,
+            "width": 0.321
+          },
+          "isElastic": true,
+          "name": "门区缓冲轻箱",
+          "placement_rules": {
+            "is_door_stopper": true,
+            "zone_preference": "DOOR"
+          },
+          "quantity": 110,
+          "requirement": "门区封门缓冲件",
+          "sku": "GEN-007",
+          "weightKg": 8.62
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 77.3519,
+        "container_volume_m3": 67.7201,
+        "sku_count": 7,
+        "total_quantity": 813,
+        "volume_ratio": 1.1422
+      },
+      "seed": 9041
+    },
+    {
+      "case_id": "industrial_mixed_40hq_s9042",
+      "container": {
+        "code": "40HQ",
+        "inner": {
+          "x": 12.032,
+          "y": 2.352,
+          "z": 2.698
+        },
+        "maxPayloadKg": 26500.0
+      },
+      "family": "industrial_mixed",
+      "manifest": [
+        {
+          "dimensions": {
+            "height": 0.474,
+            "length": 0.631,
+            "width": 0.47
+          },
+          "isElastic": false,
+          "maxStackLayers": 4,
+          "mustBeOnFloor": false,
+          "name": "重型电源模块",
+          "quantity": 94,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 40.6
+        },
+        {
+          "dimensions": {
+            "height": 0.547,
+            "length": 0.613,
+            "width": 0.513
+          },
+          "isElastic": false,
+          "maxStackLayers": 4,
+          "name": "五金机电箱",
+          "quantity": 58,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 31.61
+        },
+        {
+          "allowFlat": false,
+          "allowSide": false,
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 0.559,
+            "length": 0.722,
+            "width": 0.18
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "精密液晶显示器-27寸",
+          "quantity": 239,
+          "requirement": "易碎品，必须竖放，顶部不可重压",
+          "sku": "GEN-003",
+          "weightKg": 8.41
+        },
+        {
+          "allowFlat": false,
+          "allowSide": false,
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 0.585,
+            "length": 0.864,
+            "width": 0.236
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "精密液晶显示器-32寸",
+          "quantity": 106,
+          "requirement": "易碎品，必须竖放，顶部不可重压",
+          "sku": "GEN-004",
+          "weightKg": 10.48
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.417,
+            "length": 0.572,
+            "width": 0.375
+          },
+          "isElastic": false,
+          "name": "标准配件箱-A",
+          "quantity": 84,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 10.05
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.392,
+            "length": 0.57,
+            "width": 0.434
+          },
+          "isElastic": true,
+          "name": "轻质塑料件-B",
+          "quantity": 153,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 6.66
+        },
+        {
+          "allowDoorZone": true,
+          "dimensions": {
+            "height": 0.359,
+            "length": 0.424,
+            "width": 0.351
+          },
+          "isElastic": true,
+          "name": "门区缓冲轻箱",
+          "placement_rules": {
+            "is_door_stopper": true,
+            "zone_preference": "DOOR"
+          },
+          "quantity": 99,
+          "requirement": "门区封门缓冲件",
+          "sku": "GEN-007",
+          "weightKg": 9.57
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 80.8374,
+        "container_volume_m3": 76.3514,
+        "sku_count": 7,
+        "total_quantity": 833,
+        "volume_ratio": 1.0588
+      },
+      "seed": 9042
+    },
+    {
+      "case_id": "industrial_mixed_45hq_s9043",
+      "container": {
+        "code": "45HQ",
+        "inner": {
+          "x": 13.556,
+          "y": 2.352,
+          "z": 2.698
+        },
+        "maxPayloadKg": 27600.0
+      },
+      "family": "industrial_mixed",
+      "manifest": [
+        {
+          "dimensions": {
+            "height": 0.467,
+            "length": 0.613,
+            "width": 0.54
+          },
+          "isElastic": false,
+          "maxStackLayers": 4,
+          "mustBeOnFloor": false,
+          "name": "重型电源模块",
+          "quantity": 69,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 45.85
+        },
+        {
+          "dimensions": {
+            "height": 0.461,
+            "length": 0.81,
+            "width": 0.52
+          },
+          "isElastic": false,
+          "maxStackLayers": 4,
+          "name": "五金机电箱",
+          "quantity": 58,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 28.31
+        },
+        {
+          "allowFlat": false,
+          "allowSide": false,
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 0.561,
+            "length": 0.751,
+            "width": 0.212
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "精密液晶显示器-27寸",
+          "quantity": 94,
+          "requirement": "易碎品，必须竖放，顶部不可重压",
+          "sku": "GEN-003",
+          "weightKg": 8.27
+        },
+        {
+          "allowFlat": false,
+          "allowSide": false,
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 0.609,
+            "length": 0.861,
+            "width": 0.228
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "精密液晶显示器-32寸",
+          "quantity": 122,
+          "requirement": "易碎品，必须竖放，顶部不可重压",
+          "sku": "GEN-004",
+          "weightKg": 11.58
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.442,
+            "length": 0.513,
+            "width": 0.446
+          },
+          "isElastic": false,
+          "name": "标准配件箱-A",
+          "quantity": 169,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 9.79
+        },
+        {
+          "allowFlat": true,
+          "dimensions": {
+            "height": 0.442,
+            "length": 0.707,
+            "width": 0.36
+          },
+          "isElastic": true,
+          "name": "轻质塑料件-B",
+          "quantity": 147,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 5.8
+        },
+        {
+          "allowDoorZone": true,
+          "dimensions": {
+            "height": 0.306,
+            "length": 0.452,
+            "width": 0.326
+          },
+          "isElastic": true,
+          "name": "门区缓冲轻箱",
+          "placement_rules": {
+            "is_door_stopper": true,
+            "zone_preference": "DOOR"
+          },
+          "quantity": 282,
+          "requirement": "门区封门缓冲件",
+          "sku": "GEN-007",
+          "weightKg": 7.92
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 91.2529,
+        "container_volume_m3": 86.0223,
+        "sku_count": 7,
+        "total_quantity": 941,
+        "volume_ratio": 1.0608
+      },
+      "seed": 9043
+    },
+    {
+      "case_id": "multistop_and_long_40hq_s9051",
+      "container": {
+        "code": "40HQ",
+        "inner": {
+          "x": 12.032,
+          "y": 2.352,
+          "z": 2.698
+        },
+        "maxPayloadKg": 26500.0
+      },
+      "family": "multistop_and_long",
+      "manifest": [
+        {
+          "dimensions": {
+            "height": 0.366,
+            "length": 2.212,
+            "width": 0.444
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "name": "超长型材箱",
+          "quantity": 18,
+          "requirement": "",
+          "sku": "GEN-001",
+          "unloadStop": 3,
+          "weightKg": 38.77
+        },
+        {
+          "allowStackingOnTop": false,
+          "dimensions": {
+            "height": 2.003,
+            "length": 0.996,
+            "width": 0.702
+          },
+          "isElastic": false,
+          "keepUpright": true,
+          "mustBeOnFloor": true,
+          "name": "超高机柜箱",
+          "quantity": 8,
+          "requirement": "",
+          "sku": "GEN-002",
+          "unloadStop": 3,
+          "weightKg": 56.22
+        },
+        {
+          "dimensions": {
+            "height": 0.327,
+            "length": 0.741,
+            "width": 0.438
+          },
+          "isElastic": false,
+          "name": "站点3-标准件-03",
+          "quantity": 103,
+          "requirement": "",
+          "sku": "GEN-003",
+          "unloadStop": 3,
+          "weightKg": 23.72
+        },
+        {
+          "dimensions": {
+            "height": 0.59,
+            "length": 0.554,
+            "width": 0.478
+          },
+          "isElastic": false,
+          "name": "站点3-标准件-04",
+          "quantity": 73,
+          "requirement": "",
+          "sku": "GEN-004",
+          "unloadStop": 3,
+          "weightKg": 23.46
+        },
+        {
+          "dimensions": {
+            "height": 0.458,
+            "length": 0.777,
+            "width": 0.486
+          },
+          "isElastic": false,
+          "name": "站点2-标准件-05",
+          "quantity": 34,
+          "requirement": "",
+          "sku": "GEN-005",
+          "unloadStop": 2,
+          "weightKg": 26.79
+        },
+        {
+          "dimensions": {
+            "height": 0.623,
+            "length": 0.657,
+            "width": 0.475
+          },
+          "isElastic": false,
+          "name": "站点2-标准件-06",
+          "quantity": 56,
+          "requirement": "",
+          "sku": "GEN-006",
+          "unloadStop": 2,
+          "weightKg": 35.0
+        },
+        {
+          "dimensions": {
+            "height": 0.353,
+            "length": 0.815,
+            "width": 0.517
+          },
+          "isElastic": false,
+          "name": "站点1-标准件-07",
+          "quantity": 77,
+          "requirement": "",
+          "sku": "GEN-007",
+          "unloadStop": 1,
+          "weightKg": 24.3
+        },
+        {
+          "dimensions": {
+            "height": 0.524,
+            "length": 0.501,
+            "width": 0.477
+          },
+          "isElastic": true,
+          "name": "站点1-标准件-08",
+          "quantity": 59,
+          "requirement": "",
+          "sku": "GEN-008",
+          "unloadStop": 1,
+          "weightKg": 18.89
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 75.6201,
+        "container_volume_m3": 76.3514,
+        "sku_count": 8,
+        "total_quantity": 428,
+        "volume_ratio": 0.9904
+      },
+      "seed": 9051
+    },
+    {
+      "case_id": "underfilled_rigid_40gp_s9061",
+      "container": {
+        "code": "40GP",
+        "inner": {
+          "x": 12.032,
+          "y": 2.352,
+          "z": 2.393
+        },
+        "maxPayloadKg": 26500.0
+      },
+      "family": "underfilled_rigid",
+      "manifest": [
+        {
+          "dimensions": {
+            "height": 0.63,
+            "length": 0.915,
+            "width": 0.482
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-01",
+          "quantity": 11,
+          "requirement": "",
+          "sku": "GEN-001",
+          "weightKg": 44.72
+        },
+        {
+          "dimensions": {
+            "height": 0.446,
+            "length": 0.62,
+            "width": 0.6
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-02",
+          "quantity": 42,
+          "requirement": "",
+          "sku": "GEN-002",
+          "weightKg": 35.62
+        },
+        {
+          "dimensions": {
+            "height": 0.473,
+            "length": 0.74,
+            "width": 0.323
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-03",
+          "quantity": 33,
+          "requirement": "",
+          "sku": "GEN-003",
+          "weightKg": 22.71
+        },
+        {
+          "dimensions": {
+            "height": 0.436,
+            "length": 0.87,
+            "width": 0.425
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-04",
+          "quantity": 37,
+          "requirement": "",
+          "sku": "GEN-004",
+          "weightKg": 30.27
+        },
+        {
+          "dimensions": {
+            "height": 0.565,
+            "length": 0.854,
+            "width": 0.632
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-05",
+          "quantity": 19,
+          "requirement": "",
+          "sku": "GEN-005",
+          "weightKg": 65.97
+        },
+        {
+          "dimensions": {
+            "height": 0.706,
+            "length": 0.604,
+            "width": 0.368
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-06",
+          "quantity": 43,
+          "requirement": "",
+          "sku": "GEN-006",
+          "weightKg": 26.5
+        },
+        {
+          "dimensions": {
+            "height": 0.436,
+            "length": 0.474,
+            "width": 0.344
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-07",
+          "quantity": 50,
+          "requirement": "",
+          "sku": "GEN-007",
+          "weightKg": 11.75
+        },
+        {
+          "dimensions": {
+            "height": 0.444,
+            "length": 0.434,
+            "width": 0.406
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-08",
+          "quantity": 93,
+          "requirement": "",
+          "sku": "GEN-008",
+          "weightKg": 14.14
+        },
+        {
+          "dimensions": {
+            "height": 0.556,
+            "length": 0.55,
+            "width": 0.493
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-09",
+          "quantity": 49,
+          "requirement": "",
+          "sku": "GEN-009",
+          "weightKg": 28.55
+        },
+        {
+          "dimensions": {
+            "height": 0.315,
+            "length": 0.791,
+            "width": 0.549
+          },
+          "isElastic": false,
+          "name": "刚性订单箱-10",
+          "quantity": 31,
+          "requirement": "",
+          "sku": "GEN-010",
+          "weightKg": 32.56
+        }
+      ],
+      "meta": {
+        "cargo_volume_m3": 54.7202,
+        "container_volume_m3": 67.7201,
+        "sku_count": 10,
+        "total_quantity": 408,
+        "volume_ratio": 0.808
+      },
+      "seed": 9061
+    }
+  ],
+  "count": 12,
+  "suite": "frozen_test_suite",
+  "version": "1.0"
+}
