@@ -171,6 +171,8 @@ class PlacementState:
                         sup_area += ox * oy
                         if m.sku_id == sku.sku_id: same_bl = max(same_bl, m.layer_idx)
                         supporters.append((is_st, ref, ox * oy, m))
+                if m.z0 > 1e-3 and abs(m.z0 - z1) <= 0.0205 and min(x1, m.x1) - max(x0, m.x0) > 1e-4 and min(y1, m.y1) - max(y0, m.y0) > 1e-4:
+                    if (not stk.allow_stacking_on_top) or (sku.cargo_class == CargoClass.FRAGILE and m.weight > sku.weight_kg * 1.4) or (m.weight >= 12.0 and sku.weight_kg > 1e-6 and m.weight > sku.weight_kg * 1.4): return False
                 return True
 
             pad = max(msep, 0.05) if (seg or inc) else 0.0
@@ -255,9 +257,7 @@ def solve_v2_construct(
     rng, sku_list = random.Random(int(seed)), list(cargo_skus)
     sku_map = {s.sku_id: s for s in sku_list}
     init_rem = {s.sku_id: int(s.quantity.required) for s in sku_list if s.quantity.required > 0}
-    if not init_rem:
-        return []
-
+    if not init_rem: return []
     route: RoutePlan = opts.get("route_plan") or route_solver_config(container, sku_list, budget_s=budget_s)
     weights, candidates = route.weights, []
     strategies = (
@@ -272,28 +272,27 @@ def solve_v2_construct(
         st = PlacementState(container, sku_map, init_rem)
         greedy_rollout(st, ems_strategy=strat, rank_mode=rmode, strict_tipping=s_tip, max_steps=route.rollout_max_steps, hard_deadline=hard_deadline, max_ems_try=k_ems, max_blocks=k_blk, enable_composite=use_comp)
         candidates.append((score_state(container, st.placements, st.remaining, sku_map, st.ems, weights), rng.random(), st))
-
     if getattr(route, "enable_floor_first", True):
         for ff_st in run_floor_first_candidates(container, sku_map, init_rem, rollout_max_steps=route.rollout_max_steps, hard_deadline=hard_deadline):
             candidates.append((score_state(container, ff_st.placements, ff_st.remaining, sku_map, ff_st.ems, weights), rng.random(), ff_st))
-
     candidates = run_id_beam_search(container, sku_map, init_rem, route, seed=int(seed), hard_deadline=hard_deadline, initial_candidates=candidates)
     candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
     valid_cands = [st for _, _, st in candidates[:12] if validate_plan_hard_constraints(container, st.placements, sku_list).is_valid]
     if not valid_cands:
         valid_cands = [st for _, _, st in candidates[12:] if validate_plan_hard_constraints(container, st.placements, sku_list).is_valid][:1]
     if not valid_cands:
-        return candidates[0][2].placements if candidates else []
+        st_safe = PlacementState(container, sku_map, init_rem)
+        st_safe.door_start = max(0.0, float(container.Lx) - float(container.door_zone_length_m))
+        greedy_rollout(st_safe, ems_strategy="xzy", rank_mode="wall", strict_tipping=True, max_steps=route.rollout_max_steps, hard_deadline=hard_deadline, max_ems_try=8, max_blocks=12, enable_composite=False)
+        if not validate_plan_hard_constraints(container, st_safe.placements, sku_list).is_valid: return []
+        valid_cands = [st_safe]
     best_pls = valid_cands[0].placements
     if opts.get("enable_lns", True) and route.lns_iters > 0:
         best_pls = improve_with_lns(container, sku_list, valid_cands[0].placements, seed=int(seed), max_iters=route.lns_iters, hard_deadline=hard_deadline, weights=weights, strict_tipping=True, enable_gap_fill=route.enable_gap_fill)
-        # 若存在更高原始体积的差异化合法解，补充轻量 LNS 并按统一评分择优
         alt = max(valid_cands, key=lambda s: sum(p.volume for p in s.placements))
         if alt is not valid_cands[0] and sum(p.volume for p in alt.placements) > sum(p.volume for p in valid_cands[0].placements) + 1e-4:
             alt_pls = improve_with_lns(container, sku_list, alt.placements, seed=int(seed) + 7, max_iters=max(2, route.lns_iters // 2), hard_deadline=hard_deadline, weights=weights, strict_tipping=True, enable_gap_fill=route.enable_gap_fill)
             from backend.solver_v2.engine.lns import rebuild_state_from_placements
-            s_best = rebuild_state_from_placements(container, sku_map, init_rem, best_pls)
-            s_alt = rebuild_state_from_placements(container, sku_map, init_rem, alt_pls)
-            if score_state(container, s_alt.placements, s_alt.remaining, sku_map, s_alt.ems, weights) > score_state(container, s_best.placements, s_best.remaining, sku_map, s_best.ems, weights) + 1e-5 and validate_plan_hard_constraints(container, alt_pls, sku_list).is_valid:
-                best_pls = alt_pls
+            s_best, s_alt = rebuild_state_from_placements(container, sku_map, init_rem, best_pls), rebuild_state_from_placements(container, sku_map, init_rem, alt_pls)
+            if score_state(container, s_alt.placements, s_alt.remaining, sku_map, s_alt.ems, weights) > score_state(container, s_best.placements, s_best.remaining, sku_map, s_best.ems, weights) + 1e-5 and validate_plan_hard_constraints(container, alt_pls, sku_list).is_valid: best_pls = alt_pls
     return best_pls

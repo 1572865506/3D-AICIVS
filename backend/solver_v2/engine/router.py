@@ -159,10 +159,10 @@ def route_solver_config(
         )
     if feat.sku_count >= 18:
         return RoutePlan(
-            "high_hetero", 2, 2, 2 if huge else 3, 220 if huge else 240, 3 if (tight or huge) else 5,
+            "high_hetero", 2, 1 if huge else 2, 2, 140 if huge else 175, 2 if (tight or huge) else 3,
             False, True, "xzy", "wall",
             ObjectiveWeights(),
-            beam_widths=(1, 2), enable_floor_first=False,
+            beam_widths=(1,) if huge else (1, 2), enable_floor_first=False,
         )
     return RoutePlan(
         "standard", 4 if not tight else 2, 2 if huge else (5 if low_sku and not tight else (3 if (tight or heavy_load) else 4)),
