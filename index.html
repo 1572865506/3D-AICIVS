@@ -2353,8 +2353,35 @@
   <script src="/frontend/src/orderPlannerRender.js"></script>
   <script src="/frontend/src/orderPlannerUI.js"></script>
   <script src="/frontend/src/orderPlanner.js"></script>
+  <script src="/frontend/src/workflow/workflowStore.js"></script>
+  <script src="/frontend/src/ui/panelManager.js"></script>
+  <script src="/frontend/src/ui/stepper.js"></script>
   <script src="/frontend/src/loadingReportExport.js"></script>
-  <style>body:not(.dev-mode) .dev-only{display:none !important;}</style>
+  <style>
+    body:not(.dev-mode) .dev-only{display:none !important;}
+    .ux-export-dropdown{position:relative;display:inline-flex;align-items:center;}
+    .ux-export-trigger{gap:6px;white-space:nowrap;}
+    .ux-export-trigger.is-disabled{opacity:0.55;filter:grayscale(0.4);background:#f1f5f9 !important;color:#64748b !important;border-color:#cbd5e1 !important;cursor:not-allowed;}
+    .ux-export-trigger.is-ready{background:linear-gradient(135deg,#059669 0%,#10b981 100%) !important;color:#ffffff !important;border-color:#059669 !important;box-shadow:0 4px 12px rgba(16,185,129,0.28);}
+    .ux-export-stale-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#b45309;border:1px solid #f59e0b;font-size:10px;font-weight:800;margin-left:2px;}
+    .ux-export-menu{position:absolute;top:calc(100% + 6px);right:0;min-width:210px;padding:6px;border-radius:12px;background:rgba(255,255,255,0.98);border:1px solid #cbd5e1;box-shadow:0 12px 28px rgba(15,23,42,0.16);z-index:1200;display:none;flex-direction:column;gap:4px;}
+    .ux-export-menu.open{display:flex;}
+    .ux-export-item{width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:none;border-radius:8px;background:transparent;color:#0f172a;font-size:12px;font-weight:700;text-align:left;cursor:pointer;transition:background 0.15s ease;}
+    .ux-export-item:hover{background:#eff6ff;color:#1d4ed8;}
+    .ux-export-item.is-disabled{opacity:0.5;color:#64748b;}
+    details#ux-advanced-settings{margin-top:6px;border:1px solid #e2e8f0;border-radius:9px;background:#f8fafc;padding:6px 8px;}
+    details#ux-advanced-settings>summary{cursor:pointer;font-size:11px;font-weight:700;color:#475569;list-style:none;display:flex;align-items:center;justify-content:space-between;user-select:none;}
+    details#ux-advanced-settings>summary::-webkit-details-marker{display:none;}
+    details#ux-advanced-settings>summary::after{content:'▾';font-size:11px;color:#94a3b8;transition:transform 0.18s ease;}
+    details#ux-advanced-settings[open]>summary::after{transform:rotate(180deg);}
+    details#ux-advanced-settings .ux-advanced-body{margin-top:8px;display:flex;flex-direction:column;gap:6px;}
+    .ux-stale-modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,0.45);backdrop-filter:blur(3px);z-index:2200;display:none;align-items:center;justify-content:center;}
+    .ux-stale-modal-backdrop.open{display:flex;}
+    .ux-stale-modal{width:380px;max-width:92vw;background:#ffffff;border-radius:14px;padding:18px 20px;box-shadow:0 20px 44px rgba(15,23,42,0.25);border:1px solid #fde68a;}
+    .ux-stale-modal h3{margin:0 0 8px;font-size:15px;font-weight:800;color:#92400e;}
+    .ux-stale-modal p{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:#475569;}
+    .ux-stale-modal-actions{display:flex;gap:8px;justify-content:flex-end;}
+  </style>
   <script>
     (function () {
       const KEY = 'aicivs_dev_mode';
@@ -2449,11 +2476,22 @@
         </div>
       </div>
 
+      <!-- 4-Step Workflow Stepper -->
+      <nav id="ux-workflow-stepper" class="interactive" aria-label="装柜业务工作流导航"></nav>
+
       <!-- Header Action Buttons -->
       <div class="header-actions interactive">
-        <!-- I18N / Unit System / SaaS Account Controls -->
-        <button class="btn-action-pill secondary" id="btn-export-excel-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('excel')" title="导出工业级 Excel 装柜作业指导书（4 工作表）">📊 Excel 指导书</button>
-        <button class="btn-action-pill secondary" id="btn-export-pdf-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('pdf')" title="导出多页高清 PDF 装柜工程图纸">📄 PDF 图纸</button>
+        <!-- Unified Export Delivery Dropdown (keeps original Excel/PDF button IDs) -->
+        <div class="ux-export-dropdown" id="ux-export-dropdown">
+          <button type="button" class="btn-action-pill secondary ux-export-trigger is-disabled" id="btn-export-delivery-menu" onclick="window.toggleExportDeliveryMenu && window.toggleExportDeliveryMenu()" title="请先完成装柜计算">
+            <span>📥 导出交付 ▾</span>
+            <span class="ux-export-stale-badge" id="ux-export-stale-badge" style="display:none;">结果已过期</span>
+          </button>
+          <div class="ux-export-menu" id="ux-export-menu" role="menu">
+            <button type="button" class="ux-export-item is-disabled" id="btn-export-excel-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('excel')" title="导出工业级 Excel 装柜作业指导书（4 工作表）">📊 Excel 装柜指导书</button>
+            <button type="button" class="ux-export-item is-disabled" id="btn-export-pdf-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('pdf')" title="导出多页高清 PDF 装柜工程图纸">📄 PDF 装柜图纸</button>
+          </div>
+        </div>
         <button class="btn-action-pill secondary" id="btn-i18n-locale" onclick="window.I18N && window.I18N.toggleLocale()" title="切换中英文界面 / Switch Language">🌐 中/EN</button>
         <button class="btn-action-pill secondary" id="btn-i18n-unit" onclick="window.I18N && window.I18N.toggleUnitSystem()" title="切换公英制单位 / Toggle Metric & Imperial">📏 m·kg</button>
         <button class="btn-action-pill secondary" id="btn-saas-account" onclick="window.SaasClient && window.SaasClient.openSmartModal()" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;" title="登录账号 / 查看套餐与配额">👤 登录 / 套餐配额</button>
@@ -2811,36 +2849,10 @@
       </div>
 
       <div class="drawer-scroll-body" id="left-drawer-scroll-body">
-        <!-- 1. Container Models -->
-        <div class="section-card collapsible" id="sec-card-container">
-          <div class="section-label" onclick="toggleSectionCard('sec-card-container')">
-            <span>ISO 集装箱柜型选择</span>
-            <span class="section-chevron">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-            </span>
-          </div>
-          <div class="section-content-wrapper">
-            <div class="section-content-inner">
-              <div class="chip-grid-4">
-                <button class="btn-chip active" id="btn-type-40hq" onclick="switchContainerType('40HQ')">40HQ</button>
-                <button class="btn-chip" id="btn-type-40gp" onclick="switchContainerType('40GP')">40GP</button>
-                <button class="btn-chip" id="btn-type-20gp" onclick="switchContainerType('20GP')">20GP</button>
-                <button class="btn-chip" id="btn-type-45hq" onclick="switchContainerType('45HQ')">45HQ</button>
-              </div>
-              <div class="spec-table">
-                <div class="spec-item"><span class="spec-k">外部尺寸:</span><span class="spec-v" id="spec-ext">12.192 × 2.438 × 2.896 m</span></div>
-                <div class="spec-item"><span class="spec-k">可用净空:</span><span class="spec-v" id="spec-int">12.032 × 2.352 × 2.698 m</span></div>
-                <div class="spec-item"><span class="spec-k">标准容积:</span><span class="spec-v" id="spec-vol">76.4 m³</span></div>
-                <div class="spec-item"><span class="spec-k">限重载重:</span><span class="spec-v" id="spec-payload">28,600 kg (28.6 吨)</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. Smart Excel Upload & Manifest Import -->
+        <!-- 1. Smart Excel Upload & Manifest Import -->
         <div class="section-card collapsible" id="sec-card-upload">
           <div class="section-label" onclick="toggleSectionCard('sec-card-upload')">
-            <span>智能表格导入 (Excel / CSV)</span>
+            <span>① 货单导入与体检 (Excel / CSV)</span>
             <span class="section-chevron">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
             </span>
@@ -2864,61 +2876,42 @@
           </div>
         </div>
 
-        <!-- 3. AI Packing Calculation (STICKY POSITIONED AT TOP OF SCROLL) -->
+        <!-- 2. Container Models -->
+        <div class="section-card collapsible" id="sec-card-container">
+          <div class="section-label" onclick="toggleSectionCard('sec-card-container')">
+            <span>② 集装箱柜型选择</span>
+            <span class="section-chevron">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </div>
+          <div class="section-content-wrapper">
+            <div class="section-content-inner">
+              <div class="chip-grid-4">
+                <button class="btn-chip active" id="btn-type-40hq" onclick="switchContainerType('40HQ')">40HQ</button>
+                <button class="btn-chip" id="btn-type-40gp" onclick="switchContainerType('40GP')">40GP</button>
+                <button class="btn-chip" id="btn-type-20gp" onclick="switchContainerType('20GP')">20GP</button>
+                <button class="btn-chip" id="btn-type-45hq" onclick="switchContainerType('45HQ')">45HQ</button>
+              </div>
+              <div class="spec-table">
+                <div class="spec-item"><span class="spec-k">外部尺寸:</span><span class="spec-v" id="spec-ext">12.192 × 2.438 × 2.896 m</span></div>
+                <div class="spec-item"><span class="spec-k">可用净空:</span><span class="spec-v" id="spec-int">12.032 × 2.352 × 2.698 m</span></div>
+                <div class="spec-item"><span class="spec-k">标准容积:</span><span class="spec-v" id="spec-vol">76.4 m³</span></div>
+                <div class="spec-item"><span class="spec-k">限重载重:</span><span class="spec-v" id="spec-payload">28,600 kg (28.6 吨)</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Business Rules & Primary Calculate CTA (STICKY POSITIONED AT TOP OF SCROLL) -->
         <div class="section-card" id="sec-card-strategy" style="position: sticky; top: 0; z-index: 10; box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08); border-color: rgba(147, 197, 253, 0.6); background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(8px);">
           <div class="section-label" style="cursor:default; margin-bottom: 4px;">
             <span style="display:flex; align-items:center; gap:5px; color:#1e293b; font-weight:800;">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              <span>AI 算柜排布策略</span>
+              <span>③ 装载业务规则与算柜</span>
             </span>
             <span style="font-size:9.5px; color:#059669; font-weight:700; background:#ecfdf5; padding:1px 6px; border-radius:4px; border:1px solid #a7f3d0;">吸顶常驻</span>
           </div>
           <div class="section-content-inner">
-            <div class="chip-grid-2 dev-only">
-              <button class="btn-chip active" id="btn-strat-cluster" onclick="setPackingStrategy('cluster')">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-                <span>同品聚合+重力支撑</span>
-              </button>
-              <button class="btn-chip" id="btn-strat-mec" onclick="setPackingStrategy('mec')">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                <span>紧凑空闲块 (MEC)</span>
-              </button>
-            </div>
-            <div class="chip-grid-2">
-              <button class="btn-chip active" id="btn-gap-zero" onclick="setGapSpacing(0)">0% 紧密零间隙</button>
-              <button class="btn-chip" id="btn-gap-subtle" onclick="setGapSpacing(0.01)">1cm 宽松装卸</button>
-            </div>
-
-            <!-- CoG Axle Load Balancing Switch -->
-            <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
-              <div class="param-meta" style="margin-bottom: 4px;">
-                <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
-                  <span>载荷偏置平衡优化 (CoG)</span>
-                </span>
-                <span class="param-val" id="val-cog-mode" style="font-size: 10.5px; font-weight: 800; color: #059669;">已开启</span>
-              </div>
-              <div class="chip-grid-2">
-                <button class="btn-chip active" id="btn-cog-bal-on" onclick="setCoGBalancingMode(true)">开启配平 (按重分区)</button>
-                <button class="btn-chip" id="btn-cog-bal-off" onclick="setCoGBalancingMode(false)">关闭 (纯空间推进)</button>
-              </div>
-            </div>
-
-            <!-- 开门倾覆安全：门端按"低前脸、高后墙"排布 -->
-            <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px;">
-              <div class="param-meta" style="margin-bottom: 4px;">
-                <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ea580c" stroke-width="2.2"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg>
-                  <span>开门倾覆安全 (门端降台阶)</span>
-                </span>
-                <span class="param-val" id="val-door-open" style="font-size: 10.5px; font-weight: 800; color: #ea580c;">已开启</span>
-              </div>
-              <div class="chip-grid-2">
-                <button class="btn-chip active" id="btn-door-open-on" onclick="setDoorOpenStability(true)">开启 (门面不超高)</button>
-                <button class="btn-chip" id="btn-door-open-off" onclick="setDoorOpenStability(false)">关闭 (允许齐顶)</button>
-              </div>
-            </div>
-
             <!-- 出海托盘化模式与工业工艺公差档位（商业洁净版常驻） -->
             <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px;">
               <div class="param-meta" style="margin-bottom: 4px;">
@@ -2937,7 +2930,7 @@
             <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
               <div class="param-meta" style="margin-bottom: 4px;">
                 <label for="opt-industrial-tolerance" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
-                  <span>🛠️ 工业工艺公差档位</span>
+                  <span>🛠️ 装柜工艺公差</span>
                 </label>
               </div>
               <select id="opt-industrial-tolerance" class="styled-select" onchange="setIndustrialTolerancePreset(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; font-weight:600;">
@@ -2946,29 +2939,80 @@
               </select>
             </div>
 
-            <!-- 多方案对比：同一货单额外计算不同约束档位的备选，统一评分后对比 (Dev Only) -->
-            <div class="param-row dev-only" style="margin-top: 2px; padding: 6px 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px;">
-              <div class="param-meta" style="margin-bottom: 4px;">
-                <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="8.5" y="14" width="7" height="7" rx="1"/></svg>
-                  <span>多方案对比 (统一评分)</span>
-                </span>
-                <span class="param-val" id="val-alternatives" style="font-size: 10.5px; font-weight: 800; color: #7c3aed;">2 方案</span>
-              </div>
-              <div class="chip-grid-2" style="grid-template-columns: repeat(3, 1fr);">
-                <button class="btn-chip" id="btn-alt-off" onclick="setAlternativesCount(0)">单方案</button>
-                <button class="btn-chip active" id="btn-alt-one" onclick="setAlternativesCount(1)">2 方案</button>
-                <button class="btn-chip" id="btn-alt-two" onclick="setAlternativesCount(2)">3 方案</button>
-              </div>
-            </div>
-
-            <button class="btn-island-action primary" id="btn-run-packing" style="width: 100%; justify-content: center; padding: 9px; margin-top: 2px;" onclick="runSmartPackingAlgorithm(true)">
+            <button class="btn-island-action primary" id="btn-run-packing" style="width: 100%; justify-content: center; padding: 10px; margin-top: 4px; font-size: 13px; font-weight: 800;" onclick="runSmartPackingAlgorithm(true)">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              <span>开始 AI 算柜</span>
+              <span>开始计算装柜</span>
             </button>
             <div id="calculation-state-note" style="margin-top:2px; padding:6px 8px; border-radius:7px; background:#f8fafc; color:#64748b; font-size:10px; font-weight:700; text-align:center;">
-              请先准备货单，再手动点击开始算柜
+              请先准备货单，再手动点击开始计算装柜
             </div>
+
+            <!-- 渐进式披露：底层工程参数默认折叠 -->
+            <details id="ux-advanced-settings">
+              <summary>⚙️ 高级装载与视觉设置（可选）</summary>
+              <div class="ux-advanced-body">
+                <div class="chip-grid-2 dev-only">
+                  <button class="btn-chip active" id="btn-strat-cluster" onclick="setPackingStrategy('cluster')" title="同品集中（便于清点卸货）">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                    <span>同品集中（便于清点卸货）</span>
+                  </button>
+                  <button class="btn-chip" id="btn-strat-mec" onclick="setPackingStrategy('mec')" title="紧凑混装（MEC 空间优先）">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    <span>紧凑混装（空间优先）</span>
+                  </button>
+                </div>
+                <div class="chip-grid-2">
+                  <button class="btn-chip active" id="btn-gap-zero" onclick="setGapSpacing(0)">紧密装满（0 间隙）</button>
+                  <button class="btn-chip" id="btn-gap-subtle" onclick="setGapSpacing(0.01)">留缝 1cm（防摩擦）</button>
+                </div>
+
+                <!-- CoG Axle Load Balancing Switch -->
+                <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">
+                  <div class="param-meta" style="margin-bottom: 4px;">
+                    <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
+                      <span>重心配平优化（防前后偏载）</span>
+                    </span>
+                    <span class="param-val" id="val-cog-mode" style="font-size: 10.5px; font-weight: 800; color: #059669;">已开启</span>
+                  </div>
+                  <div class="chip-grid-2">
+                    <button class="btn-chip active" id="btn-cog-bal-on" onclick="setCoGBalancingMode(true)">开启配平（按重分区）</button>
+                    <button class="btn-chip" id="btn-cog-bal-off" onclick="setCoGBalancingMode(false)">关闭（纯空间优先）</button>
+                  </div>
+                </div>
+
+                <!-- 开门倾覆安全：门端按"低前脸、高后墙"排布 -->
+                <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px;">
+                  <div class="param-meta" style="margin-bottom: 4px;">
+                    <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ea580c" stroke-width="2.2"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg>
+                      <span>门面安全保护（防开门滑落）</span>
+                    </span>
+                    <span class="param-val" id="val-door-open" style="font-size: 10.5px; font-weight: 800; color: #ea580c;">已开启</span>
+                  </div>
+                  <div class="chip-grid-2">
+                    <button class="btn-chip active" id="btn-door-open-on" onclick="setDoorOpenStability(true)">开启（门端降台阶）</button>
+                    <button class="btn-chip" id="btn-door-open-off" onclick="setDoorOpenStability(false)">关闭（允许齐顶）</button>
+                  </div>
+                </div>
+
+                <!-- 多方案对比：同一货单额外计算不同约束档位的备选，统一评分后对比 (Dev Only) -->
+                <div class="param-row dev-only" style="margin-top: 2px; padding: 6px 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px;">
+                  <div class="param-meta" style="margin-bottom: 4px;">
+                    <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="8.5" y="14" width="7" height="7" rx="1"/></svg>
+                      <span>多方案对比（择优评分）</span>
+                    </span>
+                    <span class="param-val" id="val-alternatives" style="font-size: 10.5px; font-weight: 800; color: #7c3aed;">2 方案</span>
+                  </div>
+                  <div class="chip-grid-2" style="grid-template-columns: repeat(3, 1fr);">
+                    <button class="btn-chip" id="btn-alt-off" onclick="setAlternativesCount(0)">单方案</button>
+                    <button class="btn-chip active" id="btn-alt-one" onclick="setAlternativesCount(1)">2 方案</button>
+                    <button class="btn-chip" id="btn-alt-two" onclick="setAlternativesCount(2)">3 方案</button>
+                  </div>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
 
@@ -4929,17 +4973,21 @@
       button.style.opacity = button.disabled ? '0.55' : '';
       button.style.pointerEvents = button.disabled ? 'none' : '';
       const copy = {
-        EMPTY: ['开始 AI 算柜', '货单为空，请先导入、新增或加载示例货单', '#64748b', '#f8fafc'],
-        DRAFT: ['开始 AI 算柜', '货单草稿已就绪，等待手动算柜', '#b45309', '#fffbeb'],
+        EMPTY: ['开始计算装柜', '货单为空，请先导入、新增或加载示例货单', '#64748b', '#f8fafc'],
+        DRAFT: ['开始计算装柜', '货单草稿已就绪，等待手动算柜', '#b45309', '#fffbeb'],
         DIRTY: ['应用修改并重新算柜', activePackingResult ? '货单已修改；当前3D为历史结果' : '货单已修改，等待手动算柜', '#b45309', '#fffbeb'],
         RUNNING: ['算柜推演中…', '正在等待后端完整计算与全局验证', '#2563eb', '#eff6ff'],
-        READY: ['重新执行 AI 算柜', '当前3D结果与货单一致', '#059669', '#ecfdf5'],
-        FAILED: ['重试 AI 算柜', '上一次计算失败；货单草稿仍保留', '#dc2626', '#fef2f2']
+        READY: ['重新计算装柜', '当前3D结果与货单一致', '#059669', '#ecfdf5'],
+        FAILED: ['重试计算装柜', '上一次计算失败；货单草稿仍保留', '#dc2626', '#fef2f2']
       }[calculationStatus] || ['', '', '#64748b', '#f8fafc'];
       label.textContent = copy[0];
       note.textContent = copy[1];
       note.style.color = copy[2];
       note.style.background = copy[3];
+      if (window.WorkflowStore && typeof window.WorkflowStore.setHasManifest === 'function') {
+        window.WorkflowStore.setHasManifest(activeManifest.length > 0);
+      }
+      if (typeof window.syncExportDeliveryUI === 'function') window.syncExportDeliveryUI();
     }
 
     function clearPackingResultAndScene() {
@@ -4981,6 +5029,18 @@
         ? window.ManifestWorkflow.CalculationStatus.DIRTY
         : window.ManifestWorkflow.CalculationStatus.EMPTY;
       if (clearResult || activeManifest.length === 0) clearPackingResultAndScene();
+      if (window.WorkflowStore) {
+        if (typeof window.WorkflowStore.setHasManifest === 'function') {
+          window.WorkflowStore.setHasManifest(activeManifest.length > 0);
+        }
+        if (clearResult || activeManifest.length === 0) {
+          if (activeManifest.length > 0 && typeof window.WorkflowStore.invalidateResult === 'function') {
+            window.WorkflowStore.invalidateResult(reason || 'MANIFEST_CLEARED_RESULT');
+          }
+        } else if (typeof window.WorkflowStore.invalidateResult === 'function') {
+          window.WorkflowStore.invalidateResult(reason || 'MANIFEST_CHANGED');
+        }
+      }
       updateCalculationStateUI();
       if (reason) console.log('[3D-AICIVS] Manifest dirty:', reason, 'revision', manifestRevision);
     }
@@ -8428,6 +8488,14 @@
         camera.zoom = Number(loadingResult.camera.zoom || 1);
         camera.updateProjectionMatrix();
         controls.update();
+      }
+      if (window.WorkflowStore && typeof window.WorkflowStore.markComputed === 'function') {
+        const verdictLevel = (metrics && metrics.delivery_gate && metrics.delivery_gate.verdict) || null;
+        window.WorkflowStore.markComputed({
+          verdictLevel,
+          totalCount: loadingResult.cargo.length,
+          utilization: utilization.toFixed(2),
+        });
       }
       return true;
     }
@@ -12170,16 +12238,100 @@
       });
     };
 
-    // 工业级 Excel / PDF 装柜作业指导书一键导出桥接
+    // 顶栏合并导出下拉菜单控制与门控状态同步
+    window.syncExportDeliveryUI = function() {
+      const trigger = document.getElementById('btn-export-delivery-menu');
+      const staleBadge = document.getElementById('ux-export-stale-badge');
+      const excelBtn = document.getElementById('btn-export-excel-report');
+      const pdfBtn = document.getElementById('btn-export-pdf-report');
+      const wfState = window.WorkflowStore && typeof window.WorkflowStore.getState === 'function'
+        ? window.WorkflowStore.getState()
+        : { hasResult: Array.isArray(boxMeshes) && boxMeshes.length > 0, resultStale: false };
+      const hasResult = Boolean(wfState.hasResult && Array.isArray(boxMeshes) && boxMeshes.length > 0);
+      const isStale = Boolean(hasResult && wfState.resultStale);
+      if (trigger) {
+        trigger.classList.toggle('is-disabled', !hasResult);
+        trigger.classList.toggle('is-ready', hasResult && !isStale);
+        trigger.title = !hasResult
+          ? '请先完成装柜计算'
+          : (isStale ? '货单或柜型已修改，当前结果已过期，点击可选择重算或导出旧结果' : '导出 Excel 指导书或 PDF 工程图纸');
+      }
+      if (staleBadge) staleBadge.style.display = isStale ? 'inline-flex' : 'none';
+      [excelBtn, pdfBtn].forEach(btn => {
+        if (btn) btn.classList.toggle('is-disabled', !hasResult);
+      });
+    };
+
+    window.openExportDeliveryMenu = function(forceOpen) {
+      const menu = document.getElementById('ux-export-menu');
+      if (!menu) return;
+      const wfState = window.WorkflowStore && typeof window.WorkflowStore.getState === 'function'
+        ? window.WorkflowStore.getState() : null;
+      const hasResult = Boolean((!wfState || wfState.hasResult) && Array.isArray(boxMeshes) && boxMeshes.length > 0);
+      if (forceOpen && !hasResult) {
+        if (typeof showToast === 'function') showToast('请先完成装柜计算后再导出交付文档', 'warning', '请先算柜');
+        menu.classList.remove('open');
+        return;
+      }
+      menu.classList.toggle('open', Boolean(forceOpen));
+    };
+
+    window.toggleExportDeliveryMenu = function() {
+      const menu = document.getElementById('ux-export-menu');
+      if (!menu) return;
+      const willOpen = !menu.classList.contains('open');
+      window.openExportDeliveryMenu(willOpen);
+    };
+
+    let __staleExportResolver = null;
+    window.resolveStaleExportModal = function(choice) {
+      const modal = document.getElementById('ux-stale-export-modal');
+      if (modal) modal.classList.remove('open');
+      const fn = __staleExportResolver;
+      __staleExportResolver = null;
+      if (typeof fn === 'function') fn(choice);
+    };
+
+    function promptStaleExportChoice() {
+      return new Promise(resolve => {
+        const modal = document.getElementById('ux-stale-export-modal');
+        if (!modal) {
+          const ok = typeof window.confirm === 'function'
+            ? window.confirm('货单或配置已修改，当前装柜结果已过期。点击“确定”继续导出旧结果，点击“取消”先重新计算。')
+            : false;
+          resolve(ok ? 'export' : 'recompute');
+          return;
+        }
+        __staleExportResolver = resolve;
+        modal.classList.add('open');
+      });
+    }
+
+    // 工业级 Excel / PDF 装柜作业指导书一键导出桥接（含未计算 / 结果过期门控）
     window.exportCurrentLoadingReport = async function(format) {
+      window.openExportDeliveryMenu(false);
       if (!window.LoadingReportExport) {
         if (typeof showToast === 'function') showToast('导出模块尚未加载完成', 'warning', '导出指导书');
         return;
       }
       const meshes = Array.isArray(boxMeshes) ? boxMeshes : [];
-      if (!meshes.length) {
-        if (typeof showToast === 'function') showToast('请先完成一次装柜计算后再导出指导书', 'warning', '暂无装柜方案');
+      const wfState = window.WorkflowStore && typeof window.WorkflowStore.getState === 'function'
+        ? window.WorkflowStore.getState() : null;
+      if (!meshes.length || (wfState && !wfState.hasResult)) {
+        if (typeof showToast === 'function') showToast('请先完成装柜计算后再导出指导书', 'warning', '请先完成装柜计算');
         return;
+      }
+      let allowStale = false;
+      if (wfState && wfState.resultStale) {
+        const choice = await promptStaleExportChoice();
+        if (choice === 'recompute') {
+          if (typeof window.runSmartPackingAlgorithm === 'function') {
+            window.runSmartPackingAlgorithm(true);
+          }
+          return;
+        }
+        if (choice !== 'export') return;
+        allowStale = true;
       }
       const spec = currentSpec || {};
       const placements = meshes.map((m, idx) => {
@@ -12221,14 +12373,18 @@
         if (typeof showToast === 'function') {
           showToast(format === 'pdf' ? '正在生成高清多页 PDF 装柜图纸…' : '正在生成 4 工作表 Excel 装柜指导书…', 'info', '导出中');
         }
+        const exportOpts = { allowStale };
         const res = format === 'pdf'
-          ? await window.LoadingReportExport.exportPdf(payload)
-          : await window.LoadingReportExport.exportExcel(payload);
+          ? await window.LoadingReportExport.exportPdf(payload, exportOpts)
+          : await window.LoadingReportExport.exportExcel(payload, exportOpts);
+        if (window.WorkflowStore && typeof window.WorkflowStore.setStep === 'function') {
+          window.WorkflowStore.setStep(4);
+        }
         if (typeof showToast === 'function') {
           showToast(`已成功下载：${res && res.filename ? res.filename : ''}`, 'success', '导出完成');
         }
       } catch (err) {
-        if (err && err.code === 'PRO_FEATURE_REQUIRED') return;
+        if (err && (err.code === 'PRO_FEATURE_REQUIRED' || err.code === 'NO_RESULT' || err.code === 'RESULT_STALE')) return;
         if (typeof showToast === 'function') {
           showToast(`导出失败：${(err && err.message) || '未知错误'}`, 'danger', '导出失败');
         }
@@ -12274,6 +12430,81 @@
       }
     };
 
+    // UX P0: 工具浮层互斥注册 + 4步 Stepper 挂载 + 导出下拉外部点击收起
+    function initUxP0Workflow() {
+      const pm = window.PanelManager;
+      if (pm && typeof pm.register === 'function') {
+        const rawToggleSlicer = window.toggleSlicerPanel;
+        const rawToggleManual = window.toggleManualEdit;
+        const rawToggleWeights = window.toggleWeightsPanel;
+        const rawToggleExpert = window.toggleExpertPanel;
+        const rawToggleCavity = window.toggleCavityOverlay;
+        const rawToggleHealth = window.togglePlanHealth;
+
+        const isVisible = id => {
+          const el = document.getElementById(id);
+          return Boolean(el && el.style.display && el.style.display !== 'none');
+        };
+
+        pm.register('slicer', {
+          isOpen: () => isVisible('cross-section-slicer-panel'),
+          open: () => { if (!isVisible('cross-section-slicer-panel') && rawToggleSlicer) rawToggleSlicer(); },
+          close: () => { if (isVisible('cross-section-slicer-panel') && rawToggleSlicer) rawToggleSlicer(); },
+        });
+        pm.register('manual-edit', {
+          isOpen: () => Boolean(window.manualEditor && typeof window.manualEditor.isActive === 'function' && window.manualEditor.isActive()),
+          open: () => { if (window.manualEditor && !window.manualEditor.isActive() && rawToggleManual) rawToggleManual(); },
+          close: () => { if (window.manualEditor && window.manualEditor.isActive() && rawToggleManual) rawToggleManual(); },
+        });
+        pm.register('weights', {
+          isOpen: () => isVisible('algorithm-weights-panel'),
+          open: () => { if (!isVisible('algorithm-weights-panel') && rawToggleWeights) rawToggleWeights(); },
+          close: () => { if (isVisible('algorithm-weights-panel') && rawToggleWeights) rawToggleWeights(); },
+        });
+        pm.register('expert', {
+          isOpen: () => isVisible('expert-annotation-panel'),
+          open: () => { if (!isVisible('expert-annotation-panel') && rawToggleExpert) rawToggleExpert(); },
+          close: () => { if (isVisible('expert-annotation-panel') && rawToggleExpert) rawToggleExpert(); },
+        });
+        pm.register('health', {
+          isOpen: () => isVisible('plan-health-panel'),
+          open: () => { if (!isVisible('plan-health-panel') && rawToggleHealth) rawToggleHealth(); },
+          close: () => { if (isVisible('plan-health-panel') && rawToggleHealth) rawToggleHealth(); },
+        });
+        pm.register('cavity', {
+          isOpen: () => Boolean(typeof cavityOverlayEnabled !== 'undefined' && cavityOverlayEnabled),
+          open: () => { if (!cavityOverlayEnabled && rawToggleCavity) rawToggleCavity(); },
+          close: () => { if (cavityOverlayEnabled && rawToggleCavity) rawToggleCavity(); },
+        });
+
+        window.toggleSlicerPanel = function() { pm.toggle('slicer'); };
+        window.toggleManualEdit = function() { pm.toggle('manual-edit'); };
+        window.toggleWeightsPanel = function() { pm.toggle('weights'); };
+        window.toggleExpertPanel = function() { pm.toggle('expert'); };
+        window.togglePlanHealth = function() { pm.toggle('health'); };
+        window.toggleCavityOverlay = function() { pm.toggle('cavity'); };
+      }
+
+      if (window.WorkflowStore && typeof window.WorkflowStore.on === 'function') {
+        window.WorkflowStore.on('state:change', () => {
+          if (typeof window.syncExportDeliveryUI === 'function') window.syncExportDeliveryUI();
+        });
+        window.WorkflowStore.setHasManifest(Array.isArray(activeManifest) && activeManifest.length > 0);
+      }
+      if (window.WorkflowStepper && typeof window.WorkflowStepper.mount === 'function') {
+        window.WorkflowStepper.mount('#ux-workflow-stepper');
+      }
+      if (typeof window.syncExportDeliveryUI === 'function') window.syncExportDeliveryUI();
+
+      document.addEventListener('click', function(e) {
+        const dropdown = document.getElementById('ux-export-dropdown');
+        const menu = document.getElementById('ux-export-menu');
+        if (dropdown && menu && menu.classList.contains('open') && !dropdown.contains(e.target)) {
+          menu.classList.remove('open');
+        }
+      });
+    }
+
     function startApp() {
       if (typeof THREE === 'undefined' || typeof THREE.OrbitControls === 'undefined') {
         console.warn('[3D-AICIVS] 等待 Three.js 核心库载入...');
@@ -12283,6 +12514,7 @@
       try {
         console.log('[3D-AICIVS] 正在启动 3D 智能货柜装载系统...');
         init();
+        initUxP0Workflow();
       } catch (err) {
         console.error('[3D-AICIVS] 启动异常:', err);
         window.reportAppError(err, { source: 'APPLICATION', operation: 'START_APP', type: 'STARTUP_ERROR' });
@@ -12338,6 +12570,19 @@
       <button class="btn-island-action" onclick="manualEditDelete()" style="background:#fef2f2; border-color:#fecaca; color:#b91c1c;">删除</button>
     </div>
     <button class="btn-island-action" onclick="manualEditFinish()" style="width:100%; margin-top:6px; justify-content:center; background:#0f766e; border-color:#0f766e; color:#fff;">完成编辑并记录</button>
+  </div>
+
+  <!-- UX P0: 结果过期导出二选一确认弹窗 -->
+  <div id="ux-stale-export-modal" class="ux-stale-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ux-stale-modal-title">
+    <div class="ux-stale-modal">
+      <h3 id="ux-stale-modal-title">⚠️ 当前装柜结果已过期</h3>
+      <p>货单、柜型或装载规则在最近一次计算后已发生变更。建议先重新计算以获取最新方案，或选择继续导出旧结果。</p>
+      <div class="ux-stale-modal-actions">
+        <button type="button" class="btn-action-pill secondary" onclick="window.resolveStaleExportModal('cancel')">取消</button>
+        <button type="button" class="btn-action-pill secondary" id="btn-stale-export-anyway" onclick="window.resolveStaleExportModal('export')">继续导出旧结果</button>
+        <button type="button" class="btn-action-pill active" id="btn-stale-recompute" onclick="window.resolveStaleExportModal('recompute')">先重新计算</button>
+      </div>
+    </div>
   </div>
 
 </body>
