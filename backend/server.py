@@ -31,6 +31,7 @@ from backend.api.security import (
     allowed_cors_origin, is_allowed_static_path, is_authorized)
 from backend.api.admin_api import handle_admin_request
 from backend.feedback import EditStore, suggest_edits, validate_layout
+from backend.api.job_queue import AsyncSolveQueue, QueueFullError, STATUS_QUEUED
 from backend.api.request_limits import (
     MAX_BODY_BYTES, SolveGate, validate_alternative_budget,
     validate_alternative_profiles, validate_alternatives,
@@ -43,7 +44,9 @@ from backend.saas import (
 ANNOTATIONS_DIR = os.path.join(BASE_DIR, 'data', 'annotations')
 ANNOTATIONS_FILE = os.path.join(ANNOTATIONS_DIR, 'annotations.jsonl')
 
-# 全局 solve 闸门：默认 1，避免多个 CPU-bound 求解请求互相拖死
+# 全局并发异步作业队列（默认 2~4 worker、64 排队深度、Idempotency-Key 去重）
+SOLVE_QUEUE = AsyncSolveQueue()
+# 遗留单并发闸门：保留供 /api/v2/pack 与订单规划兼容使用
 SOLVE_GATE = SolveGate()
 # AdminStore 是 SaaSStore 的子类：同一连接既服务租户侧，也提供后台聚合查询
 SAAS_STORE = AdminStore()
@@ -282,7 +285,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', origin)
             self.send_header('Vary', 'Origin')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Locale')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Locale, Idempotency-Key')
 
     def _send_no_cache_headers(self):
         """Prevent browser from caching HTML files so edits are always picked up."""
@@ -455,6 +458,26 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
         # 运营后台（/api/v1/admin/*）
         if path_only.startswith('/api/v1/admin/'):
             handle_admin_request(self, 'GET', path_only, parse_qs(parsed_url.query), SAAS_STORE)
+            return
+
+        # 商业化异步求解作业：查询状态、排队位置、耗时与结果链接
+        if path_only.startswith('/api/v1/jobs/'):
+            if _saas_mode_enabled() or _has_saas_auth_header(self.headers):
+                _user, _err = authenticate_request(self.headers, SAAS_STORE)
+                if _err or not _user:
+                    self._saas_error(401, _err or 'AUTH_REQUIRED', self._req_locale())
+                    return
+            _job_id = path_only[len('/api/v1/jobs/'):].strip('/')
+            if not _job_id or '/' in _job_id:
+                self._send_json(404, {'success': False, 'code': 'JOB_NOT_FOUND',
+                                      'error': '作业不存在'})
+                return
+            _job_info = SOLVE_QUEUE.get_job(_job_id)
+            if not _job_info:
+                self._send_json(404, {'success': False, 'code': 'JOB_NOT_FOUND',
+                                      'error': '作业不存在'})
+                return
+            self._send_json(200, {'success': True, **_job_info})
             return
 
         # 订单级多柜规划：查询任务/结果（每柜 3D 仍走 /api/v1/loading/{solutionId}）
@@ -1164,6 +1187,162 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             self._send_json(200, {'success': True, **report})
             return
 
+        # 商业化标准异步求解接口：支持 Idempotency-Key 去重，立即返回 202 Accepted
+        if path_only == '/api/v1/jobs':
+            try:
+                body = self._read_json_body(max_bytes=MAX_BODY_BYTES)
+            except ValueError as exc:
+                too_large = str(exc) == 'PAYLOAD_TOO_LARGE'
+                self._send_json(413 if too_large else 400, {
+                    'success': False,
+                    'code': 'PAYLOAD_TOO_LARGE' if too_large else 'INPUT_INVALID',
+                    'error': '请求体过大' if too_large else str(exc),
+                })
+                return
+            except Exception as exc:
+                self._send_json(400, {
+                    'success': False, 'code': 'INPUT_INVALID', 'error': str(exc),
+                })
+                return
+            try:
+                from backend.solver_v2.evaluation import detect_scenario
+                from backend.solver_v2.evaluation.product import build_product_options
+                from backend.solver_v2.solver.unified_solver import UnifiedSolver
+                from backend.solver_v2.validation.config_precheck import precheck_manifest
+                from backend.solver_v2.validation.delivery_gate import evaluate_delivery
+
+                raw_container = body.get('container') or body.get('containerSpec', {})
+                raw_manifest = body.get('manifest') or body.get('cargo') or body.get('sku', [])
+                _tol_preset = body.get('industrialTolerancePreset') or body.get('industrial_tolerance_preset') or 'standard'
+                raw_container, raw_manifest = _apply_industrial_tolerance_preset(raw_container, raw_manifest, _tol_preset)
+                _pallet_mode, _pallet_double_stack = _parse_pallet_params(body)
+                container_spec = InputAdapter.parse_container(raw_container)
+                cargo_skus = InputAdapter.parse_cargo_list(raw_manifest)
+                validate_manifest_size(cargo_skus)
+                time_budget = validate_time_budget(body.get('timeBudgetSec', 20.0))
+                mode_str = str(body.get('mode', 'BALANCED')).upper()
+                seed = validate_seed(body.get('randomSeed', 42))
+                _scenario = detect_scenario(
+                    cargo_skus, container_spec,
+                    requested_policy=body.get('policy') or body.get('planStrategy'),
+                )
+                _policy = _scenario['policy']
+                _solve_options = build_product_options(cargo_skus, policy=_policy, payload=body)
+                _algo_mode = str(body.get('algorithmMode') or body.get('algorithm_mode') or 'unified').strip().lower()
+                if _algo_mode in ('unified', 'proto_ems', 'proto_ems_flex6'):
+                    _solve_options['algorithm_mode'] = _algo_mode
+                _pre = precheck_manifest(cargo_skus, container_spec, options=_solve_options)
+                if _pre['errors']:
+                    _first = _pre['errors'][0]
+                    self._send_json(422, {
+                        'success': False, 'code': _first.get('code', 'CONFIG_UNSATISFIABLE'),
+                        'error': '；'.join(e['message'] for e in _pre['errors'][:5]),
+                    })
+                    return
+
+                if _saas_mode_enabled() or _has_saas_auth_header(self.headers):
+                    _saas_user, _auth_err = authenticate_request(self.headers, SAAS_STORE)
+                    if _auth_err or not _saas_user:
+                        self._saas_error(401, _auth_err or 'AUTH_REQUIRED', self._req_locale())
+                        return
+                    _ok, _q_err, _ = SAAS_STORE.check_and_consume_solve(
+                        _saas_user['id'], sku_count=len(cargo_skus), algorithm_mode=_algo_mode,
+                    )
+                    if not _ok:
+                        _err_status = 402 if _q_err == 'QUOTA_EXCEEDED' else 403
+                        self._saas_error(_err_status, _q_err or 'QUOTA_EXCEEDED', self._req_locale(_saas_user))
+                        return
+
+                _idem_key = self.headers.get('Idempotency-Key')
+                job_id = SOLVE_QUEUE.generate_job_id()
+                _prov = {
+                    'solver': f'GeneralEngine({_algo_mode})' if _algo_mode in ('v2', 'auto') else 'UnifiedSolver',
+                    'profile': 'STRICT_A',
+                    'algorithmMode': _algo_mode, 'policy': _policy,
+                    'scenario': _scenario.get('scenario'), 'mode': mode_str,
+                    'timeBudgetSec': time_budget,
+                    'container': {'L': container_spec.Lx, 'W': container_spec.Ly, 'H': container_spec.Lz},
+                    'industrialTolerancePreset': str(_tol_preset).strip().lower(),
+                    'palletMode': _pallet_mode or 'none',
+                    'palletDoubleStack': _pallet_double_stack,
+                    'asyncQueue': True,
+                    'wsls': False, 'placementsByModel': False,
+                }
+
+                def _async_job_worker():
+                    _palletization_meta = None
+                    if _pallet_mode in _VALID_PALLET_MODES:
+                        from backend.solver_v2.palletization import solve_palletized
+                        _opts = dict(_solve_options)
+                        _opts['time_budget_sec'] = time_budget
+                        pallet_res = solve_palletized(
+                            container_spec, cargo_skus,
+                            pallet_code=_pallet_mode,
+                            allow_double_stack=_pallet_double_stack,
+                            options=_opts,
+                        )
+                        solution, _palletization_meta = _build_palletized_solver_solution(
+                            pallet_res, container_spec, _pallet_double_stack,
+                        )
+                    elif _algo_mode in ('v2', 'auto'):
+                        from backend.solver_v2.engine.adapter import solve_with_engine
+                        _eng_plan = solve_with_engine(
+                            container_spec, cargo_skus,
+                            engine=_algo_mode, budget_s=time_budget, seed=seed, options=_solve_options,
+                        )
+                        solution = _build_v2_engine_solver_solution(_eng_plan, container_spec, cargo_skus)
+                    else:
+                        solver = UnifiedSolver(container_spec)
+                        solution = solver.solve(
+                            cargo_skus, mode=mode_str, seed=seed,
+                            time_budget=time_budget, options=_solve_options,
+                        )
+                    sequence = compute_loading_order(solution.placements, container_spec)
+                    gate = evaluate_delivery(solution, cargo_skus, container_spec, sequence_report=sequence)
+                    DEFAULT_LOADING_API.register_solver_output(
+                        job_id, solution, container_spec, cargo_skus,
+                        plan_score={'score': 0}, plans=[], recommended_plan='main',
+                        plan_group_id=job_id,
+                        sequence_report=sequence,
+                        algorithm_provenance={**_prov, 'gate': gate.get('verdict')},
+                        palletization=_palletization_meta,
+                    )
+                    return {
+                        'job_id': job_id,
+                        'placed_count': int(solution.placed_count),
+                        'unplaced_count': int(solution.unplaced_count),
+                        'utilization': round(float(solution.volume_utilization_pct), 2),
+                        'gate_verdict': gate.get('verdict'),
+                        'result_url': f'/api/v1/loading/{job_id}',
+                    }
+
+                try:
+                    rec, deduplicated = SOLVE_QUEUE.submit(
+                        _async_job_worker, job_id=job_id, idempotency_key=_idem_key,
+                    )
+                except QueueFullError as exc:
+                    self._send_json(429, {
+                        'success': False, 'code': 'QUEUE_FULL',
+                        'error': str(exc), 'category': 'CAPACITY', 'retryable': True,
+                    }, extra_headers={'Retry-After': '5'})
+                    return
+
+                _snap = SOLVE_QUEUE.get_job(rec.job_id) or {}
+                self._send_json(202, {
+                    'success': True,
+                    'job_id': rec.job_id,
+                    'status': rec.status if deduplicated else STATUS_QUEUED,
+                    'deduplicated': deduplicated,
+                    'queue_position': _snap.get('queue_position', 0),
+                    'status_url': f'/api/v1/jobs/{rec.job_id}',
+                    'result_url': f'/api/v1/loading/{rec.job_id}',
+                })
+                return
+            except Exception as exc:
+                status, err_data = classify_api_exception(exc)
+                self._send_json(status, err_data)
+                return
+
         # 渐进式推演：后台 job，立即返回 job_id；进度走 /loading/{id}/progress。
         # 仅 opt-in，不改变原同步 /loading/jobs。
         if (path_only == '/api/v1/loading/jobs/progressive'
@@ -1207,15 +1386,9 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                         'error': '；'.join(e['message'] for e in _pre['errors'][:5]),
                     })
                     return
-                if not SOLVE_GATE.try_acquire():
-                    self._send_json(429, {
-                        'success': False, 'code': 'SOLVER_BUSY',
-                        'error': '求解器正在处理其他任务，请稍后重试',
-                    })
-                    return
-                job_id = f"sol_{int(time.time()*1000)}_{os.urandom(4).hex()}"
-                DEFAULT_LOADING_API.begin_progress(
-                    job_id, sum(c.quantity.required for c in cargo_skus))
+                _idem_key = self.headers.get('Idempotency-Key')
+                job_id = SOLVE_QUEUE.generate_job_id()
+                _total_required = sum(c.quantity.required for c in cargo_skus)
 
                 _algo_mode = str(body.get('algorithmMode') or body.get('algorithm_mode') or 'unified').strip().lower()
                 _prov = {
@@ -1284,17 +1457,32 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                             palletization=_palletization_meta,
                         )
                         DEFAULT_LOADING_API.finish_progress(job_id)
+                        return {'job_id': job_id, 'result_url': f'/api/v1/loading/{job_id}'}
                     except Exception as exc:
                         DEFAULT_LOADING_API.finish_progress(job_id, str(exc))
                         print('[PROGRESSIVE] failed:', exc)
-                    finally:
-                        SOLVE_GATE.release()
+                        raise
 
-                threading.Thread(target=_worker, daemon=True, name='aicivs-progressive').start()
+                try:
+                    rec, deduplicated = SOLVE_QUEUE.submit(
+                        _worker,
+                        job_id=job_id,
+                        idempotency_key=_idem_key,
+                        on_accepted=lambda jid: DEFAULT_LOADING_API.begin_progress(jid, _total_required),
+                    )
+                except QueueFullError as exc:
+                    self._send_json(429, {
+                        'success': False, 'code': 'SOLVER_BUSY',
+                        'error': str(exc), 'category': 'CAPACITY', 'retryable': True,
+                    }, extra_headers={'Retry-After': '5'})
+                    return
+
                 self._send_json(200, {
-                    'success': True, 'job_id': job_id, 'status': 'running',
-                    'result_url': f'/api/v1/loading/{job_id}',
-                    'progress_url': f'/api/v1/loading/{job_id}/progress',
+                    'success': True, 'job_id': rec.job_id, 'status': 'running',
+                    'deduplicated': deduplicated,
+                    'status_url': f'/api/v1/jobs/{rec.job_id}',
+                    'result_url': f'/api/v1/loading/{rec.job_id}',
+                    'progress_url': f'/api/v1/loading/{rec.job_id}/progress',
                 })
                 return
             except Exception as exc:
@@ -1437,19 +1625,8 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                             'remaining_quota': _q_info.get('total_remaining'),
                         }
 
-                    if not SOLVE_GATE.try_acquire():
-                        self.send_response(429)
-                        self.send_header('Content-Type', 'application/json; charset=utf-8')
-                        self.send_header('Retry-After', '5')
-                        self.end_headers()
-                        self.wfile.write(json.dumps({
-                            'success': False, 'code': 'SOLVER_BUSY',
-                            'error': '求解器正在处理其他任务，请稍后重试',
-                            'category': 'CAPACITY', 'retryable': True},
-                            ensure_ascii=False).encode('utf-8'))
-                        return
-                    _palletization_meta = None
-                    try:
+                    def _run_primary_solve():
+                        _pal_meta = None
                         if _pallet_mode in _VALID_PALLET_MODES:
                             from backend.solver_v2.palletization import solve_palletized
                             _pallet_opts = dict(_solve_options)
@@ -1461,7 +1638,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                                 allow_double_stack=_pallet_double_stack,
                                 options=_pallet_opts,
                             )
-                            solution, _palletization_meta = _build_palletized_solver_solution(
+                            _sol, _pal_meta = _build_palletized_solver_solution(
                                 _pallet_res, container_spec, _pallet_double_stack,
                             )
                         elif _algo_mode in ('v2', 'auto'):
@@ -1474,14 +1651,47 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                                 seed=seed,
                                 options=_solve_options,
                             )
-                            solution = _build_v2_engine_solver_solution(_eng_plan, container_spec, cargo_skus)
+                            _sol = _build_v2_engine_solver_solution(_eng_plan, container_spec, cargo_skus)
                         else:
-                            solution = solver.solve(
+                            _sol = solver.solve(
                                 cargo_skus, mode=mode_str, seed=seed, time_budget=time_budget,
                                 options=_solve_options,
                             )
-                    finally:
-                        SOLVE_GATE.release()
+                        return _sol, _pal_meta
+
+                    _palletization_meta = None
+                    if is_job_endpoint:
+                        # /api/v1/loading/jobs 走并发异步队列排队执行，不再 1 并发就 429 拒单
+                        try:
+                            _sync_rec = SOLVE_QUEUE.submit_and_wait(
+                                _run_primary_solve,
+                                job_id=solution_id,
+                                idempotency_key=self.headers.get('Idempotency-Key'),
+                            )
+                        except QueueFullError as exc:
+                            self._send_json(429, {
+                                'success': False, 'code': 'SOLVER_BUSY',
+                                'error': str(exc), 'category': 'CAPACITY', 'retryable': True,
+                            }, extra_headers={'Retry-After': '5'})
+                            return
+                        solution_id = _sync_rec.job_id
+                        solution, _palletization_meta = _sync_rec.result
+                    else:
+                        if not SOLVE_GATE.try_acquire():
+                            self.send_response(429)
+                            self.send_header('Content-Type', 'application/json; charset=utf-8')
+                            self.send_header('Retry-After', '5')
+                            self.end_headers()
+                            self.wfile.write(json.dumps({
+                                'success': False, 'code': 'SOLVER_BUSY',
+                                'error': '求解器正在处理其他任务，请稍后重试',
+                                'category': 'CAPACITY', 'retryable': True},
+                                ensure_ascii=False).encode('utf-8'))
+                            return
+                        try:
+                            solution, _palletization_meta = _run_primary_solve()
+                        finally:
+                            SOLVE_GATE.release()
                     _sequence_report = compute_loading_order(
                         solution.placements, container_spec)
                     _main_eval = evaluate_plan(
