@@ -14,7 +14,7 @@
   const BAR_ID = 'ux-job-progress-pill';
   const STAGES = [{ idx: 1, label: '预检' }, { idx: 2, label: '装柜计算' }, { idx: 3, label: '安全校验' }];
   const CSS = `
-    #${BAR_ID}{position:fixed;top:68px;left:50%;transform:translateX(-50%);z-index:160;display:none;align-items:center;gap:10px;padding:7px 14px;border-radius:999px;background:rgba(15,23,42,0.92);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);box-shadow:0 10px 26px rgba(15,23,42,0.28);backdrop-filter:blur(8px);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:12px;pointer-events:auto;max-width:calc(100vw - 32px);}
+    #${BAR_ID}{position:fixed;top:68px;left:50%;transform:translateX(-50%);z-index:var(--z-popover,300);display:none;align-items:center;gap:10px;padding:7px 14px;border-radius:999px;background:rgba(15,23,42,0.92);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);box-shadow:0 10px 26px rgba(15,23,42,0.28);backdrop-filter:blur(8px);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:12px;pointer-events:auto;max-width:calc(100vw - 32px);}
     #${BAR_ID}.visible{display:inline-flex;} #${BAR_ID}.done .jp-spinner{display:none;}
     .jp-spinner{width:13px;height:13px;border-radius:50%;border:2px solid rgba(148,163,184,0.35);border-top-color:#38bdf8;animation:jpSpin .75s linear infinite;flex:0 0 13px;}
     .jp-stages{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
@@ -88,6 +88,7 @@
       startTs = Date.now();
       cancelCb = typeof o.onCancel === 'function' ? o.onCancel : null;
       const node = ensureEl();
+      if (doc && doc.body && doc.body.classList) doc.body.classList.add('has-job-progress');
       if (node) {
         node.classList.add('visible');
         node.classList.remove('done');
@@ -128,8 +129,9 @@
       }
       if (o.summary) { const n = el.querySelector('.jp-note'); if (n) n.textContent = String(o.summary); }
       const holdMs = o.holdMs !== undefined ? Number(o.holdMs) : (o.ok ? 1200 : 300);
-      if (holdMs <= 0) el.classList.remove('visible');
-      else hideTimer = setTimeout(function () { if (el && !running) el.classList.remove('visible'); }, holdMs);
+      const clearBodyFlag = function () { if (doc && doc.body && doc.body.classList) doc.body.classList.remove('has-job-progress'); };
+      if (holdMs <= 0) { el.classList.remove('visible'); clearBodyFlag(); }
+      else hideTimer = setTimeout(function () { if (el && !running) { el.classList.remove('visible'); clearBodyFlag(); } }, holdMs);
     }
 
     return { start, setStage, setNote, finish, elapsedSec, isRunning: () => running, createJobProgressUI };

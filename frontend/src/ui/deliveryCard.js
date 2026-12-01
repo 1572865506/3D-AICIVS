@@ -14,7 +14,8 @@
   const CARD_ID = 'ux-delivery-card';
 
   const CSS = `
-    #${CARD_ID}{position:fixed;right:16px;top:76px;width:288px;max-height:calc(100vh - 172px);display:none;flex-direction:column;background:rgba(255,255,255,0.96);backdrop-filter:blur(10px);border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 12px 30px rgba(15,23,42,0.14);z-index:95;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#0f172a;overflow:hidden;pointer-events:auto;}
+    #${CARD_ID}{position:fixed;right:16px;top:76px;width:288px;max-height:calc(100vh - 172px);display:none;flex-direction:column;background:rgba(255,255,255,0.96);backdrop-filter:blur(10px);border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 12px 30px rgba(15,23,42,0.14);z-index:var(--z-inspector,200);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#0f172a;overflow:hidden;pointer-events:auto;}
+    #${CARD_ID}.in-inspector{position:static;right:auto;top:auto;width:100%;max-height:none;border:none;border-radius:0;box-shadow:none;background:transparent;}
     #${CARD_ID}.visible{display:flex;}
     #${CARD_ID}.collapsed{width:auto;min-width:168px;}
     #${CARD_ID}.collapsed .dc-body,#${CARD_ID}.collapsed .dc-footer,#${CARD_ID}.collapsed .dc-stale{display:none;}
@@ -75,6 +76,8 @@
     let activeIssueId = null;
     let storeBound = false;
 
+    let mountedInInspector = false;
+
     function ensureStyle() {
       if (!doc || !doc.head || doc.getElementById(STYLE_ID)) return;
       const style = doc.createElement('style');
@@ -87,11 +90,14 @@
       if (!doc || !doc.body) return null;
       ensureStyle();
       if (!el) {
-        el = doc.getElementById(CARD_ID);
-        if (!el) {
-          el = doc.createElement('aside');
-          el.id = CARD_ID;
-          el.setAttribute('aria-label', '交付体检卡');
+        el = doc.getElementById(CARD_ID) || doc.createElement('aside');
+        el.id = CARD_ID;
+        el.setAttribute('aria-label', '交付体检卡');
+        const ri = win && win.RightInspector;
+        if (ri && typeof ri.registerTab === 'function') {
+          mountedInInspector = true;
+          ri.registerTab({ id: 'delivery', title: '交付体检', icon: '🩺', mount: function (pane) { pane.appendChild(el); } });
+        } else if (!el.parentNode) {
           doc.body.appendChild(el);
         }
       }
@@ -130,11 +136,11 @@
         }).join('')
         : '<div class="dc-ok">✓ 空间、载重与稳定性均符合发运标准</div>';
 
-      node.className = 'visible' + (collapsed ? ' collapsed' : '');
+      node.className = 'visible' + (mountedInInspector ? ' in-inspector' : '') + (collapsed && !mountedInInspector ? ' collapsed' : '');
       node.innerHTML =
         '<div class="dc-header lv-' + lv + '" data-dc-action="toggle">' +
           '<div class="dc-headline-wrap"><span class="dc-dot"></span><span class="dc-headline">' + esc(v.headline || '交付体检') + '</span></div>' +
-          '<button type="button" class="dc-toggle" data-dc-action="toggle">' + (collapsed ? '展开' : '收起') + '</button>' +
+          (mountedInInspector ? '' : '<button type="button" class="dc-toggle" data-dc-action="toggle">' + (collapsed ? '展开' : '收起') + '</button>') +
         '</div>' +
         '<div class="dc-stale' + (stale ? ' show' : '') + '">⚠️ 货单或规则已修改，当前结果已过期</div>' +
         '<div class="dc-body">' +
@@ -204,31 +210,24 @@
       }
     }
 
-    function clearHighlightState() {
-      if (!activeIssueId) return;
-      activeIssueId = null;
+    function setHighlightActive(issueIdOrBool) {
+      activeIssueId = typeof issueIdOrBool === 'string' ? issueIdOrBool : (issueIdOrBool ? activeIssueId : null);
       if (currentVerdict) draw();
     }
-
+    function clearHighlightState() { if (activeIssueId) { activeIssueId = null; if (currentVerdict) draw(); } }
     function toggleCollapse(force) {
       collapsed = typeof force === 'boolean' ? force : !collapsed;
-      if (currentVerdict) draw();
+      if (mountedInInspector && win && win.RightInspector) { collapsed ? win.RightInspector.collapse() : win.RightInspector.expand(); }
+      else if (currentVerdict) draw();
     }
-
-    function hide() {
-      if (el) el.classList.remove('visible');
-    }
+    function collapse() { toggleCollapse(true); }
+    function expand() { toggleCollapse(false); }
+    function hide() { if (el) el.classList.remove('visible'); }
 
     return {
-      render: render,
-      setStale: setStale,
-      clearHighlightState: clearHighlightState,
-      toggleCollapse: toggleCollapse,
-      hide: hide,
-      getState: function () {
-        return { verdict: currentVerdict, collapsed: collapsed, stale: stale, activeIssueId: activeIssueId };
-      },
-      createDeliveryCard: createDeliveryCard,
+      render, setStale, setHighlightActive, clearHighlightState, toggleCollapse, collapse, expand, hide,
+      getState: function () { return { verdict: currentVerdict, collapsed, stale, activeIssueId }; },
+      createDeliveryCard,
     };
   }
 

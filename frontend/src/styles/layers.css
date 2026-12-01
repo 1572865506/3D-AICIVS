@@ -1,0 +1,72 @@
+/* layers.css — 3D-AICIVS 统一信息提示与浮窗层级及槽位规范 (S1/S2/S3/S6) */
+:root {
+  --z-canvas: 0;
+  --z-dock: 100;
+  --z-inspector: 200;
+  --z-popover: 300;
+  --z-toast: 400;
+  --z-modal: 500;
+  --inspector-w: 300px;
+  --dock-clearance: 84px;
+  --s1-top-offset: 76px;
+}
+
+/* S1: 顶部居中轻胶囊槽（非阻塞，自动避让 JobProgress 进度条） */
+.slot-s1-capsule {
+  position: fixed;
+  top: var(--s1-top-offset);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-popover);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 40px);
+}
+body.has-job-progress .slot-s1-capsule { top: calc(var(--s1-top-offset) + 46px); }
+.slot-s1-capsule > * { pointer-events: auto; }
+
+/* S2: 右上 Toast 栈（随右侧检查器宽度自动贴合左缘，收起时贴 right: 20px） */
+.slot-s2-toast {
+  position: fixed;
+  top: 76px;
+  right: calc(var(--inspector-w) + 28px);
+  z-index: var(--z-toast);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: 340px;
+  max-width: calc(100vw - 40px);
+  transition: right 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+body.inspector-collapsed .slot-s2-toast { right: 20px; }
+.slot-s2-toast > * { pointer-events: auto; }
+
+/* S3: 右侧统一检查器轨道（占据右缘，彻底清空右下角） */
+.slot-s3-inspector {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  bottom: var(--dock-clearance);
+  width: var(--inspector-w);
+  z-index: var(--z-inspector);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  transition: width 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.slot-s3-inspector > * { pointer-events: auto; }
+
+/* S6: 左下开发错误日志槽位 */
+.slot-s6-devlog, .error-log-panel {
+  left: 20px;
+  bottom: 20px;
+  right: auto;
+  z-index: var(--z-dock);
+}
+.box-tooltip-layer { z-index: var(--z-popover); pointer-events: none; }

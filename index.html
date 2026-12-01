@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="loading-api-base" content="/api/v1">
   <title>3D 智能货柜装载填充系统 | 零穿模精密结构、全功能专业调优控制台与纯净边缘锚点坞</title>
+  <link rel="stylesheet" href="/frontend/src/styles/layers.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -646,45 +647,22 @@
       }
     }
 
-    /* Edge-Aligned Transparent SKU Anchor Dock with generous gap from center operation island */
+    /* SKU Anchor Panel — 挂载于 RightInspector “货物详情” Tab 内，不再占据右下角 */
     .sku-anchor-panel {
-      position: absolute;
-      right: 20px;
-      left: calc(50% + 390px); /* 390px = 340px (half island width) + 50px generous safety margin gap */
-      bottom: 4px;
-      max-height: 88px;
-      overflow-y: auto;
+      position: static;
       display: flex;
       flex-direction: column;
-      gap: 5px;
-      scrollbar-width: thin;
-      scrollbar-color: rgba(203, 213, 225, 0.6) transparent;
+      gap: 6px;
+      width: 100%;
+      max-height: none;
+      overflow-y: visible;
       background: transparent;
-      backdrop-filter: none;
       border: none;
-      border-radius: 0;
-      box-shadow: none;
-      padding: 0 4px 0 0;
+      padding: 0;
       pointer-events: auto;
-      z-index: 20;
     }
-
-    @media (max-width: 1480px) {
-      .sku-anchor-panel {
-        left: calc(50% + 360px);
-        right: 12px;
-        max-height: 80px;
-      }
-      .anchor-chip {
-        padding: 2px 6px;
-        font-size: 9.5px;
-      }
-    }
-
-    @media (max-width: 1280px) {
-      .sku-anchor-panel {
-        display: none; /* Hide floating anchor chips on compact/laptop screens to give 100% clean breathability to center controls */
-      }
+    footer .sku-anchor-panel:not(.in-inspector) {
+      display: none;
     }
 
     /* Micro CoG Toggle Button in Top HUD */
@@ -825,14 +803,15 @@
       font-weight: 600;
     }
 
-    /* Developer error log dock: appears only when an error is captured. */
+    /* Developer error log dock: S6 左下槽位，清空右下角孤岛 */
     .error-log-panel {
       position: fixed;
-      right: 20px;
-      bottom: 110px;
+      left: 20px;
+      bottom: 20px;
+      right: auto;
       width: 430px;
       max-width: calc(100vw - 40px);
-      z-index: 110;
+      z-index: var(--z-dock, 100);
       display: none;
       color: #f8fafc;
       background: rgba(15, 23, 42, 0.95);
@@ -913,7 +892,7 @@
     .error-log-message { color: #f1f5f9; font: 10.5px/1.45 'JetBrains Mono', monospace; overflow-wrap: anywhere; }
     .error-log-stack { margin-top: 5px; color: #94a3b8; font: 9px/1.35 'JetBrains Mono', monospace; white-space: pre-wrap; max-height: 82px; overflow: auto; }
     @media (max-width: 720px) {
-      .error-log-panel { right: 12px; bottom: 108px; max-width: calc(100vw - 24px); }
+      .error-log-panel { left: 12px; bottom: 16px; right: auto; max-width: calc(100vw - 24px); }
       .error-log-latest { display: none; }
     }
 
@@ -1767,19 +1746,9 @@
       font-family: 'JetBrains Mono', monospace;
     }
 
-    /* Global Notification & Toast Components (Docked Above Anchor Area) */
+    /* Global Notification & Toast Components — 路由至 S2 右上槽位（layers.css 控制定位） */
     .toast-container {
-      position: fixed;
-      bottom: 110px; /* Docked right above the bottom-right anchor panel */
-      right: 20px;
-      z-index: 99999;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 8px;
       pointer-events: none;
-      width: 340px;
-      max-width: calc(100vw - 40px);
     }
     .toast-card {
       width: 100%;
@@ -2357,6 +2326,9 @@
   <script src="/frontend/src/workflow/verdict.js"></script>
   <script src="/frontend/src/ui/panelManager.js"></script>
   <script src="/frontend/src/ui/stepper.js"></script>
+  <script src="/frontend/src/ui/toastManager.js"></script>
+  <script src="/frontend/src/ui/boxTooltip.js"></script>
+  <script src="/frontend/src/ui/rightInspector.js"></script>
   <script src="/frontend/src/ui/deliveryCard.js"></script>
   <script src="/frontend/src/ui/jobProgress.js"></script>
   <script src="/frontend/src/loadingReportExport.js"></script>
@@ -6879,7 +6851,12 @@
       // High-performance dirty-checking listeners for OrbitControls
       controls.addEventListener('start', () => {
         isOrbiting = true;
-        document.getElementById('box-tooltip').style.display = 'none';
+        if (window.BoxTooltip && typeof window.BoxTooltip.hide === 'function') {
+          window.BoxTooltip.hide();
+        } else {
+          const tt = document.getElementById('box-tooltip');
+          if (tt) tt.style.display = 'none';
+        }
       });
       controls.addEventListener('change', () => {
         isCameraDirty = true;
@@ -6888,6 +6865,17 @@
         isOrbiting = false;
         isRaycastDirty = true;
       });
+      if (window.BoxTooltip && typeof window.BoxTooltip.bindInteractions === 'function') {
+        window.BoxTooltip.bindInteractions({
+          controls,
+          canvas: renderer && renderer.domElement,
+          isSelected: (info) => Boolean(info && info.sku && selectedSKUs.has(info.sku)),
+        });
+      }
+      if (window.RightInspector && typeof window.RightInspector.attachAnchorPanel === 'function') {
+        const anchorPanelEl = document.getElementById('sku-anchor-panel');
+        if (anchorPanelEl) window.RightInspector.attachAnchorPanel(anchorPanelEl);
+      }
 
       setupLighting();
       setupEnvironment();
@@ -8944,35 +8932,12 @@
     };
 
     function showToast(msg, type = 'success', customTitle = '') {
-      let container = document.getElementById('global-toast-container');
-      if (!container) {
-        container = document.createElement('div');
-        container.id = 'global-toast-container';
-        container.className = 'toast-container';
-        document.body.appendChild(container);
+      if (window.ToastManager && typeof window.ToastManager.showToast === 'function') {
+        return window.ToastManager.showToast(msg, type, customTitle);
       }
-
-      const toast = document.createElement('div');
-      toast.className = `toast-card ${type}`;
-      const icon = (type === 'success') ? '✓' : (type === 'info' ? '⚡' : '⚠️');
-      const title = customTitle || (type === 'success' ? '算柜排布成功' : (type === 'warning' ? '装载提示' : '系统通知'));
-
-      toast.innerHTML = `
-        <div class="toast-icon-wrap">${icon}</div>
-        <div class="toast-content">
-          <div class="toast-title">${title}</div>
-          <div class="toast-body">${msg}</div>
-        </div>
-        <button class="toast-close" onclick="this.parentElement.remove()" title="关闭提示">✕</button>
-      `;
-      container.appendChild(toast);
-
-      setTimeout(() => {
-        toast.style.opacity = '0';
-        toast.style.transform = 'translateY(12px) scale(0.96)';
-        setTimeout(() => toast.remove(), 260);
-      }, 3600);
+      return null;
     }
+    window.showToast = showToast;
 
     let cogIndicatorGroup = null;
     let showCoGIndicator = true;
@@ -9131,6 +9096,7 @@
             }
           }
           syncSelectionStates();
+          syncInspectorCargoSelection(null);
         });
 
         ribbonWrap.appendChild(chip);
@@ -9885,10 +9851,47 @@
       }
     };
 
+    let lastSelectedBoxData = null;
+
+    function syncInspectorCargoSelection(explicitBoxData) {
+      if (!window.RightInspector || typeof window.RightInspector.renderCargoDetail !== 'function') return;
+      if (explicitBoxData) lastSelectedBoxData = explicitBoxData;
+      if (selectedSKUs.size === 0) {
+        lastSelectedBoxData = null;
+        window.RightInspector.renderCargoDetail(null);
+        if (typeof window.RightInspector.restorePreviousTab === 'function') {
+          window.RightInspector.restorePreviousTab();
+        }
+        return;
+      }
+      const firstSku = Array.from(selectedSKUs)[0];
+      const item = activeManifest.find(m => m.sku === firstSku);
+      const stats = activePackingResult?.skuStats?.[firstSku];
+      const placed = stats ? stats.placed : (item?.quantity || 0);
+      const planned = stats ? stats.planned : (item?.quantity || 0);
+      const boxData = (lastSelectedBoxData && lastSelectedBoxData.sku === firstSku) ? lastSelectedBoxData : null;
+      const hexColor = item ? ('#' + new THREE.Color(item.color || 0x38bdf8).getHexString()) : '#38bdf8';
+      const dim = (boxData && boxData.productDimensions) || (item ? `${(item.w * 1000).toFixed(0)}×${(item.d * 1000).toFixed(0)}×${(item.h * 1000).toFixed(0)}mm` : '-');
+      window.RightInspector.renderCargoDetail({
+        sku: firstSku,
+        name: item ? item.name : firstSku,
+        color: hexColor,
+        dim,
+        weight: `${item?.weight || 0} kg`,
+        progress: `${placed} / ${planned} 箱`,
+        pos: (boxData && boxData.position) || `已选 ${selectedSKUs.size} 种 SKU`,
+      });
+      if (typeof window.RightInspector.activate === 'function') {
+        window.RightInspector.activate('cargo', { rememberPrevious: true });
+      }
+    }
+
     window.resetSKUSelection = function() {
       selectedSKUs.clear();
       hoveredSKU = null;
+      lastSelectedBoxData = null;
       syncSelectionStates();
+      syncInspectorCargoSelection(null);
     };
 
     window.updateUnselectedDisplayMode = function(mode) {
@@ -10235,9 +10238,10 @@
         }
 
         syncSelectionStates();
+        syncInspectorCargoSelection(selectedSKUs.has(clickedSKU) ? clickedBox.userData : null);
 
         const leftDrawer = document.getElementById('left-drawer');
-        if (leftDrawer.style.display === 'none') {
+        if (leftDrawer && leftDrawer.style.display === 'none') {
           toggleLeftDrawer();
         }
         const targetCard = document.getElementById(`manifest-card-${clickedSKU}`);
@@ -11739,140 +11743,60 @@
     const ttPos = document.getElementById('tt-pos');
     const ttProgress = document.getElementById('tt-progress');
 
+    let lastPointerX = 0;
+    let lastPointerY = 0;
+
     function showSKUInfoHUD(skuData, boxData) {
-      if (!tooltip || !skuData) return;
+      if (!skuData) return;
       const hexColor = '#' + new THREE.Color(skuData.color || 0x38bdf8).getHexString();
-      if (ttColorDot) {
-        ttColorDot.style.background = hexColor;
-        ttColorDot.style.boxShadow = `0 0 6px ${hexColor}`;
+      const dim = (boxData && boxData.productDimensions) ||
+        `${((skuData.w || 0) * 1000).toFixed(0)}×${((skuData.d || 0) * 1000).toFixed(0)}×${((skuData.h || 0) * 1000).toFixed(0)}mm`;
+      const weight = `${skuData.weight || 0} kg`;
+      if (window.BoxTooltip && typeof window.BoxTooltip.hover === 'function') {
+        const key = (boxData && (boxData.objectId || boxData.position)) ? `${skuData.sku}:${boxData.objectId || boxData.position}` : `sku:${skuData.sku}`;
+        window.BoxTooltip.hover(key, { sku: skuData.sku, name: skuData.name || '', color: hexColor, dim, weight }, lastPointerX, lastPointerY);
+        return;
       }
-      if (ttSkuCode) ttSkuCode.textContent = `SKU: ${skuData.sku}`;
-      if (ttType) ttType.textContent = skuData.name || '-';
-
-      const stats = activePackingResult?.skuStats?.[skuData.sku];
-      const isElastic = skuData.isElastic || (skuData.requirement && skuData.requirement.includes('可以减少'));
-      const placed = stats ? stats.placed : (skuData.quantity || 0);
-      const planned = stats ? stats.planned : (skuData.quantity || 0);
-
-      if (ttStatusBadge) {
-        if (isElastic) {
-          ttStatusBadge.textContent = '⚡ 弹性缓冲件';
-          ttStatusBadge.style.color = '#f59e0b';
-          ttStatusBadge.style.background = 'rgba(245, 158, 11, 0.15)';
-          ttStatusBadge.style.borderColor = 'rgba(245, 158, 11, 0.3)';
-        } else if (stats && !stats.isFullyPlaced) {
-          ttStatusBadge.textContent = `⚠️ 未装完 (${stats.unplaced}箱未放)`;
-          ttStatusBadge.style.color = '#ef4444';
-          ttStatusBadge.style.background = 'rgba(239, 68, 68, 0.15)';
-          ttStatusBadge.style.borderColor = 'rgba(239, 68, 68, 0.3)';
-        } else {
-          ttStatusBadge.textContent = '✅ 100% 满装';
-          ttStatusBadge.style.color = '#34d399';
-          ttStatusBadge.style.background = 'rgba(16, 185, 129, 0.15)';
-          ttStatusBadge.style.borderColor = 'rgba(16, 185, 129, 0.3)';
-        }
-      }
-
-      if (ttReqTag) {
-        const req = skuData.requirement || '随意放置';
-        ttReqTag.textContent = req;
-        if (/随意|任意位置|不限位置|无要求|自由摆放/i.test(req)) {
-          ttReqTag.className = 'req-tag req-any';
-        } else if (req.includes('最里面')) {
-          ttReqTag.className = 'req-tag req-deep';
-        } else if (req.includes('封柜门')) {
-          ttReqTag.className = 'req-tag req-door';
-        } else {
-          ttReqTag.className = 'req-tag req-mid';
-        }
-      }
-
-      if (ttDim) {
-        if (boxData && boxData.productDimensions) {
-          ttDim.textContent = boxData.productDimensions;
-        } else {
-          const w = (skuData.w * 1000).toFixed(0);
-          const d = (skuData.d * 1000).toFixed(0);
-          const h = (skuData.h * 1000).toFixed(0);
-          ttDim.textContent = `${w}×${d}×${h}mm`;
-        }
-      }
-      if (ttOccupiedDim) {
-        ttOccupiedDim.textContent = boxData && boxData.occupiedDimensions ? boxData.occupiedDimensions : '—';
-      }
-
-      if (ttWeight) {
-        ttWeight.textContent = `${skuData.weight || 0} kg`;
-      }
-
-      if (ttProgress) {
-        ttProgress.textContent = `${placed} / ${planned} 箱`;
-      }
-
-      if (ttPos) {
-        if (boxData && boxData.position) {
-          ttPos.textContent = boxData.position;
-        } else {
-          ttPos.textContent = `规划切片分段`;
-        }
-      }
-
+      if (!tooltip) return;
       tooltip.style.display = 'block';
-      setTimeout(() => tooltip.classList.add('active'), 10);
     }
 
     function hideSKUInfoHUD() {
+      if (window.BoxTooltip && typeof window.BoxTooltip.hide === 'function') {
+        window.BoxTooltip.hide();
+        return;
+      }
       if (!tooltip) return;
       tooltip.classList.remove('active');
-      setTimeout(() => {
-        if (!tooltip.classList.contains('active')) {
-          tooltip.style.display = 'none';
-        }
-      }, 200);
+      tooltip.style.display = 'none';
     }
 
     function onMouseMove(event) {
+      lastPointerX = event.clientX;
+      lastPointerY = event.clientY;
       mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
       mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
-
+      if (window.BoxTooltip && typeof window.BoxTooltip.move === 'function') {
+        window.BoxTooltip.move(event.clientX, event.clientY);
+      }
       if (!isOrbiting) {
         isRaycastDirty = true;
       }
     }
 
     function showPalletInfoHUD(palletData) {
-      if (!tooltip || !palletData) return;
-      if (ttColorDot) {
-        ttColorDot.style.background = '#c89b6e';
-        ttColorDot.style.boxShadow = '0 0 6px #7c5329';
+      if (!palletData) return;
+      if (window.BoxTooltip && typeof window.BoxTooltip.hover === 'function') {
+        const key = `pallet:${palletData.palletId || palletData.position || 'PLT'}`;
+        window.BoxTooltip.hover(key, {
+          sku: `托盘 ${palletData.palletId || 'PLT'}`,
+          name: palletData.palletSpecLabel || formatPalletSpecLabel(palletData.palletCode),
+          color: '#c89b6e',
+          dim: palletData.dimensions || '—',
+          weight: palletData.grossWeightKg != null ? `${palletData.grossWeightKg.toFixed(1)} kg` : '木质托盘',
+        }, lastPointerX, lastPointerY);
+        return;
       }
-      if (ttSkuCode) ttSkuCode.textContent = `🪵 托盘 ${palletData.palletId || 'PLT'}`;
-      if (ttType) ttType.textContent = palletData.palletSpecLabel || formatPalletSpecLabel(palletData.palletCode);
-      if (ttStatusBadge) {
-        ttStatusBadge.textContent = palletData.isHomogeneous ? '📦 同品整托' : '🧩 混装整托';
-        ttStatusBadge.style.color = '#d97706';
-        ttStatusBadge.style.background = 'rgba(245, 158, 11, 0.15)';
-        ttStatusBadge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
-      }
-      if (ttReqTag) {
-        ttReqTag.textContent = palletData.rotated90 ? '90° 横置托盘' : '标准顺置托盘';
-        ttReqTag.className = 'req-tag req-any';
-      }
-      if (ttDim) ttDim.textContent = palletData.dimensions || '—';
-      if (ttOccupiedDim) {
-        ttOccupiedDim.textContent = palletData.grossHeightM
-          ? `整托高 ${Math.round(palletData.grossHeightM * 1000)}mm`
-          : (palletData.dimensions || '—');
-      }
-      if (ttWeight) {
-        ttWeight.textContent = palletData.grossWeightKg != null
-          ? `${palletData.grossWeightKg.toFixed(1)} kg (含货)`
-          : '木质工业托盘';
-      }
-      if (ttProgress) ttProgress.textContent = palletData.palletCode || 'PALLET';
-      if (ttPos) ttPos.textContent = palletData.position || '—';
-      tooltip.style.display = 'block';
-      setTimeout(() => tooltip.classList.add('active'), 10);
     }
 
     function setPalletHoverState(palletMesh, isHovered) {
@@ -12602,6 +12526,9 @@
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         if (window.__deliveryIssueHighlightActive && typeof window.clearDeliveryIssueFocus === 'function') {
           window.clearDeliveryIssueFocus();
+        }
+        if (selectedSKUs && selectedSKUs.size > 0 && typeof window.resetSKUSelection === 'function') {
+          window.resetSKUSelection();
         }
       });
     }
