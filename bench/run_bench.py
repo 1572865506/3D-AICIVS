@@ -76,43 +76,70 @@ def evaluate_suite(
     records: List[Dict[str, Any]] = []
 
     for case in cases:
-        container_spec = InputAdapter.parse_container(case["container"])
-        cargo_skus = InputAdapter.parse_cargo_list(case["manifest"])
+        try:
+            container_spec = InputAdapter.parse_container(case["container"])
+            cargo_skus = InputAdapter.parse_cargo_list(case["manifest"])
 
-        plan = solve_with_engine(
-            container_spec,
-            cargo_skus,
-            engine=engine,
-            budget_s=budget_s,
-            seed=seed,
-        )
-        # 二次独立复检：确保基准层不盲信引擎自报指标
-        recheck = validate_plan_hard_constraints(
-            container_spec,
-            plan.raw_placements,
-            cargo_skus,
-        )
+            plan = solve_with_engine(
+                container_spec,
+                cargo_skus,
+                engine=engine,
+                budget_s=budget_s,
+                seed=seed,
+            )
+            # 二次独立复检：确保基准层不盲信引擎自报指标
+            recheck = validate_plan_hard_constraints(
+                container_spec,
+                plan.raw_placements,
+                cargo_skus,
+            )
 
-        records.append(
-            {
-                "case_id": case["case_id"],
-                "family": case["family"],
-                "container": container_spec.code,
-                "sku_count": len(cargo_skus),
-                "placed_count": plan.score.placed_count,
-                "unplaced_count": plan.score.unplaced_count,
-                "utilization_pct": plan.score.volume_utilization_pct,
-                "theoretical_upper_bound_pct": plan.score.theoretical_upper_bound_pct,
-                "upper_bound_gap_pct": plan.score.upper_bound_gap_pct,
-                "hard_violations": recheck.total_hard_violations,
-                "collision_count": recheck.collision_count,
-                "oob_count": recheck.oob_count,
-                "upright_display_violations": recheck.upright_display_violations,
-                "heavy_on_light_violations": recheck.heavy_on_light_violations,
-                "is_valid": recheck.is_valid,
-                "runtime_s": plan.runtime_s,
-            }
-        )
+            records.append(
+                {
+                    "case_id": case["case_id"],
+                    "family": case["family"],
+                    "status": "OK" if recheck.is_valid else "VIOLATED",
+                    "container": container_spec.code,
+                    "sku_count": len(cargo_skus),
+                    "placed_count": plan.score.placed_count,
+                    "unplaced_count": plan.score.unplaced_count,
+                    "utilization_pct": plan.score.volume_utilization_pct,
+                    "theoretical_upper_bound_pct": plan.score.theoretical_upper_bound_pct,
+                    "upper_bound_gap_pct": plan.score.upper_bound_gap_pct,
+                    "hard_violations": recheck.total_hard_violations,
+                    "collision_count": recheck.collision_count,
+                    "oob_count": recheck.oob_count,
+                    "upright_display_violations": recheck.upright_display_violations,
+                    "heavy_on_light_violations": recheck.heavy_on_light_violations,
+                    "multistop_lifo_violations": recheck.multistop_lifo_violations,
+                    "is_valid": recheck.is_valid,
+                    "runtime_s": plan.runtime_s,
+                }
+            )
+        except Exception as exc:
+            records.append(
+                {
+                    "case_id": case.get("case_id", "UNKNOWN"),
+                    "family": case.get("family", "unknown"),
+                    "status": "CRASHED",
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "container": str(case.get("container", "")),
+                    "sku_count": len(case.get("manifest", [])),
+                    "placed_count": 0,
+                    "unplaced_count": 0,
+                    "utilization_pct": 0.0,
+                    "theoretical_upper_bound_pct": 0.0,
+                    "upper_bound_gap_pct": 0.0,
+                    "hard_violations": 1,
+                    "collision_count": 0,
+                    "oob_count": 0,
+                    "upright_display_violations": 0,
+                    "heavy_on_light_violations": 0,
+                    "multistop_lifo_violations": 0,
+                    "is_valid": False,
+                    "runtime_s": 0.0,
+                }
+            )
 
     utils = [r["utilization_pct"] for r in records]
     gaps = [r["upper_bound_gap_pct"] for r in records]
@@ -138,6 +165,7 @@ def evaluate_suite(
         ),
         "total_hard_violations": sum(int(r["hard_violations"]) for r in records),
         "valid_cases": sum(1 for r in records if r["is_valid"]),
+        "crashed_cases": sum(1 for r in records if r.get("status") == "CRASHED"),
         "p95_runtime_s": round(_percentile(runtimes, 95.0), 4),
         "total_runtime_s": round(sum(runtimes), 4),
     }
@@ -148,7 +176,7 @@ def evaluate_suite(
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="3D-AICIVS 泛化基准评测运行器")
     parser.add_argument("--suite", choices=("dev", "val", "frozen"), default="dev")
-    parser.add_argument("--engine", choices=("legacy", "v2"), default="legacy")
+    parser.add_argument("--engine", choices=("legacy", "v2", "auto"), default="legacy")
     parser.add_argument("--budget", type=float, default=5.0, help="单实例时间预算（秒）")
     parser.add_argument("--limit", type=int, default=None, help="仅运行前 N 个实例")
     parser.add_argument("--seed", type=int, default=42, help="求解随机种子")

@@ -32,7 +32,14 @@ from backend.solver_v2.engine.adapter import (
 from backend.solver_v2.engine.blocks import BlockItemSpec, CandidateBlock, gen_blocks
 from backend.solver_v2.engine.construct import solve_v2_construct
 from backend.solver_v2.engine.ems import EMS, EMSSet
+from backend.solver_v2.engine.lns import gap_fill_state, improve_with_lns
 from backend.solver_v2.engine.objective import ObjectiveWeights, score_state
+from backend.solver_v2.engine.router import (
+    ManifestFeatures,
+    RoutePlan,
+    extract_manifest_features,
+    route_solver_config,
+)
 
 __all__ = [
     "Box3D",
@@ -53,4 +60,10 @@ __all__ = [
     "ObjectiveWeights",
     "score_state",
     "solve_v2_construct",
+    "gap_fill_state",
+    "improve_with_lns",
+    "ManifestFeatures",
+    "RoutePlan",
+    "extract_manifest_features",
+    "route_solver_config",
 ]

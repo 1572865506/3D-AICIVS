@@ -9,6 +9,7 @@
   3. 0 生产验证器 FATAL 违规
   4. 需竖放/易碎显示类货物必须竖放（不得侧放/平放）
   5. 0 重压轻（不得在易碎/禁止顶叠货物上方叠压，且不得出现重货压易碎货）
+  6. 多站 unload_stop LIFO 顺序硬门禁（后卸站不得晚于先卸站或阻挡先卸站出柜）
 
 输入/输出：
 - 输入：ContainerSpec, Sequence[Placement], Sequence[CargoSKU]
@@ -48,6 +49,7 @@ class HardConstraintReport:
     heavy_on_light_violations: int
     total_hard_violations: int
     reasons: Tuple[str, ...]
+    multistop_lifo_violations: int = 0
 
 
 def _xy_overlap_area(a: Placement, b: Placement) -> float:
@@ -136,6 +138,60 @@ def _audit_industrial_rules(
     return upright_viols, heavy_on_light_viols, reasons
 
 
+def _audit_multistop_lifo(
+    placements: Sequence[Placement],
+    cargo_map: Dict[str, CargoSKU],
+) -> Tuple[int, List[str]]:
+    """
+    检查多站 unload_stop LIFO 顺序硬门禁：
+    - 集装箱内壁为 x=0，柜门为 x=Lx；先卸站（stop 值小）应更靠门侧，后卸站（stop 值大）更靠内侧；
+    - 对任意 stop_a > stop_b 的箱体对 (a, b)：
+      1. 纵向区段约束：a.min_x <= b.max_x + tol（后卸站不得整体晚于先卸站）；
+      2. 出柜不阻挡约束：若 YZ 投影重叠，则 a.max_x <= b.min_x + tol（后卸站不得挡在先卸站门侧）；
+      3. 不压顶约束：若 XY 投影重叠，则 a.min_z < b.max_z - tol（后卸站不得压在先卸站上方）。
+    """
+    stop_items: List[Tuple[int, Placement]] = []
+    for p in placements:
+        cargo = cargo_map.get(p.sku_id)
+        if cargo is not None and cargo.unload_stop is not None:
+            stop_items.append((int(cargo.unload_stop), p))
+    if len(stop_items) < 2:
+        return 0, []
+
+    stops = {s for s, _ in stop_items}
+    if len(stops) < 2:
+        return 0, []
+
+    viols = 0
+    reasons: List[str] = []
+    tol = 1e-3
+    n = len(stop_items)
+    for i in range(n):
+        sa, pa = stop_items[i]
+        for j in range(i + 1, n):
+            sb, pb = stop_items[j]
+            if sa == sb:
+                continue
+            later, earlier = (pa, pb) if sa > sb else (pb, pa)
+            bad = False
+            if later.min_x > earlier.max_x + tol:
+                bad = True
+            else:
+                oy = min(later.max_y, earlier.max_y) - max(later.min_y, earlier.min_y)
+                oz = min(later.max_z, earlier.max_z) - max(later.min_z, earlier.min_z)
+                if oy > tol and oz > tol and later.max_x > earlier.min_x + tol:
+                    bad = True
+                elif oy > tol:
+                    ox = min(later.max_x, earlier.max_x) - max(later.min_x, earlier.min_x)
+                    if ox > tol and later.min_z >= earlier.max_z - _Z_CONTACT_TOL:
+                        bad = True
+            if bad:
+                viols += 1
+                if viols <= 3:
+                    reasons.append(f"MULTISTOP_LIFO:{later.placement_id}_BLOCKS_{earlier.placement_id}")
+    return viols, reasons
+
+
 def validate_plan_hard_constraints(
     container_spec: ContainerSpec,
     placements: Sequence[Placement],
@@ -144,7 +200,7 @@ def validate_plan_hard_constraints(
     """
     统一硬约束复检门禁。
 
-    复用生产 IndependentGlobalValidator，并叠加通用工业硬规则复检。
+    复用生产 IndependentGlobalValidator，并叠加通用工业硬规则与多站 LIFO 复检。
     仅当所有硬约束违规数为 0 且生产验证器判定合法时，返回 is_valid=True。
     """
     pl_list = list(placements)
@@ -166,15 +222,18 @@ def validate_plan_hard_constraints(
     upright_viols, heavy_on_light_viols, extra_reasons = _audit_industrial_rules(
         pl_list, cargo_map
     )
+    lifo_viols, lifo_reasons = _audit_multistop_lifo(pl_list, cargo_map)
 
     reasons: List[str] = list(val_res.rejection_reasons[:5])
     reasons.extend(extra_reasons)
+    reasons.extend(lifo_reasons)
 
     # 总硬违规数取验证器 FATAL 与补充工业规则之和（避免重复统计碰撞/越界）
     total_hard = (
         max(validator_fatal_count, collision_count + oob_count)
         + upright_viols
         + heavy_on_light_viols
+        + lifo_viols
     )
     is_valid = bool(val_res.is_valid) and total_hard == 0
 
@@ -187,4 +246,5 @@ def validate_plan_hard_constraints(
         heavy_on_light_violations=heavy_on_light_viols,
         total_hard_violations=total_hard,
         reasons=tuple(reasons),
+        multistop_lifo_violations=lifo_viols,
     )

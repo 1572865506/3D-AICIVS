@@ -15,7 +15,7 @@
 from dataclasses import dataclass
 from typing import Dict, Sequence
 
-from backend.solver_v2.domain.models import CargoSKU, ContainerSpec, Placement
+from backend.solver_v2.domain.models import CargoClass, CargoSKU, ContainerSpec, Placement, ZoneType
 from backend.solver_v2.engine.ems import EMSSet
 
 
@@ -31,6 +31,21 @@ class ObjectiveWeights:
     sku_clustering_bonus: float = 2.0
     support_contact_bonus: float = 4.0
     wall_compactness_bonus: float = 6.0
+    top_cap_floor_penalty: float = 16.0
+    top_cap_elevated_bonus: float = 4.0
+    starvation_penalty: float = 25.0
+
+
+def _is_top_cap(sku: CargoSKU) -> bool:
+    """判断货物是否为不宜过早铺底的禁顶叠/易碎/低承重件。"""
+    stk = sku.stacking_policy
+    if stk.must_be_on_floor or sku.target_zone == ZoneType.FLOOR_ONLY:
+        return False
+    if not stk.allow_stacking_on_top or sku.cargo_class == CargoClass.FRAGILE:
+        return True
+    if stk.max_bearing_kg is not None and sku.weight_kg > 1e-6:
+        return stk.max_bearing_kg < sku.weight_kg * 1.5
+    return False
 
 
 def _min_remaining_dim(
@@ -78,12 +93,16 @@ def score_state(
     elastic_vol = 0.0
     max_x = 0.0
     ground_or_wall_vol = 0.0
+    top_cap_wasted_col_vol = 0.0
+    top_cap_elevated_vol = 0.0
     top_zs = []
     sku_spans: Dict[str, list] = {}
+    placed_skus = set()
 
     for p in placements:
         v = p.volume
         placed_vol += v
+        placed_skus.add(p.sku_id)
         if p.max_x > max_x:
             max_x = p.max_x
         top_zs.append(p.max_z)
@@ -93,6 +112,14 @@ def score_state(
             elastic_vol += v
         else:
             rigid_vol += v
+
+        if sku is not None and _is_top_cap(sku):
+            if p.min_z <= 1e-3:
+                headroom = max(0.0, container.Lz - p.max_z)
+                if headroom > 0.25:
+                    top_cap_wasted_col_vol += (p.max_x - p.min_x) * (p.max_y - p.min_y) * headroom
+            else:
+                top_cap_elevated_vol += v
 
         # 靠地或靠侧壁/内壁接触奖励（隐式提升稳定性与紧致度）
         touches = 0
@@ -156,5 +183,27 @@ def score_state(
     if max_x > 1e-4:
         envelope_vol = max_x * container.Ly * container.Lz
         score += weights.wall_compactness_bonus * min(1.0, placed_vol / envelope_vol)
+
+    # 8. 禁顶叠/易碎件置顶启发：底层锁死立柱惩罚 + 中高 z 收顶奖励
+    has_base_rem = any(
+        qty > 0 and sid in sku_map and not sku_map[sid].quantity.is_elastic and not _is_top_cap(sku_map[sid])
+        for sid, qty in remaining_counts.items()
+    )
+    if top_cap_wasted_col_vol > 1e-6 and (has_base_rem or rigid_rem_vol > 1e-6):
+        score -= weights.top_cap_floor_penalty * min(1.0, top_cap_wasted_col_vol / c_vol)
+    if top_cap_elevated_vol > 1e-6:
+        score += weights.top_cap_elevated_bonus * min(1.0, top_cap_elevated_vol / c_vol)
+
+    # 9. 刚性 SKU 防饥饿惩罚（仍有未放且放置数为 0 的刚性 SKU）
+    starved_rigid = sum(
+        1 for sid, qty in remaining_counts.items()
+        if qty > 0 and sid in sku_map and not sku_map[sid].quantity.is_elastic and sid not in placed_skus
+    )
+    if starved_rigid > 0:
+        total_rigid_skus = max(
+            1,
+            sum(1 for s in sku_map.values() if not s.quantity.is_elastic and s.quantity.required > 0),
+        )
+        score -= weights.starvation_penalty * (starved_rigid / total_rigid_skus)
 
     return score
