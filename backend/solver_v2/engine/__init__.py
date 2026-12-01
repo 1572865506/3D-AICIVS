@@ -30,6 +30,7 @@ from backend.solver_v2.engine.adapter import (
     solve_with_engine,
 )
 from backend.solver_v2.engine.blocks import BlockItemSpec, CandidateBlock, gen_blocks
+from backend.solver_v2.engine.bounds import Bounds, compute_bounds
 from backend.solver_v2.engine.construct import solve_v2_construct
 from backend.solver_v2.engine.ems import EMS, EMSSet
 from backend.solver_v2.engine.lns import gap_fill_state, improve_with_lns
@@ -57,6 +58,8 @@ __all__ = [
     "BlockItemSpec",
     "CandidateBlock",
     "gen_blocks",
+    "Bounds",
+    "compute_bounds",
     "ObjectiveWeights",
     "score_state",
     "solve_v2_construct",
