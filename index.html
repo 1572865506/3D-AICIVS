@@ -2378,6 +2378,29 @@
     details#ux-advanced-settings>summary::after{content:'▾';font-size:11px;color:#94a3b8;transition:transform 0.18s ease;}
     details#ux-advanced-settings[open]>summary::after{transform:rotate(180deg);}
     details#ux-advanced-settings .ux-advanced-body{margin-top:8px;display:flex;flex-direction:column;gap:6px;}
+    .left-drawer-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0;flex-shrink:0;}
+    .left-drawer-tab-btn{display:flex;align-items:center;justify-content:center;gap:5px;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:transparent;color:#475569;font-size:11.5px;font-weight:700;cursor:pointer;transition:all 0.16s ease;}
+    .left-drawer-tab-btn:hover{background:#eef2ff;color:#1d4ed8;}
+    .left-drawer-tab-btn.is-active{background:#ffffff;color:#1d4ed8;border-color:#bfdbfe;box-shadow:0 1px 4px rgba(37,99,235,0.12);}
+    .left-drawer-tab-badge{font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:#eff6ff;color:#2563eb;}
+    .left-drawer-pane{display:none;flex-direction:column;gap:8px;}
+    .left-drawer-pane.is-active{display:flex;}
+    .left-drawer-footer{flex-shrink:0;padding:8px 12px 10px;background:rgba(255,255,255,0.97);border-top:1px solid #e2e8f0;box-shadow:0 -4px 12px rgba(15,23,42,0.05);display:flex;flex-direction:column;gap:5px;}
+    .left-footer-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;}
+    .left-footer-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-weight:700;cursor:pointer;white-space:nowrap;}
+    .left-footer-chip:hover{background:#dbeafe;}
+    .upload-zone-compact{display:flex;align-items:center;gap:8px;padding:7px 10px !important;text-align:left !important;border-radius:8px !important;flex-direction:row !important;}
+    .upload-zone-compact .upload-icon{width:16px;height:16px;flex-shrink:0;margin:0 !important;}
+    .upload-zone-compact .upload-text-main{font-size:11px !important;line-height:1.25;}
+    .upload-zone-compact .upload-text-sub{font-size:9.5px !important;line-height:1.2;margin-top:1px;}
+    .manifest-presets-details{margin-top:4px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;padding:4px 8px;}
+    .manifest-presets-details>summary{cursor:pointer;font-size:10.5px;font-weight:700;color:#475569;list-style:none;display:flex;align-items:center;justify-content:space-between;user-select:none;}
+    .manifest-presets-details>summary::-webkit-details-marker{display:none;}
+    .manifest-presets-details>summary::after{content:'▾';font-size:10px;color:#94a3b8;}
+    .manifest-presets-details[open]>summary::after{content:'▴';}
+    .manifest-presets-details .chip-grid-2{margin-top:6px;}
+    #left-pane-manifest .sku-list{gap:5px;}
+    #left-pane-manifest .sku-item{padding:7px 9px;gap:4px;border-radius:8px;}
     .ux-stale-modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,0.45);backdrop-filter:blur(3px);z-index:2200;display:none;align-items:center;justify-content:center;}
     .ux-stale-modal-backdrop.open{display:flex;}
     .ux-stale-modal{width:380px;max-width:92vw;background:#ffffff;border-radius:14px;padding:18px 20px;box-shadow:0 20px 44px rgba(15,23,42,0.25);border:1px solid #fde68a;}
@@ -2851,43 +2874,107 @@
         <button class="close-btn" onclick="toggleLeftDrawer()">✕</button>
       </div>
 
-      <div class="drawer-scroll-body" id="left-drawer-scroll-body">
-        <!-- 1. Smart Excel Upload & Manifest Import -->
-        <div class="section-card collapsible" id="sec-card-upload">
-          <div class="section-label" onclick="toggleSectionCard('sec-card-upload')">
-            <span>① 货单导入与体检 (Excel / CSV)</span>
-            <span class="section-chevron">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-            </span>
-          </div>
-          <div class="section-content-wrapper">
-            <div class="section-content-inner">
-              <div style="display:flex; justify-content:flex-end;">
-                <span style="font-size: 9.5px; color: var(--primary); cursor: pointer; display: flex; align-items: center; gap: 4px;" onclick="downloadExactTemplate()">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                  <span>导出产线标准模板</span>
-                </span>
-              </div>
-              
-              <div class="upload-zone" id="drop-zone" onclick="document.getElementById('excel-file-input').click()">
-                <input type="file" id="excel-file-input" accept=".xlsx, .xls, .csv, .txt" style="display: none;" onchange="handleExcelFileUpload(this.files[0])">
-                <svg class="upload-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <div class="upload-text-main">点击或拖拽上传清洗表格 (.xlsx / .csv)</div>
-                <div class="upload-text-sub">深度适配「产品名、长(m)、宽(m)、高(m)、单件毛重、数量、摆放要求」</div>
+      <!-- 顶部双页签：默认首屏优先展示装载货单，最大化货物列表可视条数 -->
+      <div class="left-drawer-tabs" role="tablist" aria-label="左侧作业切换">
+        <button type="button" class="left-drawer-tab-btn is-active" id="left-tab-manifest" role="tab" aria-selected="true" onclick="switchLeftDrawerTab('manifest')">
+          <span>📦 装载货单</span>
+          <span class="left-drawer-tab-badge" id="left-tab-sku-badge">15</span>
+        </button>
+        <button type="button" class="left-drawer-tab-btn" id="left-tab-container" role="tab" aria-selected="false" onclick="switchLeftDrawerTab('container')">
+          <span>🚛 柜型与规则</span>
+          <span class="left-drawer-tab-badge" id="left-tab-spec-badge">40HQ</span>
+        </button>
+      </div>
+
+      <div class="drawer-scroll-body" id="left-drawer-scroll-body" style="padding-top:8px;">
+        <!-- TAB 1: 装载货单（默认激活，顶部紧凑导入 + 完整货物清单占满主视区） -->
+        <div class="left-drawer-pane is-active" id="left-pane-manifest">
+          <!-- 1. Compact Excel Upload & Presets -->
+          <div class="section-card" id="sec-card-upload" style="padding:8px 10px; gap:6px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <span style="font-size:11px; font-weight:800; color:#1e293b;">① 货单导入 (Excel / CSV)</span>
+              <span style="font-size:10px; color:var(--primary); cursor:pointer; display:inline-flex; align-items:center; gap:3px; font-weight:700;" onclick="downloadExactTemplate()">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>下载模板</span>
+              </span>
+            </div>
+            <div class="upload-zone upload-zone-compact" id="drop-zone" onclick="document.getElementById('excel-file-input').click()">
+              <input type="file" id="excel-file-input" accept=".xlsx, .xls, .csv, .txt" style="display: none;" onchange="handleExcelFileUpload(this.files[0])">
+              <svg class="upload-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <div style="min-width:0;">
+                <div class="upload-text-main">点击或拖拽上传表格 (.xlsx / .csv)</div>
+                <div class="upload-text-sub">自动识别长宽高、毛重、数量与摆放要求</div>
               </div>
             </div>
+            <details class="manifest-presets-details">
+              <summary>📋 快速切换示例货单（产线 / 跨境 / 重型 / 打托）</summary>
+              <div class="chip-grid-2">
+                <button class="btn-chip active" id="btn-pre-production" onclick="loadManifestPreset('production')">
+                  <span>真实产线混装单 (15种)</span>
+                </button>
+                <button class="btn-chip" id="btn-pre-standard" onclick="loadManifestPreset('standard')">
+                  <span>标准跨境单</span>
+                </button>
+                <button class="btn-chip" id="btn-pre-heavy" onclick="loadManifestPreset('heavy')">
+                  <span>重型汽配单</span>
+                </button>
+                <button class="btn-chip" id="btn-pre-pallets" onclick="loadManifestPreset('pallets')">
+                  <span>标准打托单</span>
+                </button>
+              </div>
+            </details>
+          </div>
+
+          <!-- 2. Cargo Manifest List (Primary Focus Area) -->
+          <div class="section-card" id="sec-card-manifest-list" style="padding:8px 10px; gap:6px;">
+            <div class="section-label" style="margin-bottom:0;">
+              <span>混装货物清单</span>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span class="manifest-count-badge" id="manifest-selection-count">已选 0 / 0</span>
+                <span class="param-val" id="manifest-sku-count">15 种 SKU</span>
+              </div>
+            </div>
+
+            <!-- Compact Manifest Toolbar -->
+            <div class="manifest-toolbar-card" style="padding:6px 7px;">
+              <div class="manifest-tools-row" style="gap:4px;">
+                <div class="manifest-btn-group" style="gap:4px;">
+                  <button class="tool-action-btn primary" onclick="openAddSKUModal()">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <span>新增</span>
+                  </button>
+                  <button class="tool-action-btn" onclick="openEditActiveManifestModal()" title="在表格中批量编辑当前货单全部 SKU">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                    <span>批量编辑</span>
+                  </button>
+                  <button class="tool-action-btn" onclick="selectAllSKUs(true)"><span>全选</span></button>
+                  <button class="tool-action-btn" onclick="invertManifestSelection()"><span>反选</span></button>
+                  <button class="tool-action-btn" onclick="selectAllSKUs(false)"><span>取消</span></button>
+                  <button class="tool-action-btn danger-subtle" id="btn-delete-selected-skus" onclick="deleteSelectedSKUs()"><span>删选中</span></button>
+                  <button class="tool-action-btn danger-solid" onclick="clearManifest()"><span>清空</span></button>
+                  <button class="tool-action-btn dev-only" onclick="copyCurrentSKUData()" title="一键复制当前SKU货单数据JSON，供本地跑测或分享"><span>复制JSON</span></button>
+                </div>
+                <div style="display:flex; align-items:center; gap:4px; margin-left:auto;">
+                  <span style="font-size:9.5px; color:var(--slate-500); font-weight:700;">未选:</span>
+                  <div class="seg-pill-group">
+                    <button class="seg-pill active" id="mode-pill-ghost" onclick="updateUnselectedDisplayMode('ghost')"><span>幽灵</span></button>
+                    <button class="seg-pill" id="mode-pill-hide" onclick="updateUnselectedDisplayMode('hide')"><span>隐藏</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="sku-list" id="manifest-list-wrap"></div>
           </div>
         </div>
 
-        <!-- 2. Container Models -->
-        <div class="section-card collapsible" id="sec-card-container">
-          <div class="section-label" onclick="toggleSectionCard('sec-card-container')">
-            <span>② 集装箱柜型选择</span>
-            <span class="section-chevron">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-            </span>
-          </div>
-          <div class="section-content-wrapper">
+        <!-- TAB 2: 柜型与业务规则 -->
+        <div class="left-drawer-pane" id="left-pane-container">
+          <!-- Container Models -->
+          <div class="section-card" id="sec-card-container">
+            <div class="section-label" style="cursor:default;">
+              <span>② 集装箱柜型选择</span>
+            </div>
             <div class="section-content-inner">
               <div class="chip-grid-4">
                 <button class="btn-chip active" id="btn-type-40hq" onclick="switchContainerType('40HQ')">40HQ</button>
@@ -2903,204 +2990,115 @@
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- 3. Business Rules & Primary Calculate CTA (STICKY POSITIONED AT TOP OF SCROLL) -->
-        <div class="section-card" id="sec-card-strategy" style="position: sticky; top: 0; z-index: 10; box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08); border-color: rgba(147, 197, 253, 0.6); background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(8px);">
-          <div class="section-label" style="cursor:default; margin-bottom: 4px;">
-            <span style="display:flex; align-items:center; gap:5px; color:#1e293b; font-weight:800;">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              <span>③ 装载业务规则与算柜</span>
-            </span>
-            <span style="font-size:9.5px; color:#059669; font-weight:700; background:#ecfdf5; padding:1px 6px; border-radius:4px; border:1px solid #a7f3d0;">吸顶常驻</span>
-          </div>
-          <div class="section-content-inner">
-            <!-- 出海托盘化模式与工业工艺公差档位（商业洁净版常驻） -->
-            <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px;">
-              <div class="param-meta" style="margin-bottom: 4px;">
-                <label for="opt-pallet-mode" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
-                  <span>🪵 出海托盘化模式</span>
-                </label>
-              </div>
-              <select id="opt-pallet-mode" class="styled-select" onchange="setPalletMode(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #fcd34d; background:#ffffff; color:#0f172a; font-weight:600;">
-                <option value="none">散箱直装（默认）</option>
-                <option value="EUR_EPAL">欧标托盘 EUR_EPAL (1200×800mm)</option>
-                <option value="US_GMA">美标托盘 US_GMA (48×40in)</option>
-                <option value="ISO_1100">亚太标托盘 ISO_1100 (1100×1100mm)</option>
-              </select>
+          <!-- Business Rules & Collapsible Advanced Settings -->
+          <div class="section-card" id="sec-card-strategy">
+            <div class="section-label" style="cursor:default; margin-bottom: 4px;">
+              <span style="display:flex; align-items:center; gap:5px; color:#1e293b; font-weight:800;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>③ 装载业务规则</span>
+              </span>
             </div>
-
-            <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
-              <div class="param-meta" style="margin-bottom: 4px;">
-                <label for="opt-industrial-tolerance" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
-                  <span>🛠️ 装柜工艺公差</span>
-                </label>
-              </div>
-              <select id="opt-industrial-tolerance" class="styled-select" onchange="setIndustrialTolerancePreset(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; font-weight:600;">
-                <option value="standard">标准紧贴（默认）</option>
-                <option value="forklift_bulge">防鼓包 + 叉车顶隙(5cm) + 重箱限高(1.5m)</option>
-              </select>
-            </div>
-
-            <button class="btn-island-action primary" id="btn-run-packing" style="width: 100%; justify-content: center; padding: 10px; margin-top: 4px; font-size: 13px; font-weight: 800;" onclick="runSmartPackingAlgorithm(true)">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-              <span>开始计算装柜</span>
-            </button>
-            <div id="calculation-state-note" style="margin-top:2px; padding:6px 8px; border-radius:7px; background:#f8fafc; color:#64748b; font-size:10px; font-weight:700; text-align:center;">
-              请先准备货单，再手动点击开始计算装柜
-            </div>
-
-            <!-- 渐进式披露：底层工程参数默认折叠 -->
-            <details id="ux-advanced-settings">
-              <summary>⚙️ 高级装载与视觉设置（可选）</summary>
-              <div class="ux-advanced-body">
-                <div class="chip-grid-2 dev-only">
-                  <button class="btn-chip active" id="btn-strat-cluster" onclick="setPackingStrategy('cluster')" title="同品集中（便于清点卸货）">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-                    <span>同品集中（便于清点卸货）</span>
-                  </button>
-                  <button class="btn-chip" id="btn-strat-mec" onclick="setPackingStrategy('mec')" title="紧凑混装（MEC 空间优先）">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                    <span>紧凑混装（空间优先）</span>
-                  </button>
+            <div class="section-content-inner">
+              <!-- 出海托盘化模式与工业工艺公差档位 -->
+              <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px;">
+                <div class="param-meta" style="margin-bottom: 4px;">
+                  <label for="opt-pallet-mode" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
+                    <span>🪵 出海托盘化模式</span>
+                  </label>
                 </div>
-                <div class="chip-grid-2">
-                  <button class="btn-chip active" id="btn-gap-zero" onclick="setGapSpacing(0)">紧密装满（0 间隙）</button>
-                  <button class="btn-chip" id="btn-gap-subtle" onclick="setGapSpacing(0.01)">留缝 1cm（防摩擦）</button>
-                </div>
+                <select id="opt-pallet-mode" class="styled-select" onchange="setPalletMode(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #fcd34d; background:#ffffff; color:#0f172a; font-weight:600;">
+                  <option value="none">散箱直装（默认）</option>
+                  <option value="EUR_EPAL">欧标托盘 EUR_EPAL (1200×800mm)</option>
+                  <option value="US_GMA">美标托盘 US_GMA (48×40in)</option>
+                  <option value="ISO_1100">亚太标托盘 ISO_1100 (1100×1100mm)</option>
+                </select>
+              </div>
 
-                <!-- CoG Axle Load Balancing Switch -->
-                <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">
-                  <div class="param-meta" style="margin-bottom: 4px;">
-                    <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
-                      <span>重心配平优化（防前后偏载）</span>
-                    </span>
-                    <span class="param-val" id="val-cog-mode" style="font-size: 10.5px; font-weight: 800; color: #059669;">已开启</span>
+              <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
+                <div class="param-meta" style="margin-bottom: 4px;">
+                  <label for="opt-industrial-tolerance" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
+                    <span>🛠️ 装柜工艺公差</span>
+                  </label>
+                </div>
+                <select id="opt-industrial-tolerance" class="styled-select" onchange="setIndustrialTolerancePreset(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; font-weight:600;">
+                  <option value="standard">标准紧贴（默认）</option>
+                  <option value="forklift_bulge">防鼓包 + 叉车顶隙(5cm) + 重箱限高(1.5m)</option>
+                </select>
+              </div>
+
+              <!-- 渐进式披露：底层工程参数默认折叠 -->
+              <details id="ux-advanced-settings">
+                <summary>⚙️ 高级装载与视觉设置（可选）</summary>
+                <div class="ux-advanced-body">
+                  <div class="chip-grid-2 dev-only">
+                    <button class="btn-chip active" id="btn-strat-cluster" onclick="setPackingStrategy('cluster')" title="同品集中（便于清点卸货）">
+                      <span>同品集中（便于清点卸货）</span>
+                    </button>
+                    <button class="btn-chip" id="btn-strat-mec" onclick="setPackingStrategy('mec')" title="紧凑混装（MEC 空间优先）">
+                      <span>紧凑混装（空间优先）</span>
+                    </button>
                   </div>
                   <div class="chip-grid-2">
-                    <button class="btn-chip active" id="btn-cog-bal-on" onclick="setCoGBalancingMode(true)">开启配平（按重分区）</button>
-                    <button class="btn-chip" id="btn-cog-bal-off" onclick="setCoGBalancingMode(false)">关闭（纯空间优先）</button>
+                    <button class="btn-chip active" id="btn-gap-zero" onclick="setGapSpacing(0)">紧密装满（0 间隙）</button>
+                    <button class="btn-chip" id="btn-gap-subtle" onclick="setGapSpacing(0.01)">留缝 1cm（防摩擦）</button>
+                  </div>
+
+                  <!-- CoG Axle Load Balancing Switch -->
+                  <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;">
+                    <div class="param-meta" style="margin-bottom: 4px;">
+                      <span style="font-size: 11px; font-weight: 700; color: #1e293b;">重心配平优化（防前后偏载）</span>
+                      <span class="param-val" id="val-cog-mode" style="font-size: 10.5px; font-weight: 800; color: #059669;">已开启</span>
+                    </div>
+                    <div class="chip-grid-2">
+                      <button class="btn-chip active" id="btn-cog-bal-on" onclick="setCoGBalancingMode(true)">开启配平（按重分区）</button>
+                      <button class="btn-chip" id="btn-cog-bal-off" onclick="setCoGBalancingMode(false)">关闭（纯空间优先）</button>
+                    </div>
+                  </div>
+
+                  <!-- 开门倾覆安全 -->
+                  <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px;">
+                    <div class="param-meta" style="margin-bottom: 4px;">
+                      <span style="font-size: 11px; font-weight: 700; color: #1e293b;">门面安全保护（防开门滑落）</span>
+                      <span class="param-val" id="val-door-open" style="font-size: 10.5px; font-weight: 800; color: #ea580c;">已开启</span>
+                    </div>
+                    <div class="chip-grid-2">
+                      <button class="btn-chip active" id="btn-door-open-on" onclick="setDoorOpenStability(true)">开启（门端降台阶）</button>
+                      <button class="btn-chip" id="btn-door-open-off" onclick="setDoorOpenStability(false)">关闭（允许齐顶）</button>
+                    </div>
+                  </div>
+
+                  <!-- 多方案对比 (Dev Only) -->
+                  <div class="param-row dev-only" style="margin-top: 2px; padding: 6px 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px;">
+                    <div class="param-meta" style="margin-bottom: 4px;">
+                      <span style="font-size: 11px; font-weight: 700; color: #1e293b;">多方案对比（择优评分）</span>
+                      <span class="param-val" id="val-alternatives" style="font-size: 10.5px; font-weight: 800; color: #7c3aed;">2 方案</span>
+                    </div>
+                    <div class="chip-grid-2" style="grid-template-columns: repeat(3, 1fr);">
+                      <button class="btn-chip" id="btn-alt-off" onclick="setAlternativesCount(0)">单方案</button>
+                      <button class="btn-chip active" id="btn-alt-one" onclick="setAlternativesCount(1)">2 方案</button>
+                      <button class="btn-chip" id="btn-alt-two" onclick="setAlternativesCount(2)">3 方案</button>
+                    </div>
                   </div>
                 </div>
-
-                <!-- 开门倾覆安全：门端按"低前脸、高后墙"排布 -->
-                <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 8px;">
-                  <div class="param-meta" style="margin-bottom: 4px;">
-                    <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#ea580c" stroke-width="2.2"><path d="M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5"/></svg>
-                      <span>门面安全保护（防开门滑落）</span>
-                    </span>
-                    <span class="param-val" id="val-door-open" style="font-size: 10.5px; font-weight: 800; color: #ea580c;">已开启</span>
-                  </div>
-                  <div class="chip-grid-2">
-                    <button class="btn-chip active" id="btn-door-open-on" onclick="setDoorOpenStability(true)">开启（门端降台阶）</button>
-                    <button class="btn-chip" id="btn-door-open-off" onclick="setDoorOpenStability(false)">关闭（允许齐顶）</button>
-                  </div>
-                </div>
-
-                <!-- 多方案对比：同一货单额外计算不同约束档位的备选，统一评分后对比 (Dev Only) -->
-                <div class="param-row dev-only" style="margin-top: 2px; padding: 6px 8px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px;">
-                  <div class="param-meta" style="margin-bottom: 4px;">
-                    <span style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px;">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#7c3aed" stroke-width="2.2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="8.5" y="14" width="7" height="7" rx="1"/></svg>
-                      <span>多方案对比（择优评分）</span>
-                    </span>
-                    <span class="param-val" id="val-alternatives" style="font-size: 10.5px; font-weight: 800; color: #7c3aed;">2 方案</span>
-                  </div>
-                  <div class="chip-grid-2" style="grid-template-columns: repeat(3, 1fr);">
-                    <button class="btn-chip" id="btn-alt-off" onclick="setAlternativesCount(0)">单方案</button>
-                    <button class="btn-chip active" id="btn-alt-one" onclick="setAlternativesCount(1)">2 方案</button>
-                    <button class="btn-chip" id="btn-alt-two" onclick="setAlternativesCount(2)">3 方案</button>
-                  </div>
-                </div>
-              </div>
-            </details>
-          </div>
-        </div>
-
-        <!-- 4. Cargo Manifest Presets with Single/Multi-Select Isolation -->
-        <div class="section-card">
-          <div class="section-label">
-            <span>混装货物清单</span>
-            <span class="param-val" id="manifest-sku-count">15 种 SKU</span>
-          </div>
-
-          <div class="chip-grid-2">
-            <button class="btn-chip active" id="btn-pre-production" onclick="loadManifestPreset('production')">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-              <span>真实产线混装单 (15种)</span>
-            </button>
-            <button class="btn-chip" id="btn-pre-standard" onclick="loadManifestPreset('standard')">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-              <span>标准跨境单</span>
-            </button>
-            <button class="btn-chip" id="btn-pre-heavy" onclick="loadManifestPreset('heavy')">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-              <span>重型汽配单</span>
-            </button>
-            <button class="btn-chip" id="btn-pre-pallets" onclick="loadManifestPreset('pallets')">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:4px;"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
-              <span>标准打托单</span>
-            </button>
-          </div>
-
-          <!-- Luxury Manifest Toolbar -->
-          <div class="manifest-toolbar-card">
-            <div class="manifest-tools-row">
-              <div class="manifest-btn-group">
-                <button class="tool-action-btn primary" onclick="openAddSKUModal()">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                  <span>新增 SKU</span>
-                </button>
-                <button class="tool-action-btn" onclick="openEditActiveManifestModal()" title="在表格中批量编辑当前货单全部 SKU">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                  <span>编辑货单</span>
-                </button>
-                <button class="tool-action-btn" onclick="selectAllSKUs(true)">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                  <span>全选</span>
-                </button>
-                <button class="tool-action-btn" onclick="invertManifestSelection()">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-                  <span>反选</span>
-                </button>
-                <button class="tool-action-btn danger-subtle" id="btn-delete-selected-skus" onclick="deleteSelectedSKUs()">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                  <span>删除选中</span>
-                </button>
-                <button class="tool-action-btn danger-solid" onclick="clearManifest()">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
-                  <span>清空货单</span>
-                </button>
-                <button class="tool-action-btn" onclick="selectAllSKUs(false)">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-                  <span>取消选择</span>
-                </button>
-                <button class="tool-action-btn" onclick="copyCurrentSKUData()" title="一键复制当前SKU货单数据JSON，供本地跑测或分享">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                  <span>复制SKU数据</span>
-                </button>
-                <span class="manifest-count-badge" id="manifest-selection-count">已选 0 / 0</span>
-              </div>
-              <div style="display:flex; align-items:center; gap:5px; margin-left:auto;">
-                <span style="font-size:10px; color:var(--slate-500); font-weight:700;">未选模式:</span>
-                <div class="seg-pill-group">
-                  <button class="seg-pill active" id="mode-pill-ghost" onclick="updateUnselectedDisplayMode('ghost')">
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:2px;"><circle cx="12" cy="12" r="10" stroke-dasharray="2 2"/></svg>
-                    <span>幽灵</span>
-                  </button>
-                  <button class="seg-pill" id="mode-pill-hide" onclick="updateUnselectedDisplayMode('hide')">
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="margin-right:2px;"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                    <span>隐藏</span>
-                  </button>
-                </div>
-              </div>
+              </details>
             </div>
           </div>
-
-          <div class="sku-list" id="manifest-list-wrap"></div>
         </div>
+      </div>
+
+      <!-- 底部固定行动栏：不占用上方滚动高度，任何 Tab 下均可一键算柜 -->
+      <div class="left-drawer-footer">
+        <div class="left-footer-meta">
+          <button type="button" class="left-footer-chip" id="left-footer-spec-badge" onclick="switchLeftDrawerTab('container')" title="点击切换柜型或托盘规则">🚛 40HQ · 散箱</button>
+          <div id="calculation-state-note" style="flex:1; text-align:right; color:#64748b; font-size:10px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            准备就绪，点击开始计算
+          </div>
+        </div>
+        <button class="btn-island-action primary" id="btn-run-packing" style="width: 100%; justify-content: center; padding: 9px; font-size: 13px; font-weight: 800;" onclick="runSmartPackingAlgorithm(true)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span>开始计算装柜</span>
+        </button>
       </div>
     </aside>
 
@@ -9146,6 +9144,9 @@
 
       const countEl = document.getElementById('manifest-sku-count');
       const totalUnplaced = activePackingResult?.totalUnplacedCount || 0;
+      if (typeof window.updateLeftDrawerBadges === 'function') {
+        window.updateLeftDrawerBadges();
+      }
       if (countEl) {
         if (activeManifest.length === 0) {
           countEl.innerHTML = '<span style="color:#64748b; font-weight:800;">0 种 SKU • 空货单</span>';
@@ -12344,6 +12345,59 @@
         modal.classList.add('open');
       });
     }
+
+    // 左侧抽屉双页签切换与状态徽章同步（优先最大化货物清单可视高度）
+    window.switchLeftDrawerTab = function(tabName) {
+      const target = tabName === 'container' ? 'container' : 'manifest';
+      const tabManifest = document.getElementById('left-tab-manifest');
+      const tabContainer = document.getElementById('left-tab-container');
+      const paneManifest = document.getElementById('left-pane-manifest');
+      const paneContainer = document.getElementById('left-pane-container');
+      if (tabManifest) {
+        tabManifest.classList.toggle('is-active', target === 'manifest');
+        tabManifest.setAttribute('aria-selected', target === 'manifest' ? 'true' : 'false');
+      }
+      if (tabContainer) {
+        tabContainer.classList.toggle('is-active', target === 'container');
+        tabContainer.setAttribute('aria-selected', target === 'container' ? 'true' : 'false');
+      }
+      if (paneManifest) paneManifest.classList.toggle('is-active', target === 'manifest');
+      if (paneContainer) paneContainer.classList.toggle('is-active', target === 'container');
+      const scrollBody = document.getElementById('left-drawer-scroll-body');
+      if (scrollBody) scrollBody.scrollTop = 0;
+      if (typeof window.updateLeftDrawerBadges === 'function') window.updateLeftDrawerBadges();
+    };
+
+    window.updateLeftDrawerBadges = function() {
+      const skuBadge = document.getElementById('left-tab-sku-badge');
+      const specBadge = document.getElementById('left-tab-spec-badge');
+      const footerChip = document.getElementById('left-footer-spec-badge');
+      const skuCount = Array.isArray(activeManifest) ? activeManifest.length : 0;
+      const specCode = (typeof currentType === 'string' && currentType)
+        || (currentSpec && (currentSpec.code || currentSpec.name)) || '40HQ';
+      const palletEl = document.getElementById('opt-pallet-mode');
+      const palletVal = palletEl ? palletEl.value : 'none';
+      const palletLabelMap = {
+        none: '散箱',
+        EUR_EPAL: '欧标托盘',
+        US_GMA: '美标托盘',
+        ISO_1100: '亚太托盘'
+      };
+      const palletText = palletLabelMap[palletVal] || palletVal;
+      if (skuBadge) skuBadge.textContent = String(skuCount);
+      if (specBadge) specBadge.textContent = String(specCode);
+      if (footerChip) footerChip.textContent = `🚛 ${specCode} · ${palletText}`;
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+      ['btn-type-40hq', 'btn-type-40gp', 'btn-type-20gp', 'btn-type-45hq'].forEach(function(id) {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', function() { setTimeout(window.updateLeftDrawerBadges, 0); });
+      });
+      const palletEl = document.getElementById('opt-pallet-mode');
+      if (palletEl) palletEl.addEventListener('change', function() { setTimeout(window.updateLeftDrawerBadges, 0); });
+      setTimeout(window.updateLeftDrawerBadges, 80);
+    });
 
     // 工业级 Excel / PDF 装柜作业指导书一键导出桥接（含未计算 / 结果过期门控）
     window.exportCurrentLoadingReport = async function(format) {

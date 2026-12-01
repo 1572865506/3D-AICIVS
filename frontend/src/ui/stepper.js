@@ -65,10 +65,18 @@
     if (!doc) return;
     if (step === 1) {
       ensureLeftDrawerOpen(doc);
-      scrollLeftSection(doc, 'sec-card-upload');
+      if (typeof root.switchLeftDrawerTab === 'function') {
+        root.switchLeftDrawerTab('manifest');
+      } else {
+        scrollLeftSection(doc, 'sec-card-upload');
+      }
     } else if (step === 2) {
       ensureLeftDrawerOpen(doc);
-      scrollLeftSection(doc, 'sec-card-container');
+      if (typeof root.switchLeftDrawerTab === 'function') {
+        root.switchLeftDrawerTab('container');
+      } else {
+        scrollLeftSection(doc, 'sec-card-container');
+      }
     } else if (step === 3) {
       const drawer = doc.getElementById('left-drawer');
       if (drawer && drawer.style.display !== 'none' && typeof root.toggleLeftDrawer === 'function') {
