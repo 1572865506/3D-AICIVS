@@ -294,6 +294,53 @@
       this.hoverOutlineGroup = null; this.selectionOutline = null;
       this.proxies = []; this.cargoGroup = null;
     }
+
+    /** 轻量非破坏高亮：仅切换实例固/幽灵材质并绘制选中边框，不重建几何体与材质 */
+    highlightBoxes(matchFn) {
+      if (typeof matchFn !== 'function' || !this.proxies.length) {
+        this.clearHighlight();
+        return [];
+      }
+      if (!this._highlightSaved) {
+        this._highlightSaved = new Map();
+        for (let i = 0; i < this.proxies.length; i++) {
+          const p = this.proxies[i];
+          if (p) this._highlightSaved.set(p, p.material);
+        }
+      }
+      const matched = [];
+      this.beginBatch();
+      for (let i = 0; i < this.proxies.length; i++) {
+        const p = this.proxies[i];
+        if (!p || !p.visible) continue;
+        const g = this.groups.get(p.userData._groupKey);
+        const skuMats = p.userData && p.userData.skuMaterials;
+        const solid = (skuMats && skuMats.solidMats) || (g && g.solidMesh && g.solidMesh.material) || p.material;
+        const ghost = (skuMats && skuMats.ghostMats) || (g && g.baseGhostMats) || p.material;
+        if (matchFn(p)) {
+          p.material = solid;
+          matched.push(p);
+        } else {
+          p.material = ghost;
+        }
+      }
+      this.endBatch();
+      this.setSelectionOutlines(matched);
+      return matched;
+    }
+
+    /** 恢复高亮前的原始材质并清除选中边框 */
+    clearHighlight() {
+      if (this._highlightSaved) {
+        this.beginBatch();
+        this._highlightSaved.forEach((mat, p) => {
+          if (p) p.material = mat;
+        });
+        this._highlightSaved = null;
+        this.endBatch();
+      }
+      this.setSelectionOutlines([]);
+    }
   }
 
   return InstancedCargoRenderer;

@@ -2354,8 +2354,11 @@
   <script src="/frontend/src/orderPlannerUI.js"></script>
   <script src="/frontend/src/orderPlanner.js"></script>
   <script src="/frontend/src/workflow/workflowStore.js"></script>
+  <script src="/frontend/src/workflow/verdict.js"></script>
   <script src="/frontend/src/ui/panelManager.js"></script>
   <script src="/frontend/src/ui/stepper.js"></script>
+  <script src="/frontend/src/ui/deliveryCard.js"></script>
+  <script src="/frontend/src/ui/jobProgress.js"></script>
   <script src="/frontend/src/loadingReportExport.js"></script>
   <style>
     body:not(.dev-mode) .dev-only{display:none !important;}
@@ -8489,12 +8492,27 @@
         camera.updateProjectionMatrix();
         controls.update();
       }
+      let deliveryVerdict = null;
+      if (window.DeliveryVerdict && typeof window.DeliveryVerdict.computeVerdict === 'function') {
+        deliveryVerdict = window.DeliveryVerdict.computeVerdict(loadingResult, activeManifest, currentSpec);
+        window.activeDeliveryVerdict = deliveryVerdict;
+      }
       if (window.WorkflowStore && typeof window.WorkflowStore.markComputed === 'function') {
-        const verdictLevel = (metrics && metrics.delivery_gate && metrics.delivery_gate.verdict) || null;
+        const verdictLevel = (deliveryVerdict && deliveryVerdict.level) || (metrics && metrics.delivery_gate && metrics.delivery_gate.verdict) || null;
         window.WorkflowStore.markComputed({
           verdictLevel,
           totalCount: loadingResult.cargo.length,
           utilization: utilization.toFixed(2),
+        });
+      }
+      if (deliveryVerdict && window.DeliveryCard && typeof window.DeliveryCard.render === 'function') {
+        window.DeliveryCard.render(deliveryVerdict, {
+          onFocusIssue: (issue) => window.focusDeliveryIssue && window.focusDeliveryIssue(issue),
+          onClearFocus: () => window.clearDeliveryIssueFocus && window.clearDeliveryIssueFocus(),
+          onExport: () => {
+            if (typeof window.openExportDeliveryMenu === 'function') window.openExportDeliveryMenu(true);
+            else if (typeof window.exportCurrentLoadingReport === 'function') window.exportCurrentLoadingReport('excel');
+          },
         });
       }
       return true;
@@ -8593,6 +8611,26 @@
     function createPackingProgress() {
       const runId = ++__packingProgressRunId;
       document.getElementById('packing-progress-overlay')?.remove();
+
+      if (window.JobProgressUI && typeof window.JobProgressUI.start === 'function') {
+        const t0 = Date.now();
+        window.JobProgressUI.start({
+          stage: 1,
+          note: '正在准备…',
+          onCancel: () => { if (typeof window.abortPackingCalculation === 'function') window.abortPackingCalculation(); },
+        });
+        const isCurrent = () => runId === __packingProgressRunId;
+        return {
+          isCurrent,
+          elapsedSec: () => (Date.now() - t0) / 1000,
+          step(idx, note) { if (isCurrent()) window.JobProgressUI.setStage(idx, note); },
+          note(text) { if (isCurrent()) window.JobProgressUI.setNote(text); },
+          finish(ok, summary, holdMs) {
+            if (!isCurrent()) return;
+            window.JobProgressUI.finish({ ok: Boolean(ok), summary: summary || '', holdMs });
+          },
+        };
+      }
 
       const overlay = document.createElement('div');
       overlay.id = 'packing-progress-overlay';
@@ -12503,7 +12541,85 @@
           menu.classList.remove('open');
         }
       });
+
+      document.addEventListener('keydown', function(e) {
+        if (!e || e.key !== 'Escape') return;
+        const tag = String((e.target && e.target.tagName) || '').toUpperCase();
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (window.__deliveryIssueHighlightActive && typeof window.clearDeliveryIssueFocus === 'function') {
+          window.clearDeliveryIssueFocus();
+        }
+      });
     }
+
+    // UX P1: 交付体检问题项飞镜对焦与高亮定位
+    window.__deliveryIssueHighlightActive = false;
+    function smoothFocusCameraOn(targetLook, offsetVec) {
+      if (!camera || !controls || typeof THREE === 'undefined') return;
+      const startPos = camera.position.clone();
+      const startLook = controls.target.clone();
+      const desiredOffset = offsetVec || new THREE.Vector3(-6.5, 4.2, 6.5);
+      const targetPos = targetLook.clone().add(desiredOffset);
+      const duration = 520;
+      const startTime = performance.now();
+      const token = ++cameraTransitionToken;
+      function tick(now) {
+        if (token !== cameraTransitionToken) return;
+        const p = Math.min((now - startTime) / duration, 1);
+        const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        camera.position.lerpVectors(startPos, targetPos, ease);
+        controls.target.lerpVectors(startLook, targetLook, ease);
+        controls.update();
+        isCameraDirty = true;
+        if (p < 1) requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    window.clearDeliveryIssueFocus = function() {
+      window.__deliveryIssueHighlightActive = false;
+      if (instancedCargoRenderer && typeof instancedCargoRenderer.clearHighlight === 'function') {
+        instancedCargoRenderer.clearHighlight();
+      }
+      if (window.DeliveryCard && typeof window.DeliveryCard.clearHighlightState === 'function') {
+        window.DeliveryCard.clearHighlightState();
+      }
+      isCameraDirty = true;
+    };
+
+    window.focusDeliveryIssue = function(issue) {
+      if (!issue || typeof issue !== 'object') return;
+      const L = Number((currentSpec && currentSpec.intL) || 12.032);
+      const H = Number((currentSpec && currentSpec.intH) || 2.698);
+      const W = Number((currentSpec && currentSpec.intW) || 2.352);
+      let matched = [];
+      if (instancedCargoRenderer && typeof instancedCargoRenderer.highlightBoxes === 'function') {
+        if (issue.skuId) {
+          matched = instancedCargoRenderer.highlightBoxes(p => p && p.userData && p.userData.sku === issue.skuId);
+          window.__deliveryIssueHighlightActive = true;
+        } else if (issue.focusPoint && issue.focusPoint.kind === 'door') {
+          const doorStart = Math.max(0, L - 1.5);
+          matched = instancedCargoRenderer.highlightBoxes(p => p && p.userData && Number(p.userData.rawX || 0) >= doorStart);
+          window.__deliveryIssueHighlightActive = true;
+        } else {
+          instancedCargoRenderer.clearHighlight();
+          window.__deliveryIssueHighlightActive = false;
+        }
+      }
+      if (typeof THREE === 'undefined') return;
+      let targetLook = new THREE.Vector3(0, H * 0.5, 0);
+      if (matched.length > 0) {
+        const sum = new THREE.Vector3();
+        matched.forEach(p => { if (p && p.position) sum.add(p.position); });
+        targetLook = sum.divideScalar(matched.length);
+        targetLook.y += H * 0.5;
+      } else if (issue.focusPoint && issue.focusPoint.kind === 'door') {
+        targetLook = new THREE.Vector3(-L * 0.45, H * 0.5, 0);
+      } else if (issue.focusPoint && Number.isFinite(issue.focusPoint.x)) {
+        targetLook = new THREE.Vector3(L / 2 - issue.focusPoint.x, issue.focusPoint.z, -W / 2 + issue.focusPoint.y);
+      }
+      smoothFocusCameraOn(targetLook);
+    };
 
     function startApp() {
       if (typeof THREE === 'undefined' || typeof THREE.OrbitControls === 'undefined') {

@@ -1,0 +1,139 @@
+/**
+ * jobProgress.js
+ * 非阻塞式顶部胶囊装柜进度条（无全屏遮罩，计算期间 3D 视口可正常旋转缩放）。
+ * 挂载 window.JobProgressUI，展示阶段文案（预检 → 装柜计算 → 安全校验）、计时器与取消按钮。
+ */
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.JobProgressUI = api;
+})(typeof window !== 'undefined' ? window : globalThis, function (root) {
+  'use strict';
+
+  const STYLE_ID = 'ux-job-progress-style';
+  const BAR_ID = 'ux-job-progress-pill';
+  const STAGES = [{ idx: 1, label: '预检' }, { idx: 2, label: '装柜计算' }, { idx: 3, label: '安全校验' }];
+  const CSS = `
+    #${BAR_ID}{position:fixed;top:68px;left:50%;transform:translateX(-50%);z-index:160;display:none;align-items:center;gap:10px;padding:7px 14px;border-radius:999px;background:rgba(15,23,42,0.92);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);box-shadow:0 10px 26px rgba(15,23,42,0.28);backdrop-filter:blur(8px);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:12px;pointer-events:auto;max-width:calc(100vw - 32px);}
+    #${BAR_ID}.visible{display:inline-flex;} #${BAR_ID}.done .jp-spinner{display:none;}
+    .jp-spinner{width:13px;height:13px;border-radius:50%;border:2px solid rgba(148,163,184,0.35);border-top-color:#38bdf8;animation:jpSpin .75s linear infinite;flex:0 0 13px;}
+    .jp-stages{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
+    .jp-stage{color:#94a3b8;font-weight:600;} .jp-stage.active{color:#38bdf8;font-weight:800;} .jp-stage.done{color:#34d399;}
+    .jp-sep{color:#475569;font-size:11px;}
+    .jp-note{color:#cbd5e1;font-size:11px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .jp-elapsed{color:#e2e8f0;font-variant-numeric:tabular-nums;font-weight:700;font-size:11px;min-width:34px;text-align:right;}
+    .jp-cancel{border:1px solid rgba(248,113,113,0.5);background:rgba(239,68,68,0.16);color:#fecaca;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;}
+    .jp-cancel:hover{background:rgba(239,68,68,0.32);color:#fff;}
+    @keyframes jpSpin{to{transform:rotate(360deg);}}
+  `;
+
+  function createJobProgressUI(win) {
+    const doc = win && win.document;
+    let el = null, timer = null, hideTimer = null, startTs = 0, running = false, cancelCb = null;
+
+    function ensureEl() {
+      if (!doc || !doc.body) return null;
+      if (doc.head && !doc.getElementById(STYLE_ID)) {
+        const st = doc.createElement('style');
+        st.id = STYLE_ID;
+        st.textContent = CSS;
+        doc.head.appendChild(st);
+      }
+      if (!el) {
+        el = doc.getElementById(BAR_ID);
+        if (!el) {
+          el = doc.createElement('div');
+          el.id = BAR_ID;
+          el.setAttribute('role', 'status');
+          el.setAttribute('aria-live', 'polite');
+          el.innerHTML =
+            '<span class="jp-spinner"></span>' +
+            '<span class="jp-stages">' + STAGES.map((s, i) =>
+              '<span class="jp-stage" data-jp-stage="' + s.idx + '">' + s.label + '</span>' +
+              (i < STAGES.length - 1 ? '<span class="jp-sep">→</span>' : '')
+            ).join('') + '</span>' +
+            '<span class="jp-note"></span><span class="jp-elapsed">0.0s</span>' +
+            '<button type="button" class="jp-cancel" data-jp-cancel="1">取消</button>';
+          doc.body.appendChild(el);
+          const btn = el.querySelector('[data-jp-cancel]');
+          if (btn) btn.addEventListener('click', function () {
+            const fn = cancelCb;
+            finish({ ok: false, summary: '已取消', holdMs: 250 });
+            if (typeof fn === 'function') fn();
+          });
+        }
+      }
+      return el;
+    }
+
+    function applyStage(idx, note) {
+      const stage = Math.max(1, Math.min(3, Number(idx) || 1));
+      if (!el) return;
+      const nodes = el.querySelectorAll('.jp-stage');
+      for (let i = 0; i < nodes.length; i++) {
+        const sIdx = Number(nodes[i].getAttribute('data-jp-stage'));
+        nodes[i].classList.toggle('active', sIdx === stage);
+        nodes[i].classList.toggle('done', sIdx < stage);
+      }
+      if (note !== undefined) { const n = el.querySelector('.jp-note'); if (n) n.textContent = String(note || ''); }
+    }
+
+    function elapsedSec() { return startTs > 0 ? (Date.now() - startTs) / 1000 : 0; }
+
+    function start(opts) {
+      const o = (opts && typeof opts === 'object') ? opts : {};
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      if (timer) { clearInterval(timer); timer = null; }
+      running = true;
+      startTs = Date.now();
+      cancelCb = typeof o.onCancel === 'function' ? o.onCancel : null;
+      const node = ensureEl();
+      if (node) {
+        node.classList.add('visible');
+        node.classList.remove('done');
+        const btn = node.querySelector('[data-jp-cancel]');
+        if (btn) btn.style.display = '';
+        const elap = node.querySelector('.jp-elapsed');
+        if (elap) elap.textContent = '0.0s';
+        applyStage(o.stage || 1, o.note || '');
+        timer = setInterval(function () { if (running && elap) elap.textContent = elapsedSec().toFixed(1) + 's'; }, 100);
+      }
+      return { elapsedSec };
+    }
+
+    function setStage(stageOrIdx, note) {
+      if (!running) return;
+      const idx = typeof stageOrIdx === 'number' ? stageOrIdx : (stageOrIdx === 'solving' ? 2 : (stageOrIdx === 'validating' ? 3 : 1));
+      applyStage(idx, note);
+    }
+
+    function setNote(text) {
+      if (!running || !el) return;
+      const n = el.querySelector('.jp-note');
+      if (n) n.textContent = String(text || '');
+    }
+
+    function finish(opts) {
+      const o = (opts && typeof opts === 'object') ? opts : {};
+      running = false;
+      cancelCb = null;
+      if (timer) { clearInterval(timer); timer = null; }
+      if (!el) return;
+      el.classList.add('done');
+      const btn = el.querySelector('[data-jp-cancel]');
+      if (btn) btn.style.display = 'none';
+      if (o.ok) {
+        const nodes = el.querySelectorAll('.jp-stage');
+        for (let i = 0; i < nodes.length; i++) { nodes[i].classList.add('done'); nodes[i].classList.remove('active'); }
+      }
+      if (o.summary) { const n = el.querySelector('.jp-note'); if (n) n.textContent = String(o.summary); }
+      const holdMs = o.holdMs !== undefined ? Number(o.holdMs) : (o.ok ? 1200 : 300);
+      if (holdMs <= 0) el.classList.remove('visible');
+      else hideTimer = setTimeout(function () { if (el && !running) el.classList.remove('visible'); }, holdMs);
+    }
+
+    return { start, setStage, setNote, finish, elapsedSec, isRunning: () => running, createJobProgressUI };
+  }
+
+  return createJobProgressUI(root);
+});
