@@ -197,6 +197,28 @@ def _build_palletized_solver_solution(pallet_res, container_spec, allow_double_s
     }
     return solution, palletization_meta
 
+
+def _build_v2_engine_solver_solution(engine_plan, container_spec, cargo_skus):
+    """将 Opus 5.5 通用泛化引擎 (v2/auto) 的 EnginePlan 包装为标准 SolverSolution。"""
+    from backend.solver_v2.solver.baseline_solver import SolverSolution, SolverTelemetry
+    from backend.solver_v2.validation.independent_validator import IndependentGlobalValidator
+
+    placements = list(engine_plan.raw_placements)
+    val_res = IndependentGlobalValidator.validate(container_spec, placements, list(cargo_skus))
+    telemetry = SolverTelemetry()
+    telemetry.solver_time_ms = round(float(engine_plan.runtime_s) * 1000.0, 2)
+    return SolverSolution(
+        status=str(engine_plan.status),
+        container=container_spec,
+        placements=placements,
+        placed_count=len(placements),
+        unplaced_count=int(engine_plan.score.unplaced_count),
+        volume_utilization_pct=float(engine_plan.score.volume_utilization_pct),
+        total_weight_kg=float(engine_plan.score.total_weight_kg),
+        validation_result=val_res,
+        telemetry=telemetry,
+    )
+
 def _shadow_plan_ranker(plans: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """P1 影子排序：只读候选 meta，返回模型推荐；默认关闭，不改变交付方案。
 
@@ -1195,9 +1217,11 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 DEFAULT_LOADING_API.begin_progress(
                     job_id, sum(c.quantity.required for c in cargo_skus))
 
+                _algo_mode = str(body.get('algorithmMode') or body.get('algorithm_mode') or 'unified').strip().lower()
                 _prov = {
-                    'solver': 'UnifiedSolver', 'profile': 'STRICT_A',
-                    'algorithmMode': 'unified', 'policy': _policy,
+                    'solver': f'GeneralEngine({ _algo_mode })' if _algo_mode in ('v2', 'auto') else 'UnifiedSolver',
+                    'profile': 'STRICT_A',
+                    'algorithmMode': _algo_mode, 'policy': _policy,
                     'scenario': _scenario.get('scenario'), 'mode': mode_str,
                     'timeBudgetSec': time_budget,
                     'container': {'L': container_spec.Lx, 'W': container_spec.Ly, 'H': container_spec.Lz},
@@ -1227,6 +1251,17 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                             solution, _palletization_meta = _build_palletized_solver_solution(
                                 pallet_res, container_spec, _pallet_double_stack,
                             )
+                        elif _algo_mode in ('v2', 'auto'):
+                            from backend.solver_v2.engine.adapter import solve_with_engine
+                            _eng_plan = solve_with_engine(
+                                container_spec,
+                                cargo_skus,
+                                engine=_algo_mode,
+                                budget_s=time_budget,
+                                seed=seed,
+                                options=_solve_options,
+                            )
+                            solution = _build_v2_engine_solver_solution(_eng_plan, container_spec, cargo_skus)
                         else:
                             solver = UnifiedSolver(container_spec)
                             _solve_options['progress_callback'] = (
@@ -1429,6 +1464,17 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                             solution, _palletization_meta = _build_palletized_solver_solution(
                                 _pallet_res, container_spec, _pallet_double_stack,
                             )
+                        elif _algo_mode in ('v2', 'auto'):
+                            from backend.solver_v2.engine.adapter import solve_with_engine
+                            _eng_plan = solve_with_engine(
+                                container_spec,
+                                cargo_skus,
+                                engine=_algo_mode,
+                                budget_s=time_budget,
+                                seed=seed,
+                                options=_solve_options,
+                            )
+                            solution = _build_v2_engine_solver_solution(_eng_plan, container_spec, cargo_skus)
                         else:
                             solution = solver.solve(
                                 cargo_skus, mode=mode_str, seed=seed, time_budget=time_budget,
