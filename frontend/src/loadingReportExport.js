@@ -110,8 +110,55 @@
     }
   }
 
+  function checkExportGate(solutionPayload, options) {
+    const opts = options || {};
+    if (opts.bypassGate) return { ok: true, stale: false, code: 'OK' };
+    const placements = solutionPayload && Array.isArray(solutionPayload.placements)
+      ? solutionPayload.placements
+      : [];
+    const store = root.WorkflowStore;
+    const wfState = store && typeof store.getState === 'function' ? store.getState() : null;
+    if (!placements.length || (wfState && wfState.hasResult === false && !opts.allowWithoutWorkflowResult)) {
+      return {
+        ok: false,
+        stale: false,
+        code: 'NO_RESULT',
+        message: '请先完成装柜计算后再导出交付文档',
+      };
+    }
+    if (wfState && wfState.hasResult && wfState.resultStale && !opts.allowStale) {
+      return {
+        ok: false,
+        stale: true,
+        code: 'RESULT_STALE',
+        message: '货单或配置已修改，当前装柜结果已过期，建议先重新计算',
+      };
+    }
+    return { ok: true, stale: Boolean(wfState && wfState.resultStale), code: 'OK' };
+  }
+
   async function requestExport(endpoint, ext, solutionPayload, options) {
     const opts = options || {};
+    const gate = checkExportGate(solutionPayload, opts);
+    if (!gate.ok) {
+      if (gate.code === 'RESULT_STALE' && typeof opts.onStaleConfirm === 'function') {
+        const decision = await opts.onStaleConfirm(gate);
+        if (decision !== 'export') {
+          const err = new Error(gate.message);
+          err.code = decision === 'recompute' ? 'RESULT_STALE_RECOMPUTE' : 'RESULT_STALE';
+          throw err;
+        }
+      } else {
+        if (typeof opts.onBlocked === 'function') {
+          opts.onBlocked(gate);
+        } else if (typeof root.showToast === 'function') {
+          root.showToast(gate.message, 'warning', '导出门控');
+        }
+        const err = new Error(gate.message);
+        err.code = gate.code;
+        throw err;
+      }
+    }
     const locale = getLocale(opts);
     const body = Object.assign({}, solutionPayload || {}, { locale });
     const fetchFn = opts.fetch || root.fetch;
@@ -173,5 +220,5 @@
     return requestExport('/api/v1/export/pdf', 'pdf', solutionPayload, options);
   }
 
-  return { exportExcel, exportPdf };
+  return { exportExcel, exportPdf, checkExportGate };
 });
