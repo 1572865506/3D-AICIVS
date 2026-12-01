@@ -1,29 +1,29 @@
 """
-通用 3D 装柜构造与确定性束搜索内核（P2）。
+通用 3D 装柜构造与 Anytime 迭代加宽束搜索主内核（R2/R3/R4）。
 
 用途：
-- 基于 EMSSet + gen_blocks + score_state + router + LNS 实现完全通用的 3D 装柜内核；
+- 整合 EMSSet + R3 约束内生复合块 + R4 地板优先 2D 分解 + R2 迭代加宽束搜索 + LNS；
 - 实时硬约束预检门禁：碰撞、越界、支撑 >= 0.70、承重/同 SKU 层数、落地、严格竖放、
-  重不压轻、顶空净高、人工举高、隔离净距、抗倾覆安全因子、多站 unload_stop LIFO 门禁；
-- 硬性清零弹性倒挂：只要存在可放置刚性 SKU，严格禁止放入弹性件；
-- 100% 确定性：由固定最大步数/扩展节点数主导并显式消费 seed，墙钟仅作极端兜底。
+  重不压轻、顶空净高、人工举高、隔离净距、抗倾覆安全因子、多站 LIFO 及动态门区边界；
+- 硬性清零弹性倒挂：只要存在可放置刚性 SKU，严格禁止放入弹性件；同 seed 100% 确定。
 
 输入/输出：
 - 输入：ContainerSpec, Sequence[CargoSKU], budget_s, seed, options
 - 输出：List[Placement]（0 硬约束违规、同 seed 100% 确定）
 
 被谁调用：
-- backend/solver_v2/engine/adapter.py、lns.py、tests/test_p1_v2_engine.py、tests/test_p2_lns_router.py
+- backend/solver_v2/engine/adapter.py、id_beam.py、floor_first.py、lns.py 及测试套件
 """
 from dataclasses import dataclass
 import math, random, time
 from typing import Dict, List, Optional, Sequence, Tuple
-from backend.solver_v2.domain.models import CargoClass, CargoSKU, ContainerSpec, PackingRole, Placement, Point3D, ZoneType
+from backend.solver_v2.domain.models import CargoClass, CargoSKU, ContainerSpec, PackingRole, Placement, PlacementContext, Point3D, ZoneType
 from backend.solver_v2.engine.blocks import CandidateBlock, gen_blocks
 from backend.solver_v2.engine.constraints import validate_plan_hard_constraints
 from backend.solver_v2.engine.ems import EMS, EMSSet
 from backend.solver_v2.engine.objective import score_state
 from backend.solver_v2.engine.router import RoutePlan, route_solver_config
+
 _TOL, _Z_TOL, _BUCKET_W = 1e-4, 0.015, 1.0
 
 
@@ -37,6 +37,30 @@ class _BoxMeta:
     layer_idx: int; top_load: float
     seg_tag: Optional[str]; incompat: Tuple[str, ...]; min_sep: float
     unload_stop: Optional[int] = None
+
+
+def _compute_safe_door_depth(container: ContainerSpec, sku_map: Dict[str, CargoSKU]) -> float:
+    """按门封 SKU 合法朝向几何计算保守安全封门深度（对齐独立验证器，零冻结模块依赖）。"""
+    door_skus = [s for s in sku_map.values() if int(s.quantity.required) > 0 and (s.target_zone == ZoneType.DOOR or PackingRole.DOOR_SEAL in s.packing_roles)]
+    if not door_skus:
+        return float(container.door_zone_length_m)
+    cs_area, max_res_depth = max(float(container.Ly) * float(container.Lz), 1e-6), 0.0
+    for s in door_skus:
+        qty = int(s.quantity.required)
+        oris = s.orientation_policy.get_legal_orientations(s.box, PlacementContext.DOOR_SEAL) or s.orientation_policy.get_legal_orientations(s.box, PlacementContext.MAIN_WALL)
+        if oris:
+            best_o = min(oris, key=lambda o: o.dx)
+            unit_depth, face_area = float(best_o.dx), max(float(best_o.dy) * float(best_o.dz), 1e-6)
+        else:
+            unit_depth, face_area = min(float(s.box.x), float(s.box.y)), max(float(s.box.y) * float(s.box.z), 1e-6)
+        layer_cap = max(1, int(cs_area // face_area))
+        target_share = max(1, layer_cap // max(1, len(door_skus)))
+        res_qty = min(qty, max(target_share, min(qty, 2 * target_share)))
+        if qty > 10 and res_qty >= qty:
+            res_qty = max(target_share, int(qty * 0.4))
+        max_res_depth = max(max_res_depth, math.ceil(res_qty / layer_cap) * unit_depth)
+    min_depth = min(float(container.Lx) * 0.25, max(0.20, max_res_depth * 0.7))
+    return min(float(container.door_zone_length_m), min_depth + 0.03)
 
 
 def _lifo_ok(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, s_c: int, m: _BoxMeta) -> bool:
@@ -56,22 +80,22 @@ def _lifo_ok(x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, s
 
 
 class PlacementState:
-    """可克隆增量装柜状态（含 X 轴分桶空间索引、多站索引与已放计数）。"""
+    """可克隆增量装柜状态（含 X 轴分桶空间索引、多站索引、动态门区边界与已放计数）。"""
 
     __slots__ = ("container", "sku_map", "ems", "remaining", "placed_counts", "placements", "metas", "buckets", "stop_indices", "weight", "eff_lz", "has_door_skus", "has_multistop", "door_start")
 
-    def __init__(self, container: ContainerSpec, sku_map: Dict[str, CargoSKU], remaining: Dict[str, int], ems: Optional[EMSSet] = None) -> None:
+    def __init__(self, container: ContainerSpec, sku_map: Dict[str, CargoSKU], remaining: Dict[str, int], ems: Optional[EMSSet] = None, *, _door_start: Optional[float] = None) -> None:
         self.container, self.sku_map = container, sku_map
         self.eff_lz = max(0.0, container.Lz - float(container.top_forklift_clearance_m))
-        self.door_start = float(container.Lx - container.door_zone_length_m)
         self.has_door_skus = any(s.target_zone == ZoneType.DOOR or PackingRole.DOOR_SEAL in s.packing_roles for s in sku_map.values())
+        self.door_start = float(_door_start) if _door_start is not None else max(0.0, float(container.Lx) - _compute_safe_door_depth(container, sku_map))
         self.has_multistop = len({int(s.unload_stop) for s in sku_map.values() if s.unload_stop is not None}) >= 2
         self.ems = ems if ems is not None else EMSSet(container.Lx, container.Ly, self.eff_lz)
         self.remaining, self.placed_counts = dict(remaining), {sid: 0 for sid in sku_map}
         self.placements, self.metas, self.buckets, self.stop_indices, self.weight = [], [], {}, [], 0.0
 
     def clone(self) -> "PlacementState":
-        st = PlacementState(self.container, self.sku_map, self.remaining, ems=self.ems.clone())
+        st = PlacementState(self.container, self.sku_map, self.remaining, ems=self.ems.clone(), _door_start=self.door_start)
         st.placed_counts, st.placements = dict(self.placed_counts), list(self.placements)
         st.metas = [_BoxMeta(*m.__dict__.values()) for m in self.metas]
         st.buckets, st.stop_indices, st.weight = {k: list(v) for k, v in self.buckets.items()}, list(self.stop_indices), self.weight
@@ -87,8 +111,7 @@ class PlacementState:
 
     def _add_meta(self, m: _BoxMeta) -> None:
         idx = len(self.metas); self.metas.append(m)
-        if m.unload_stop is not None:
-            self.stop_indices.append(idx)
+        if m.unload_stop is not None: self.stop_indices.append(idx)
         for b in range(int(math.floor(m.x0 / _BUCKET_W)), int(math.floor(m.x1 / _BUCKET_W)) + 1):
             self.buckets.setdefault(b, []).append(idx)
 
@@ -120,59 +143,44 @@ class PlacementState:
             sku, ori = self.sku_map[item.sku_id], item.orientation
             x0, y0, z0 = bx0 + item.local_x, by0 + item.local_y, bz0 + item.local_z
             x1, y1, z1 = x0 + ori.dx, y0 + ori.dy, z0 + ori.dz
-            if x0 < -_TOL or y0 < -_TOL or z0 < -_TOL or x1 > c.Lx + _TOL or y1 > c.Ly + _TOL or z1 > self.eff_lz + _TOL:
-                return False
+            if x0 < -_TOL or y0 < -_TOL or z0 < -_TOL or x1 > c.Lx + _TOL or y1 > c.Ly + _TOL or z1 > self.eff_lz + _TOL: return False
             op, stk = sku.orientation_policy, sku.stacking_policy
-            if (op.allow_upright and not op.allow_flat and not op.allow_side and not ori.is_upright) or (z0 > 1e-3 and (stk.must_be_on_floor or sku.target_zone == ZoneType.FLOOR_ONLY)):
-                return False
+            if (op.allow_upright and not op.allow_flat and not op.allow_side and not ori.is_upright) or (z0 > 1e-3 and (stk.must_be_on_floor or sku.target_zone == ZoneType.FLOOR_ONLY)): return False
             zp = sku.cargo_profile.zone_policy if sku.cargo_profile else None
-            if zp and ((ZoneType.DOOR in zp.forbidden and x1 > self.door_start + _TOL) or (ZoneType.REAR in zp.forbidden and x0 <= c.rear_zone_length_m + _TOL)):
-                return False
-            if self.has_door_skus and x1 > self.door_start + _TOL and sku.target_zone != ZoneType.DOOR and PackingRole.DOOR_SEAL not in sku.packing_roles and (zp is None or (ZoneType.DOOR not in zp.allowed and ZoneType.DOOR not in zp.preferred)):
-                return False
+            if zp and ((ZoneType.DOOR in zp.forbidden and x1 > self.door_start + _TOL) or (ZoneType.REAR in zp.forbidden and x0 <= c.rear_zone_length_m + _TOL)): return False
+            if self.has_door_skus and x1 > self.door_start + _TOL and sku.target_zone != ZoneType.DOOR and PackingRole.DOOR_SEAL not in sku.packing_roles and (zp is None or (ZoneType.DOOR not in zp.allowed and ZoneType.DOOR not in zp.preferred)): return False
             hp = sku.cargo_profile.handling_policy if sku.cargo_profile else None
-            if hp and hp.max_manual_lift_z_m is not None and z0 > hp.max_manual_lift_z_m + _TOL:
-                return False
+            if hp and hp.max_manual_lift_z_m is not None and z0 > hp.max_manual_lift_z_m + _TOL: return False
             seg, inc, msep = (hp.segregation_tag, hp.incompatible_tags, hp.min_separation_m) if hp else (None, (), 0.0)
             s_c = int(sku.unload_stop) if sku.unload_stop is not None else None
-            if self.has_multistop and s_c is not None:
-                if any(not _lifo_ok(x0, y0, z0, x1, y1, z1, s_c, self.metas[idx]) for idx in self.stop_indices) or any(not _lifo_ok(x0, y0, z0, x1, y1, z1, s_c, sm) for sm in staged_m):
-                    return False
+            if self.has_multistop and s_c is not None and (any(not _lifo_ok(x0, y0, z0, x1, y1, z1, s_c, self.metas[idx]) for idx in self.stop_indices) or any(not _lifo_ok(x0, y0, z0, x1, y1, z1, s_c, sm) for sm in staged_m)): return False
 
             sup_area, same_bl, supporters, area = 0.0, 0, [], max(ori.dx * ori.dy, 1e-9)
 
             def _chk(m: _BoxMeta, is_st: bool, ref: int) -> bool:
                 nonlocal sup_area, same_bl
-                if x0 < m.x1 - _TOL and x1 > m.x0 + _TOL and y0 < m.y1 - _TOL and y1 > m.y0 + _TOL and z0 < m.z1 - _TOL and z1 > m.z0 + _TOL:
-                    return False
+                if x0 < m.x1 - _TOL and x1 > m.x0 + _TOL and y0 < m.y1 - _TOL and y1 > m.y0 + _TOL and z0 < m.z1 - _TOL and z1 > m.z0 + _TOL: return False
                 if (seg and seg in m.incompat) or (m.seg_tag and m.seg_tag in inc):
                     gx, gy, gz = max(0.0, m.x0 - x1, x0 - m.x1), max(0.0, m.y0 - y1, y0 - m.y1), max(0.0, m.z0 - z1, z0 - m.z1)
-                    if math.sqrt(gx * gx + gy * gy + gz * gz) < max(msep, m.min_sep) - _TOL:
-                        return False
+                    if math.sqrt(gx * gx + gy * gy + gz * gz) < max(msep, m.min_sep) - _TOL: return False
                 if z0 > 1e-3 and abs(z0 - m.z1) <= _Z_TOL:
                     ox, oy = min(x1, m.x1) - max(x0, m.x0), min(y1, m.y1) - max(y0, m.y0)
                     if ox > 1e-4 and oy > 1e-4:
-                        if not m.allow_top or (m.is_fragile and (sku.cargo_class == CargoClass.HEAVY or sku.weight_kg > m.weight * 1.4)):
-                            return False
-                        if sku.weight_kg >= 12.0 and m.weight > 1e-6 and sku.weight_kg > m.weight * 1.4:
-                            return False
+                        if not m.allow_top or (m.is_fragile and (sku.cargo_class == CargoClass.HEAVY or sku.weight_kg > m.weight * 1.4)): return False
+                        if sku.weight_kg >= 12.0 and m.weight > 1e-6 and sku.weight_kg > m.weight * 1.4: return False
                         sup_area += ox * oy
-                        if m.sku_id == sku.sku_id:
-                            same_bl = max(same_bl, m.layer_idx)
+                        if m.sku_id == sku.sku_id: same_bl = max(same_bl, m.layer_idx)
                         supporters.append((is_st, ref, ox * oy, m))
                 return True
 
             pad = max(msep, 0.05) if (seg or inc) else 0.0
-            if any(not _chk(self.metas[idx], False, idx) for idx in self._query(x0, x1, pad=pad)) or any(not _chk(sm, True, s_idx) for s_idx, sm in enumerate(staged_m)):
-                return False
+            if any(not _chk(self.metas[idx], False, idx) for idx in self._query(x0, x1, pad=pad)) or any(not _chk(sm, True, s_idx) for s_idx, sm in enumerate(staged_m)): return False
 
             layer_idx = 1
             if z0 > 1e-3:
-                if sup_area / area < max(0.70, float(stk.min_support_ratio)) - 1e-4:
-                    return False
+                if sup_area / area < max(0.70, float(stk.min_support_ratio)) - 1e-4: return False
                 layer_idx = same_bl + 1
-                if stk.max_stack_layers is not None and layer_idx > stk.max_stack_layers:
-                    return False
+                if stk.max_stack_layers is not None and layer_idx > stk.max_stack_layers: return False
                 for is_st, ref, ov, m in supporters:
                     share = sku.weight_kg * (ov / max(sup_area, 1e-9))
                     tgt = st_d if is_st else load_d
@@ -195,11 +203,12 @@ class PlacementState:
         for sid, cnt in block.sku_counts:
             self.remaining[sid] -= cnt; self.placed_counts[sid] = self.placed_counts.get(sid, 0) + cnt
         md = self.min_rem_dim()
-        boxes = [EMS(bx0, by0, bz0, bx0 + block.dx, by0 + block.dy, bz0 + block.dz)] if not block.is_composite else [EMS(m.x0, m.y0, m.z0, m.x1, m.y1, m.z1) for m in staged_m]
+        boxes = [EMS(bx0 + s[0], by0 + s[1], bz0 + s[2], bx0 + s[3], by0 + s[4], bz0 + s[5]) for s in block.sub_boxes] if block.sub_boxes else [EMS(bx0, by0, bz0, bx0 + block.dx, by0 + block.dy, bz0 + block.dz)]
         for b in boxes: self.ems.place(b, min_dim=md)
         return True
 
 _PlacementState = PlacementState
+
 
 def greedy_rollout(
     state: PlacementState, *, ems_strategy: str, rank_mode: str, strict_tipping: bool,
@@ -220,7 +229,7 @@ def greedy_rollout(
         for ems in state.ems.candidates(k=len(state.ems), min_dim=md, strategy=ems_strategy):
             if ems in dead_ems: continue
             tried += 1
-            blocks = gen_blocks(state.remaining, ems, state.container, state.placements, sku_map=state.sku_map, max_blocks=max_blocks, used_weight=state.weight, rank_mode=rank_mode, enable_composite=enable_composite, allow_elastic=allow_el, placed_counts=state.placed_counts)
+            blocks = gen_blocks(state.remaining, ems, state.container, state.placements, sku_map=state.sku_map, max_blocks=max_blocks, used_weight=state.weight, rank_mode=rank_mode, enable_composite=enable_composite, allow_elastic=allow_el, placed_counts=state.placed_counts, strict_tipping=strict_tipping)
             if any(state.try_commit_block(ems, blk, strict_tipping=strict_tipping) for blk in blocks):
                 placed = True; break
             dead_ems.add(ems)
@@ -236,11 +245,14 @@ def solve_v2_construct(
     container: ContainerSpec, cargo_skus: Sequence[CargoSKU], *,
     budget_s: float = 5.0, seed: int = 42, options: Optional[Dict] = None,
 ) -> List[Placement]:
-    """通用 3D 装柜 v2 构造 + 确定性束搜索 + LNS 主入口（0 违规、同 seed 100% 确定）。"""
+    """通用 3D 装柜 v2 主入口：多策略贪心 + R4 地板优先分解 + R2 迭代加宽束搜索 + LNS。"""
+    from backend.solver_v2.engine.floor_first import run_floor_first_candidates
+    from backend.solver_v2.engine.id_beam import run_id_beam_search
     from backend.solver_v2.engine.lns import improve_with_lns
 
-    opts, hard_deadline, rng = dict(options) if options else {}, time.perf_counter() + max(2.0, float(budget_s) * 2.5), random.Random(int(seed))
-    sku_list = list(cargo_skus)
+    opts = dict(options) if options else {}
+    hard_deadline = time.perf_counter() + max(3.5, float(budget_s) * 3.0)
+    rng, sku_list = random.Random(int(seed)), list(cargo_skus)
     sku_map = {s.sku_id: s for s in sku_list}
     init_rem = {s.sku_id: int(s.quantity.required) for s in sku_list if s.quantity.required > 0}
     if not init_rem:
@@ -249,51 +261,39 @@ def solve_v2_construct(
     route: RoutePlan = opts.get("route_plan") or route_solver_config(container, sku_list, budget_s=budget_s)
     weights, candidates = route.weights, []
     strategies = (
-        (route.primary_ems_strategy, route.primary_rank_mode, True, 8, 12, route.enable_composite),
-        ("xzy", "volume", True, 8, 12, route.enable_composite),
-        ("dbl", "volume", True, 8, 12, False),
-        ("dbl", "wall", True, 8, 12, route.enable_composite),
-        ("xzy", "wall", False, 8, 12, False),
+        (route.primary_ems_strategy, route.primary_rank_mode, True, 8, 14, route.enable_composite),
+        ("xzy", "volume", True, 8, 14, route.enable_composite),
+        ("xzy", "volume", True, 10, 16, False),
+        ("dbl", "volume", True, 10, 16, False),
+        ("dbl", "wall", True, 8, 14, route.enable_composite),
+        ("xzy", "wall", True, 8, 14, False),
     )
     for strat, rmode, s_tip, k_ems, k_blk, use_comp in strategies:
         st = PlacementState(container, sku_map, init_rem)
         greedy_rollout(st, ems_strategy=strat, rank_mode=rmode, strict_tipping=s_tip, max_steps=route.rollout_max_steps, hard_deadline=hard_deadline, max_ems_try=k_ems, max_blocks=k_blk, enable_composite=use_comp)
         candidates.append((score_state(container, st.placements, st.remaining, sku_map, st.ems, weights), rng.random(), st))
 
-    beam: List[PlacementState] = [PlacementState(container, sku_map, init_rem)]
-    for _depth in range(route.beam_depth):
-        if time.perf_counter() >= hard_deadline or not beam:
-            break
-        next_pool: List[Tuple[float, float, PlacementState]] = []
-        for node in beam:
-            allow_el = not node.has_rigid_remaining()
-            md = node.min_rem_dim(rigid_only=not allow_el)
-            if md <= 0.0:
-                continue
-            expanded = 0
-            for ems in node.ems.candidates(k=3, min_dim=md, strategy=route.primary_ems_strategy):
-                for blk in gen_blocks(node.remaining, ems, container, node.placements, sku_map=sku_map, max_blocks=8, used_weight=node.weight, rank_mode=route.primary_rank_mode, enable_composite=route.enable_composite, allow_elastic=allow_el, placed_counts=node.placed_counts):
-                    child = node.clone()
-                    if not child.try_commit_block(ems, blk, strict_tipping=True):
-                        continue
-                    roll = child.clone()
-                    greedy_rollout(roll, ems_strategy=route.primary_ems_strategy, rank_mode=route.primary_rank_mode, strict_tipping=True, max_steps=max(60, route.rollout_max_steps // 2), hard_deadline=hard_deadline, max_ems_try=5, max_blocks=10, enable_composite=False)
-                    sc = score_state(container, roll.placements, roll.remaining, sku_map, roll.ems, weights)
-                    candidates.append((sc, rng.random(), roll)); next_pool.append((sc, rng.random(), child))
-                    expanded += 1
-                    if expanded >= route.branch_k:
-                        break
-                if expanded >= route.branch_k:
-                    break
-        if not next_pool:
-            break
-        next_pool.sort(key=lambda x: (x[0], x[1]), reverse=True)
-        beam = [st for _, _, st in next_pool[: route.beam_width]]
+    if getattr(route, "enable_floor_first", True):
+        for ff_st in run_floor_first_candidates(container, sku_map, init_rem, rollout_max_steps=route.rollout_max_steps, hard_deadline=hard_deadline):
+            candidates.append((score_state(container, ff_st.placements, ff_st.remaining, sku_map, ff_st.ems, weights), rng.random(), ff_st))
 
+    candidates = run_id_beam_search(container, sku_map, init_rem, route, seed=int(seed), hard_deadline=hard_deadline, initial_candidates=candidates)
     candidates.sort(key=lambda x: (x[0], x[1]), reverse=True)
-    best_valid = next((st for _, _, st in candidates if validate_plan_hard_constraints(container, st.placements, sku_list).is_valid), None)
-    if best_valid is None:
+    valid_cands = [st for _, _, st in candidates[:12] if validate_plan_hard_constraints(container, st.placements, sku_list).is_valid]
+    if not valid_cands:
+        valid_cands = [st for _, _, st in candidates[12:] if validate_plan_hard_constraints(container, st.placements, sku_list).is_valid][:1]
+    if not valid_cands:
         return candidates[0][2].placements if candidates else []
+    best_pls = valid_cands[0].placements
     if opts.get("enable_lns", True) and route.lns_iters > 0:
-        return improve_with_lns(container, sku_list, best_valid.placements, seed=int(seed), max_iters=route.lns_iters, hard_deadline=hard_deadline, weights=weights, strict_tipping=True, enable_gap_fill=route.enable_gap_fill)
-    return best_valid.placements
+        best_pls = improve_with_lns(container, sku_list, valid_cands[0].placements, seed=int(seed), max_iters=route.lns_iters, hard_deadline=hard_deadline, weights=weights, strict_tipping=True, enable_gap_fill=route.enable_gap_fill)
+        # 若存在更高原始体积的差异化合法解，补充轻量 LNS 并按统一评分择优
+        alt = max(valid_cands, key=lambda s: sum(p.volume for p in s.placements))
+        if alt is not valid_cands[0] and sum(p.volume for p in alt.placements) > sum(p.volume for p in valid_cands[0].placements) + 1e-4:
+            alt_pls = improve_with_lns(container, sku_list, alt.placements, seed=int(seed) + 7, max_iters=max(2, route.lns_iters // 2), hard_deadline=hard_deadline, weights=weights, strict_tipping=True, enable_gap_fill=route.enable_gap_fill)
+            from backend.solver_v2.engine.lns import rebuild_state_from_placements
+            s_best = rebuild_state_from_placements(container, sku_map, init_rem, best_pls)
+            s_alt = rebuild_state_from_placements(container, sku_map, init_rem, alt_pls)
+            if score_state(container, s_alt.placements, s_alt.remaining, sku_map, s_alt.ems, weights) > score_state(container, s_best.placements, s_best.remaining, sku_map, s_best.ems, weights) + 1e-5 and validate_plan_hard_constraints(container, alt_pls, sku_list).is_valid:
+                best_pls = alt_pls
+    return best_pls

@@ -1,13 +1,14 @@
 """
-通用 3D 装柜大邻域搜索（LNS）与残余空间精填引擎（P2）。
+通用 3D 装柜大邻域搜索（LNS）与残余空间精填引擎（R2/R3/R4 增强版）。
 
 用途：
-- 对构造阶段产出的合法方案执行确定性大邻域搜索优化：
+- 对构造阶段产出的合法方案执行确定性大邻域搜索优化（禁止停滞早停，充分用足轮次）：
   1. 残余空间精填（gap_fill_state）：利用同一套硬约束门禁在顶空与窄缝 EMS 中补填单箱/小块，
      严格遵守先刚性后弹性、0 倒压、0 违规；
-  2. X 轴低填充墙段拆除重排（Destroy-Repair X-Slice）：识别填充率最低的 X 轴切片并拆除
-     该切片及门侧箱体，切换策略重建并精填；
-  3. 空腔邻域局部重排（Cavity Destroy-Repair）与底层顶帽（Top-Cap）释放重排；
+  2. X 轴低填充墙段拆除重排（Destroy-Repair X-Slice）；
+  3. 最大空腔邻域局部重排（Cavity Destroy-Repair）；
+  4. 底层顶帽（Top-Cap）释放重排；
+  5. 高 z 顶层拆除重排（High-Z Repack）：保留稳固底座，重新用复合块与顶帽策略收顶；
 - 仅接受通过 validate_plan_hard_constraints 且综合评分严格提升的新解，同 seed 100% 确定。
 
 输入/输出：
@@ -28,6 +29,8 @@ from backend.solver_v2.engine.construct import PlacementState, greedy_rollout
 from backend.solver_v2.engine.ems import EMS
 from backend.solver_v2.engine.objective import ObjectiveWeights, score_state
 from backend.solver_v2.engine.router import is_top_cap_sku
+
+_NEAR_PERFECT_FILL = 0.992
 
 
 def rebuild_state_from_placements(
@@ -69,11 +72,7 @@ def gap_fill_state(
     max_steps: int = 120,
     hard_deadline: Optional[float] = None,
 ) -> int:
-    """
-    顶空/窄缝残余空间精填：使用统一硬约束门禁补填单箱/小块。
-    严格遵守先刚性后弹性：只有当刚性件在全部剩余 EMS 均无法放入时才解锁弹性件。
-    返回本次新补填的箱体数量。
-    """
+    """顶空/窄缝残余空间精填：先刚性后弹性，0 倒挂 0 违规，返回新补填箱体数。"""
     before = len(state.placements)
     dead_ems: set = set()
     elastic_unlocked = not state.has_rigid_remaining()
@@ -85,9 +84,7 @@ def gap_fill_state(
         md = state.min_rem_dim(rigid_only=not allow_el)
         if md <= 0.0:
             if not allow_el and state.has_elastic_remaining():
-                elastic_unlocked = True
-                dead_ems.clear()
-                continue
+                elastic_unlocked = True; dead_ems.clear(); continue
             break
 
         cands = state.ems.candidates(k=len(state.ems), min_dim=md, strategy="dbl")
@@ -95,43 +92,35 @@ def gap_fill_state(
         for ems in cands:
             if ems in dead_ems:
                 continue
-            # 先试规整小块，再试单箱精填
             blocks = gen_blocks(
                 state.remaining, ems, state.container, state.placements,
                 sku_map=state.sku_map, max_blocks=8, used_weight=state.weight,
                 rank_mode="volume", enable_composite=False,
                 allow_elastic=allow_el, placed_counts=state.placed_counts,
+                strict_tipping=strict_tipping,
             )
             if any(state.try_commit_block(ems, blk, strict_tipping=strict_tipping) for blk in blocks):
-                placed = True
-                break
+                placed = True; break
             singles = gen_blocks(
                 state.remaining, ems, state.container, state.placements,
-                sku_map=state.sku_map, max_blocks=10, used_weight=state.weight,
+                sku_map=state.sku_map, max_blocks=12, used_weight=state.weight,
                 rank_mode="volume", enable_composite=False,
                 allow_elastic=allow_el, placed_counts=state.placed_counts,
-                single_box_only=True,
+                single_box_only=True, strict_tipping=strict_tipping,
             )
             if any(state.try_commit_block(ems, blk, strict_tipping=strict_tipping) for blk in singles):
-                placed = True
-                break
+                placed = True; break
             dead_ems.add(ems)
 
         if not placed:
             if not allow_el and state.has_elastic_remaining():
-                elastic_unlocked = True
-                dead_ems.clear()
-                continue
+                elastic_unlocked = True; dead_ems.clear(); continue
             break
 
     return len(state.placements) - before
 
 
-def _select_low_fill_slice_x(
-    container: ContainerSpec,
-    placements: Sequence[Placement],
-    n_slices: int = 5,
-) -> List[float]:
+def _select_low_fill_slice_x(container: ContainerSpec, placements: Sequence[Placement], n_slices: int = 5) -> List[float]:
     """按 X 轴将已装区域切片，返回按填充率由低到高排序的切点列表。"""
     if not placements:
         return []
@@ -182,23 +171,21 @@ def improve_with_lns(
     strict_tipping: bool = True,
     enable_gap_fill: bool = True,
 ) -> List[Placement]:
-    """
-    通用确定性 LNS 优化主入口（X-Slice 拆除重排 + 空腔邻域重排 + 残余空间精填）。
-    """
+    """通用确定性 LNS 优化主入口（4 类拆除重排算子 + 残余精填，无停滞早停）。"""
     sku_list = list(cargo_skus)
     sku_map = {s.sku_id: s for s in sku_list}
     init_rem = {s.sku_id: int(s.quantity.required) for s in sku_list if s.quantity.required > 0}
     if not init_rem:
         return list(initial_placements)
 
+    c_vol = max(float(container.volume), 1e-9)
     best_state = rebuild_state_from_placements(container, sku_map, init_rem, initial_placements)
     best_score = score_state(container, best_state.placements, best_state.remaining, sku_map, best_state.ems, weights)
     best_pls = list(initial_placements)
 
-    # 阶段 0：先对初始方案尝试残余空间精填
     if enable_gap_fill and sum(best_state.remaining.values()) > 0:
         cand = best_state.clone()
-        added = gap_fill_state(cand, strict_tipping=strict_tipping, max_steps=100, hard_deadline=hard_deadline)
+        added = gap_fill_state(cand, strict_tipping=strict_tipping, max_steps=110, hard_deadline=hard_deadline)
         if added > 0:
             sc = score_state(container, cand.placements, cand.remaining, sku_map, cand.ems, weights)
             if sc > best_score + 1e-5 and validate_plan_hard_constraints(container, cand.placements, sku_list).is_valid:
@@ -206,50 +193,58 @@ def improve_with_lns(
 
     if max_iters <= 0 or sum(best_state.remaining.values()) <= 0:
         return best_pls
+    if (sum(p.volume for p in best_pls) / c_vol) >= _NEAR_PERFECT_FILL:
+        return best_pls
 
     rng = random.Random(int(seed) ^ 0x5A5A)
     repair_modes = (
         ("dbl", "wall", True),
         ("xzy", "volume", True),
-        ("dbl", "volume", False),
+        ("dbl", "volume", True),
         ("xzy", "wall", True),
+        ("dbl", "volume", False),
     )
 
     for it in range(max_iters):
         if hard_deadline is not None and time.perf_counter() >= hard_deadline:
             break
-        if sum(best_state.remaining.values()) <= 0:
+        if sum(best_state.remaining.values()) <= 0 or (sum(p.volume for p in best_pls) / c_vol) >= _NEAR_PERFECT_FILL:
             break
 
-        # 确定性轮换三种拆除算子：低填充 X-Slice / 最大空腔邻域 / 底层顶帽释放
-        cut_x: Optional[float] = None
-        op_kind = it % 3
-        if op_kind == 0:
-            slices = _select_low_fill_slice_x(container, best_state.placements, n_slices=5)
-            if slices:
-                pick = min(len(slices) - 1, (it // 3) % len(slices))
-                cut_x = slices[pick]
-        elif op_kind == 1:
-            cut_x = _select_cavity_cut_x(best_state)
-        else:
-            cut_x = _select_floor_topcap_cut_x(best_state)
+        op_kind = it % 4
+        keep: Optional[List[Placement]] = None
+        if op_kind == 3:
+            # 高 z 顶层拆除重排：保留下半稳固底座，重新用复合块与顶帽收顶
+            cut_z = float(container.Lz) * (0.45 if (it // 4) % 2 == 0 else 0.60)
+            kept_low = [p for p in best_state.placements if p.max_z <= cut_z + 1e-3]
+            if len(kept_low) < len(best_state.placements):
+                keep = kept_low
+        if keep is None:
+            cut_x: Optional[float] = None
+            if op_kind == 0:
+                slices = _select_low_fill_slice_x(container, best_state.placements, n_slices=5)
+                if slices:
+                    cut_x = slices[min(len(slices) - 1, (it // 4) % len(slices))]
+            elif op_kind == 1:
+                cut_x = _select_cavity_cut_x(best_state)
+            else:
+                cut_x = _select_floor_topcap_cut_x(best_state)
+                if cut_x is None:
+                    slices = _select_low_fill_slice_x(container, best_state.placements, n_slices=4)
+                    cut_x = slices[rng.randrange(len(slices))] if slices else 0.0
             if cut_x is None:
-                slices = _select_low_fill_slice_x(container, best_state.placements, n_slices=4)
-                cut_x = slices[rng.randrange(len(slices))] if slices else 0.0
+                continue
+            keep = [p for p in best_state.placements if p.max_x <= cut_x + 1e-3]
 
-        if cut_x is None:
-            continue
-
-        keep = [p for p in best_state.placements if p.max_x <= cut_x + 1e-3]
         cand = rebuild_state_from_placements(container, sku_map, init_rem, keep)
         ems_strat, rank_mode, use_comp = repair_modes[(it + rng.randrange(len(repair_modes))) % len(repair_modes)]
         greedy_rollout(
             cand, ems_strategy=ems_strat, rank_mode=rank_mode,
-            strict_tipping=strict_tipping, max_steps=140, hard_deadline=hard_deadline,
-            max_ems_try=8, max_blocks=12, enable_composite=use_comp,
+            strict_tipping=strict_tipping, max_steps=160, hard_deadline=hard_deadline,
+            max_ems_try=9, max_blocks=14, enable_composite=use_comp,
         )
         if enable_gap_fill and sum(cand.remaining.values()) > 0:
-            gap_fill_state(cand, strict_tipping=strict_tipping, max_steps=80, hard_deadline=hard_deadline)
+            gap_fill_state(cand, strict_tipping=strict_tipping, max_steps=90, hard_deadline=hard_deadline)
 
         sc = score_state(container, cand.placements, cand.remaining, sku_map, cand.ems, weights)
         if sc > best_score + 1e-5 and validate_plan_hard_constraints(container, cand.placements, sku_list).is_valid:
