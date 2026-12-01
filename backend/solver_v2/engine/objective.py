@@ -23,16 +23,16 @@ from backend.solver_v2.engine.ems import EMSSet
 class ObjectiveWeights:
     """统一评分函数可配置权重集合（零硬编码）。"""
 
-    volume_weight: float = 100.0
-    rigid_volume_bonus: float = 35.0
-    elastic_inversion_penalty: float = 220.0
-    dead_cavity_penalty: float = 18.0
+    volume_weight: float = 125.0
+    rigid_volume_bonus: float = 60.0
+    elastic_inversion_penalty: float = 0.0
+    dead_cavity_penalty: float = 14.0
     height_variance_penalty: float = 2.5
     sku_clustering_bonus: float = 2.0
     support_contact_bonus: float = 4.0
     wall_compactness_bonus: float = 6.0
     top_cap_floor_penalty: float = 16.0
-    top_cap_elevated_bonus: float = 4.0
+    top_cap_elevated_bonus: float = 12.0
     starvation_penalty: float = 25.0
 
 
@@ -152,7 +152,7 @@ def score_state(
         if qty > 0 and sid in sku_map and not sku_map[sid].quantity.is_elastic
     )
     score += weights.rigid_volume_bonus * (rigid_vol / c_vol)
-    if rigid_rem_vol > 1e-6 and elastic_vol > 1e-6:
+    if weights.elastic_inversion_penalty > 1e-6 and rigid_rem_vol > 1e-6 and elastic_vol > 1e-6:
         score -= weights.elastic_inversion_penalty * (elastic_vol / c_vol)
 
     # 3. 封闭/不可用小空腔罚分
