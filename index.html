@@ -2353,6 +2353,7 @@
   <script src="/frontend/src/orderPlannerRender.js"></script>
   <script src="/frontend/src/orderPlannerUI.js"></script>
   <script src="/frontend/src/orderPlanner.js"></script>
+  <script src="/frontend/src/loadingReportExport.js"></script>
   <style>body:not(.dev-mode) .dev-only{display:none !important;}</style>
   <script>
     (function () {
@@ -2451,6 +2452,8 @@
       <!-- Header Action Buttons -->
       <div class="header-actions interactive">
         <!-- I18N / Unit System / SaaS Account Controls -->
+        <button class="btn-action-pill secondary" id="btn-export-excel-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('excel')" title="导出工业级 Excel 装柜作业指导书（4 工作表）">📊 Excel 指导书</button>
+        <button class="btn-action-pill secondary" id="btn-export-pdf-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('pdf')" title="导出多页高清 PDF 装柜工程图纸">📄 PDF 图纸</button>
         <button class="btn-action-pill secondary" id="btn-i18n-locale" onclick="window.I18N && window.I18N.toggleLocale()" title="切换中英文界面 / Switch Language">🌐 中/EN</button>
         <button class="btn-action-pill secondary" id="btn-i18n-unit" onclick="window.I18N && window.I18N.toggleUnitSystem()" title="切换公英制单位 / Toggle Metric & Imperial">📏 m·kg</button>
         <button class="btn-action-pill secondary" id="btn-saas-account" onclick="window.SaasClient && window.SaasClient.openSmartModal()" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;" title="登录账号 / 查看套餐与配额">👤 登录 / 套餐配额</button>
@@ -12165,6 +12168,71 @@
         `;
         listEl.appendChild(row);
       });
+    };
+
+    // 工业级 Excel / PDF 装柜作业指导书一键导出桥接
+    window.exportCurrentLoadingReport = async function(format) {
+      if (!window.LoadingReportExport) {
+        if (typeof showToast === 'function') showToast('导出模块尚未加载完成', 'warning', '导出指导书');
+        return;
+      }
+      const meshes = Array.isArray(boxMeshes) ? boxMeshes : [];
+      if (!meshes.length) {
+        if (typeof showToast === 'function') showToast('请先完成一次装柜计算后再导出指导书', 'warning', '暂无装柜方案');
+        return;
+      }
+      const spec = currentSpec || {};
+      const placements = meshes.map((m, idx) => {
+        const d = (m && m.userData) || {};
+        const p = m && m.position ? m.position : { x: 0, y: 0, z: 0 };
+        const l = Number(d.dimL || d.l || d.length || 0);
+        const w = Number(d.dimW || d.w || d.width || 0);
+        const h = Number(d.dimH || d.h || d.height || 0);
+        return {
+          index: idx + 1,
+          sku: d.sku || d.skuId || 'SKU',
+          skuId: d.sku || d.skuId || 'SKU',
+          x: Number((d.x !== undefined ? d.x : (p.x - l / 2)).toFixed(4)),
+          y: Number((d.y !== undefined ? d.y : (p.z - w / 2)).toFixed(4)),
+          z: Number((d.z !== undefined ? d.z : (p.y - h / 2)).toFixed(4)),
+          l: Number(l.toFixed(4)),
+          w: Number(w.toFixed(4)),
+          h: Number(h.toFixed(4)),
+          weight_kg: Number(d.weight || d.weight_kg || 0),
+          orientation: d.orientation || 'LWH',
+          loadingSequence: Number(d.loadingSequence || idx + 1),
+          palletId: d.palletId || d.pallet_id || '',
+          stop_index: d.stop_index || d.stopIndex || 1,
+        };
+      });
+      const payload = {
+        container: {
+          code: spec.code || spec.name || '40HQ',
+          length_m: Number(spec.intL || 12.032),
+          width_m: Number(spec.intW || 2.352),
+          height_m: Number(spec.intH || 2.698),
+          max_payload_kg: Number(spec.maxWeight || 26500),
+        },
+        placements,
+        metrics: (window.__lastBackendMetrics && typeof window.__lastBackendMetrics === 'object')
+          ? window.__lastBackendMetrics : {},
+      };
+      try {
+        if (typeof showToast === 'function') {
+          showToast(format === 'pdf' ? '正在生成高清多页 PDF 装柜图纸…' : '正在生成 4 工作表 Excel 装柜指导书…', 'info', '导出中');
+        }
+        const res = format === 'pdf'
+          ? await window.LoadingReportExport.exportPdf(payload)
+          : await window.LoadingReportExport.exportExcel(payload);
+        if (typeof showToast === 'function') {
+          showToast(`已成功下载：${res && res.filename ? res.filename : ''}`, 'success', '导出完成');
+        }
+      } catch (err) {
+        if (err && err.code === 'PRO_FEATURE_REQUIRED') return;
+        if (typeof showToast === 'function') {
+          showToast(`导出失败：${(err && err.message) || '未知错误'}`, 'danger', '导出失败');
+        }
+      }
     };
 
     // 订单级多柜规划：向独立前端模块暴露当前货单/柜型与 3D 渲染入口。

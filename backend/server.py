@@ -37,9 +37,11 @@ from backend.api.request_limits import (
     validate_alternative_profiles, validate_alternatives,
     validate_manifest_size, validate_seed, validate_time_budget)
 from backend.solver_v2.loading.sequence_planner import compute_loading_order
+from backend.api.export_report import build_loading_excel, build_loading_pdf
 from backend.saas import (
     AdminStore, authenticate_admin, authenticate_request, create_jwt, get_plan,
     hash_password, list_catalog, normalize_locale, t, verify_password)
+from backend.saas.payment_gateway import PaymentGatewayManager, WebhookIdempotencyGuard
 
 ANNOTATIONS_DIR = os.path.join(BASE_DIR, 'data', 'annotations')
 ANNOTATIONS_FILE = os.path.join(ANNOTATIONS_DIR, 'annotations.jsonl')
@@ -50,6 +52,9 @@ SOLVE_QUEUE = AsyncSolveQueue()
 SOLVE_GATE = SolveGate()
 # AdminStore 是 SaaSStore 的子类：同一连接既服务租户侧，也提供后台聚合查询
 SAAS_STORE = AdminStore()
+# 商业化支付网关与 Webhook 幂等防重入守卫（支持 Paddle/WeChat/Alipay/Stripe）
+PAYMENT_GATEWAY = PaymentGatewayManager()
+WEBHOOK_GUARD = WebhookIdempotencyGuard()
 # P2：人工编辑事件库（本地 SQLite；SaaS 下走管理员守卫）
 EDIT_STORE = EditStore()
 # 订单级多柜规划：异步任务 + 复用 LoadingAPIService 的 3D job。
@@ -335,13 +340,31 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json_body(self, max_bytes: int = 2 * 1024 * 1024) -> Dict[str, Any]:
+    def _send_bytes(
+        self,
+        status: int,
+        data: bytes,
+        content_type: str,
+        filename: Optional[str] = None,
+    ):
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(data)))
+        if filename:
+            self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _read_raw_body(self, max_bytes: int = 2 * 1024 * 1024) -> bytes:
         length = int(self.headers.get('Content-Length', 0) or 0)
         if length <= 0:
-            return {}
+            return b''
         if length > max_bytes:
             raise ValueError("PAYLOAD_TOO_LARGE")
-        raw = self.rfile.read(length)
+        return self.rfile.read(length)
+
+    def _read_json_body(self, max_bytes: int = 2 * 1024 * 1024) -> Dict[str, Any]:
+        raw = self._read_raw_body(max_bytes=max_bytes)
         return json.loads(raw.decode('utf-8')) if raw else {}
 
     def _req_locale(self, user: Optional[Dict[str, Any]] = None) -> str:
@@ -816,11 +839,11 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                 item_id = str(body.get('item_id') or '').strip()
                 currency = str(body.get('currency') or ('CNY' if provider in ('wechat', 'alipay') else 'USD')).upper()
                 order = SAAS_STORE.create_order(user['id'], item_type, item_id, currency, provider)
+                return_url = str(body.get('return_url') or '').strip()
+                session = PAYMENT_GATEWAY.create_checkout_session(order, user, return_url=return_url)
                 self._send_json(200, {
                     'success': True,
-                    'order': order,
-                    'checkout_url': f"/api/v1/billing/webhook/{provider}?order_id={order['order_id']}&sandbox=1",
-                    'sandbox_confirm_url': f"/api/v1/billing/webhook/{provider}",
+                    **session,
                 })
             except ValueError as exc:
                 self._saas_error(400, str(exc), locale)
@@ -831,20 +854,80 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
         if path_only.startswith('/api/v1/billing/webhook/'):
             provider = path_only[len('/api/v1/billing/webhook/'):].strip('/').lower()
             try:
-                body = self._read_json_body()
+                raw_body = self._read_raw_body()
                 query = parse_qs(parsed_url.query)
-                order_id = str(body.get('order_id') or query.get('order_id', [''])[0]).strip()
-                provider_ref = str(body.get('provider_ref') or f"sandbox_{provider}_{int(time.time())}")
-                order = SAAS_STORE.mark_order_paid(order_id, provider_ref=provider_ref) if order_id else None
+                headers_dict = {k: v for k, v in self.headers.items()}
+                verify_res = PAYMENT_GATEWAY.verify_webhook(provider, raw_body, headers_dict, query)
+                if not verify_res.ok:
+                    status_code = 403 if verify_res.reason in (
+                        'SANDBOX_DISABLED', 'SIGNATURE_MISMATCH', 'INVALID_SIGNATURE_HEADER',
+                        'TIMESTAMP_EXPIRED', 'MISSING_SECRET'
+                    ) else 400
+                    self._saas_error(status_code, verify_res.reason or 'WEBHOOK_VERIFICATION_FAILED', locale)
+                    return
+                order_id = verify_res.order_id
+                if not order_id:
+                    self._saas_error(404, 'ORDER_NOT_FOUND', locale)
+                    return
+                is_first = WEBHOOK_GUARD.check_and_mark(provider, verify_res.event_id, order_id)
+                order = SAAS_STORE.mark_order_paid(
+                    order_id,
+                    provider_ref=verify_res.provider_ref or f"{verify_res.mode}_{provider}_{int(time.time())}",
+                )
                 if not order:
                     self._saas_error(404, 'ORDER_NOT_FOUND', locale)
                     return
+                if is_first and (verify_res.mode == 'live' or verify_res.amount is not None):
+                    amt_ok, amt_reason = PAYMENT_GATEWAY.validate_order_amount(
+                        order, verify_res.amount, verify_res.currency
+                    )
+                    if not amt_ok:
+                        self._saas_error(400, amt_reason, locale)
+                        return
                 self._send_json(200, {
                     'success': True,
+                    'idempotent_replay': not is_first,
                     'provider': provider,
+                    'mode': verify_res.mode,
                     'order': order,
                     'quota': SAAS_STORE.get_quota_summary(order['user_id']),
                 })
+            except Exception as exc:
+                self._saas_error(400, 'INVALID_INPUT', locale, detail=str(exc))
+            return
+
+        if path_only in ('/api/v1/export/excel', '/api/v1/export/pdf'):
+            if _saas_mode_enabled() or _has_saas_auth_header(self.headers):
+                user, err = authenticate_request(self.headers, SAAS_STORE)
+                if err or not user:
+                    self._saas_error(401, err or 'AUTH_REQUIRED', locale)
+                    return
+                locale = self._req_locale(user)
+                plan = get_plan(user['plan_id']) or {}
+                if not plan.get('allow_export', False):
+                    self._saas_error(403, 'PRO_FEATURE_REQUIRED', locale)
+                    return
+            try:
+                body = self._read_json_body(max_bytes=12 * 1024 * 1024)
+                req_locale = normalize_locale(body.get('locale') or locale)
+                c_spec = body.get('container') or body.get('containerSpec') or {}
+                code = str(c_spec.get('code') or 'container').replace(' ', '_')
+                if path_only.endswith('/excel'):
+                    content = build_loading_excel(body, locale=req_locale)
+                    self._send_bytes(
+                        200,
+                        content,
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                        filename=f'loading-report-{code}.xlsx',
+                    )
+                else:
+                    content = build_loading_pdf(body, locale=req_locale)
+                    self._send_bytes(
+                        200,
+                        content,
+                        'application/pdf',
+                        filename=f'loading-report-{code}.pdf',
+                    )
             except Exception as exc:
                 self._saas_error(400, 'INVALID_INPUT', locale, detail=str(exc))
             return
