@@ -2338,6 +2338,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js';"></script>
   <script src="/frontend/src/errorLogReporter.js"></script>
   <script src="/frontend/src/orientationRendering.js"></script>
+  <script src="/frontend/src/instancedCargoRenderer.js"></script>
   <script src="/frontend/src/manifestWorkflow.js"></script>
   <script src="/frontend/src/i18n.js"></script>
   <script src="/frontend/src/saasClient.js"></script>
@@ -4943,6 +4944,7 @@
       disposeSkuMaterialRegistry();
       orientationMaterialCache.clear();
       hoveredBox = null;
+      if (instancedCargoRenderer) instancedCargoRenderer.dispose();
       if (cargoGroup) cargoGroup.clear();
       if (cavityGroup) {
         disposeObject3D(cavityGroup);
@@ -5829,7 +5831,12 @@
     }
 
     function setMeshOutlineState(mesh, isHighlighted, isHoverSingle = false) {
-      if (!mesh || !mesh.userData || !mesh.userData.outlineStroke) return;
+      if (!mesh || !mesh.userData) return;
+      if (mesh.isInstancedProxy && instancedCargoRenderer) {
+        if (isHoverSingle) instancedCargoRenderer.setHoverOutline(isHighlighted ? mesh : null);
+        return;
+      }
+      if (!mesh.userData.outlineStroke) return;
       mesh.userData.outlineStroke.visible = Boolean(isHighlighted && mesh.visible);
       if (isHighlighted) {
         const mat = isHoverSingle ? hoverSingleOutlineMaterial : highlightOutlineMaterial;
@@ -5837,6 +5844,31 @@
           mesh.userData.outlineLines.forEach(l => { l.material = mat; });
         }
       }
+    }
+
+    // 原生 6 面贴图 InstancedMesh 分组渲染器（零画质降级 + >99% Draw Calls 降幅）
+    const instancedCargoRenderer = window.InstancedCargoRenderer
+      ? new window.InstancedCargoRenderer(THREE, {
+          unitBoxEdgesGeoInner,
+          unitBoxEdgesGeoOuter,
+          highlightOutlineMaterial,
+          hoverSingleOutlineMaterial
+        })
+      : null;
+    window.instancedCargoRenderer = instancedCargoRenderer;
+
+    // 统一货箱射线拾取：优先对 InstancedMesh 分组求交，同时兼容人工新增的独立箱体
+    function raycastCargoBoxes(rc) {
+      const hits = instancedCargoRenderer ? instancedCargoRenderer.raycast(rc) : [];
+      const standalone = boxMeshes.filter(b => b && b.visible && !b.isInstancedProxy);
+      if (standalone.length > 0) {
+        const extra = rc.intersectObjects(standalone, false);
+        if (extra.length > 0) {
+          hits.push(...extra);
+          hits.sort((a, b) => a.distance - b.distance);
+        }
+      }
+      return hits;
     }
 
     let dynamicWalls = [];
@@ -6610,6 +6642,9 @@
         }
         delete box.userData._origMaterial;
       });
+      if (instancedCargoRenderer) {
+        instancedCargoRenderer.refreshMaterials(skuMaterialRegistry, orientationMaterialCache);
+      }
       updateBoxVisibilityAndMaterials();
       oldSets.forEach(set => {
         disposeMaterialList(set.solidMats);
@@ -6836,9 +6871,10 @@
         // 0. 人工编辑模式：点击箱子直接选中，等待微调
         if (window.manualEditor && window.manualEditor.isActive()) {
           raycaster.setFromCamera(mouse, camera);
-          const editHits = raycaster.intersectObjects(boxMeshes.filter(b => b.visible));
+          const editHits = raycastCargoBoxes(raycaster);
           if (editHits.length > 0) {
             window.manualEditor.selectMesh(editHits[0].object);
+            if (instancedCargoRenderer) instancedCargoRenderer.syncAll(new Set(boxMeshes));
             return;
           }
         }
@@ -6848,8 +6884,7 @@
         const isExpertOpen = expertPanel && expertPanel.style.display !== 'none';
         if (isExpertOpen && window.expertAnnotation) {
           raycaster.setFromCamera(mouse, camera);
-          const activeBoxes = boxMeshes.filter(b => b.visible);
-          const intersects = raycaster.intersectObjects(activeBoxes);
+          const intersects = raycastCargoBoxes(raycaster);
           if (intersects.length > 0) {
             const hit = intersects[0];
             const clickedBox = hit.object;
@@ -7531,6 +7566,7 @@
       if (!solution) return false;
 
       // 1. Clear and Rebuild Cargo Group
+      if (instancedCargoRenderer) instancedCargoRenderer.dispose();
       if (cargoGroup && containerGroup) {
         containerGroup.remove(cargoGroup);
       }
@@ -7550,9 +7586,10 @@
       });
       pruneTextureCacheToActiveManifest(packagePaletteMode);
 
-      // 3. Batch Create Cargo Meshes using Centralized Coordinate Conversion
+      // 3. Batch Create Cargo Meshes using Native 6-Face InstancedMesh Grouped by (SKU, Orientation)
       const placedList = solution.placedBoxes || [];
-      placedList.forEach((item) => {
+      const instancedItems = [];
+      placedList.forEach((item, idx) => {
         const skuMats = skuMaterialRegistry.get(item.sku);
 
         if (!skuMats) {
@@ -7561,12 +7598,6 @@
         }
 
         const orientationName = window.BLK007F78.normalizeOrientation(item.orientation || item.orientationName);
-        const boxGeo = orientationGeometryCache.get(orientationName);
-        const physicalMats = orientationMaterialCache.get(item.sku, orientationName, skuMats.solidMats);
-        const boxMesh = new THREE.Mesh(boxGeo, physicalMats);
-        boxMesh.scale.set(Math.max(0.001, item.w - 0.003), Math.max(0.001, item.h - 0.003), Math.max(0.001, item.d - 0.003));
-
-        // Coordinates: if canonical is provided use it, otherwise use item (x, z, y, w, d, h)
         let coords;
         if (item.canonical) {
           coords = convertCanonicalToThree(
@@ -7575,7 +7606,6 @@
             usableDim
           );
         } else {
-          // Legacy placedBox coordinate format: item.x (longitudinal), item.z (lateral), item.y (height)
           coords = convertCanonicalToThree(
             item.x, item.z, item.y,
             item.w, item.d, item.h,
@@ -7583,17 +7613,11 @@
           );
         }
 
-        const posX = coords.posX;
-        const posY = coords.posY;
-        const posZ = coords.posZ;
-
-        boxMesh.position.set(posX, posY, posZ);
-        boxMesh.castShadow = Boolean(renderConfig.cargoCastShadow);
-        boxMesh.receiveShadow = Boolean(renderConfig.cargoReceiveShadow);
-        boxMesh.userData.shadowCastState = Boolean(renderConfig.cargoCastShadow);
-        boxMesh.userData.shadowReceiveState = Boolean(renderConfig.cargoReceiveShadow);
-
-        boxMesh.userData = {
+        const posX = coords.posX, posY = coords.posY, posZ = coords.posZ;
+        const sx = Math.max(0.001, item.w - 0.003);
+        const sy = Math.max(0.001, item.h - 0.003);
+        const sz = Math.max(0.001, item.d - 0.003);
+        const userData = {
           sku: item.sku,
           name: item.name,
           color: item.color,
@@ -7606,6 +7630,8 @@
           orientation: orientationName,
           productUpThree: window.BLK007F78.getFaceMapping(orientationName).productUpThree,
           isCargoBox: true,
+          shadowCastState: Boolean(renderConfig.cargoCastShadow),
+          shadowReceiveState: Boolean(renderConfig.cargoReceiveShadow),
           rawX: item.x,
           rawW: item.w,
           rawY: item.y,
@@ -7615,10 +7641,44 @@
           maxX: item.x + item.w
         };
 
-        attachOutlineStrokeToMesh(boxMesh);
-        cargoGroup.add(boxMesh);
-        boxMeshes.push(boxMesh);
+        if (instancedCargoRenderer) {
+          instancedItems.push({
+            name: `box_${idx}`,
+            sku: item.sku,
+            orientation: orientationName,
+            baseSolidMats: skuMats.solidMats,
+            baseGhostMats: skuMats.ghostMats,
+            pos: [posX, posY, posZ],
+            scale: [sx, sy, sz],
+            rot: [0, 0, 0],
+            visible: true,
+            initialGhost: false,
+            userData
+          });
+        } else {
+          const boxGeo = orientationGeometryCache.get(orientationName);
+          const physicalMats = orientationMaterialCache.get(item.sku, orientationName, skuMats.solidMats);
+          const boxMesh = new THREE.Mesh(boxGeo, physicalMats);
+          boxMesh.scale.set(sx, sy, sz);
+          boxMesh.position.set(posX, posY, posZ);
+          boxMesh.castShadow = Boolean(renderConfig.cargoCastShadow);
+          boxMesh.receiveShadow = Boolean(renderConfig.cargoReceiveShadow);
+          boxMesh.userData = userData;
+          attachOutlineStrokeToMesh(boxMesh);
+          cargoGroup.add(boxMesh);
+          boxMeshes.push(boxMesh);
+        }
       });
+      if (instancedCargoRenderer) {
+        boxMeshes = instancedCargoRenderer.build({
+          cargoGroup,
+          items: instancedItems,
+          geometryCache: orientationGeometryCache,
+          materialCache: orientationMaterialCache,
+          castShadow: Boolean(renderConfig.cargoCastShadow),
+          receiveShadow: Boolean(renderConfig.cargoReceiveShadow)
+        });
+      }
       window.boxMeshes = boxMeshes;
       window.lastLoadingResult = solution;
       invalidateShadowMap();
@@ -8138,6 +8198,7 @@
         planCompareJobId = null;
         activePlanIndex = 0;
       }
+      if (instancedCargoRenderer) instancedCargoRenderer.dispose();
       if (cargoGroup && containerGroup) containerGroup.remove(cargoGroup);
       cargoGroup = new THREE.Group();
       if (containerGroup) containerGroup.add(cargoGroup);
@@ -8163,6 +8224,8 @@
       });
       pruneTextureCacheToActiveManifest(packagePaletteMode);
 
+      const instancedItems = [];
+      const fallbackCache = new Map();
       window.BLK007D.sceneObjects(loadingResult).forEach(object => {
         if (object.metadata && object.metadata.isPalletBase === true) {
           const pid = String(object.metadata.pallet_id || object.metadata.palletId || object.uuid);
@@ -8184,36 +8247,28 @@
         if (!cargo) throw new Error(`Scene object has no cargo record: ${object.uuid}`);
         const skuItem = activeManifest.find(item => item.sku === object.metadata.sku);
         const registry = skuMaterialRegistry.get(object.metadata.sku);
-        const fallbackMats = Array.from({ length: 6 }, () => createCargoMaterial(null, false));
-        // Occupied dimensions already encode the solver AABB. Do not rotate
-        // that AABB again: use a unit geometry whose face material indices and
-        // UVs express the package's physical orientation instead.
+        let fallbackMats = null;
+        if (!registry) {
+          if (!fallbackCache.has(object.metadata.sku)) {
+            fallbackCache.set(object.metadata.sku, Array.from({ length: 6 }, () => createCargoMaterial(null, false)));
+          }
+          fallbackMats = fallbackCache.get(object.metadata.sku);
+        }
         const orientationName = window.BLK007F78.normalizeOrientation(
           (cargo.rotation && cargo.rotation.orientation) || object.metadata.orientation
         );
-        const geometry = orientationGeometryCache.get(orientationName);
         const baseSolidMats = registry ? registry.solidMats : fallbackMats;
-        const physicalMats = orientationMaterialCache.get(object.metadata.sku, orientationName, baseSolidMats);
-        const mesh = new THREE.Mesh(geometry, physicalMats);
-        mesh.scale.set(
-          Math.max(0.001, object.scale[0] - 0.003),
-          Math.max(0.001, object.scale[2] - 0.003),
-          Math.max(0.001, object.scale[1] - 0.003)
-        );
-        mesh.name = object.uuid;
-        mesh.position.set(
-          usableDim.length / 2 - object.position[0],
-          -usableDim.height / 2 + object.position[2],
-          -usableDim.width / 2 + object.position[1]
-        );
-        mesh.rotation.set(object.rotation[0], object.rotation[2], object.rotation[1]);
+        const baseGhostMats = registry ? registry.ghostMats : fallbackMats;
+        const posX = usableDim.length / 2 - object.position[0];
+        const posY = -usableDim.height / 2 + object.position[2];
+        const posZ = -usableDim.width / 2 + object.position[1];
+        const sx = Math.max(0.001, object.scale[0] - 0.003);
+        const sy = Math.max(0.001, object.scale[2] - 0.003);
+        const sz = Math.max(0.001, object.scale[1] - 0.003);
+        const rx = object.rotation[0], ry = object.rotation[2], rz = object.rotation[1];
         const initialGhost = Number(object.material && object.material.opacity) < 0.999;
-        mesh.castShadow = !initialGhost && Boolean(renderConfig.cargoCastShadow);
-        mesh.receiveShadow = !initialGhost && Boolean(renderConfig.cargoReceiveShadow);
-        mesh.userData.shadowCastState = mesh.castShadow;
-        mesh.userData.shadowReceiveState = mesh.receiveShadow;
         const rawX = object.position[0] - object.scale[0] / 2;
-        mesh.userData = {
+        const userData = {
           objectId: object.uuid,
           sku: cargo.sku,
           name: cargo.name,
@@ -8227,19 +8282,61 @@
           wall: cargo.loading.wall,
           layer: cargo.loading.layer,
           repairGroup: cargo.stability.group_id,
-          originY: mesh.position.y,
+          originY: posY,
           skuMaterials: registry || { solidMats: fallbackMats, ghostMats: fallbackMats },
           orientation: orientationName,
           productUpThree: window.BLK007F78.getFaceMapping(orientationName).productUpThree,
           isCargoBox: true,
+          shadowCastState: !initialGhost && Boolean(renderConfig.cargoCastShadow),
+          shadowReceiveState: !initialGhost && Boolean(renderConfig.cargoReceiveShadow),
           rawX, rawW: object.scale[0], rawY: object.position[2] - object.scale[2] / 2,
           rawH: object.scale[2], rawZ: object.position[1] - object.scale[1] / 2,
           rawD: object.scale[1], maxX: rawX + object.scale[0]
         };
-        attachOutlineStrokeToMesh(mesh);
-        cargoGroup.add(mesh);
-        boxMeshes.push(mesh);
+
+        if (instancedCargoRenderer) {
+          instancedItems.push({
+            name: object.uuid,
+            objectId: object.uuid,
+            sku: object.metadata.sku,
+            orientation: orientationName,
+            baseSolidMats,
+            baseGhostMats,
+            pos: [posX, posY, posZ],
+            scale: [sx, sy, sz],
+            rot: [rx, ry, rz],
+            visible: true,
+            initialGhost,
+            userData
+          });
+        } else {
+          const geometry = orientationGeometryCache.get(orientationName);
+          const physicalMats = orientationMaterialCache.get(object.metadata.sku, orientationName, baseSolidMats);
+          const mesh = new THREE.Mesh(geometry, physicalMats);
+          mesh.scale.set(sx, sy, sz);
+          mesh.name = object.uuid;
+          mesh.position.set(posX, posY, posZ);
+          mesh.rotation.set(rx, ry, rz);
+          mesh.castShadow = !initialGhost && Boolean(renderConfig.cargoCastShadow);
+          mesh.receiveShadow = !initialGhost && Boolean(renderConfig.cargoReceiveShadow);
+          mesh.userData = userData;
+          attachOutlineStrokeToMesh(mesh);
+          cargoGroup.add(mesh);
+          boxMeshes.push(mesh);
+        }
       });
+      if (instancedCargoRenderer) {
+        boxMeshes = instancedCargoRenderer.build({
+          cargoGroup,
+          items: instancedItems,
+          geometryCache: orientationGeometryCache,
+          materialCache: orientationMaterialCache,
+          castShadow: Boolean(renderConfig.cargoCastShadow),
+          receiveShadow: Boolean(renderConfig.cargoReceiveShadow)
+        });
+        const st = instancedCargoRenderer.getStats();
+        console.log(`[3D-AICIVS] InstancedCargo: ${st.totalBoxes}箱 → ${st.groupCount}组 (${st.drawCallsPerFrame} Draw Calls, 较原 ${st.legacyDrawCalls} 降幅 ${st.reductionPct}%)`);
+      }
       palletMetaList.forEach((base, idx) => {
         if (!base) return;
         const pid = String(base.pallet_id || `PLT_${idx + 1}`);
@@ -9910,6 +10007,8 @@
       const X_cut = Math.max(0, L - cutDepthFromDoor);
       const isSlicingActive = (currentSliceCutPercent > 0.01);
 
+      if (instancedCargoRenderer) instancedCargoRenderer.beginBatch();
+      const highlightedBoxes = [];
       boxMeshes.forEach(box => {
         const sku = box.userData.sku;
         let isVisible = true;
@@ -9953,6 +10052,7 @@
           if (box.material !== targetMats) box.material = targetMats;
 
           const isTargetSku = (hasHover && sku === hoveredSKU) || (hasFilter && selectedSKUs.has(sku));
+          if (isTargetSku) highlightedBoxes.push(box);
           setMeshOutlineState(box, isTargetSku, false);
         } else {
           setMeshOutlineState(box, false, false);
@@ -9968,6 +10068,11 @@
           isVisible && isSolid && Boolean(renderConfig.cargoReceiveShadow)
         );
       });
+      if (instancedCargoRenderer) {
+        instancedCargoRenderer.setShadowState(renderConfig.cargoCastShadow, renderConfig.cargoReceiveShadow);
+        instancedCargoRenderer.endBatch();
+        instancedCargoRenderer.setSelectionOutlines(highlightedBoxes);
+      }
 
       if (palletMeshes && palletMeshes.length > 0) {
         palletMeshes.forEach(pallet => {
@@ -9988,8 +10093,7 @@
     function handleBoxSelection(event) {
       if (isPackingAnimating) return;
       raycaster.setFromCamera(mouse, camera);
-      const activeBoxes = boxMeshes.filter(b => b.visible);
-      const intersects = raycaster.intersectObjects(activeBoxes);
+      const intersects = raycastCargoBoxes(raycaster);
 
       if (intersects.length > 0) {
         const clickedBox = intersects[0].object;
@@ -10801,6 +10905,11 @@
 
     function setAnimationWaveOutline(state, previousIndex, nextIndex) {
       if (!state) return;
+      if (instancedCargoRenderer) {
+        const nextWave = (nextIndex >= 0 && state.plan.waves[nextIndex]) ? state.plan.waves[nextIndex] : null;
+        instancedCargoRenderer.setSelectionOutlines(nextWave ? nextWave.items.map(item => item.mesh) : []);
+        return;
+      }
       if (previousIndex >= 0 && state.plan.waves[previousIndex]) {
         state.plan.waves[previousIndex].items.forEach(item => {
           setMeshOutlineState(item.mesh, false, false);
@@ -10956,11 +11065,18 @@
     }
 
     function resetAnimationItems(state) {
+      if (instancedCargoRenderer) {
+        instancedCargoRenderer.setHoverOutline(null);
+        instancedCargoRenderer.setSelectionOutlines([]);
+        instancedCargoRenderer.beginBatch();
+      }
       boxMeshes.forEach(mesh => setMeshOutlineState(mesh, false, false));
       state.items.forEach(item => {
         item.mesh.visible = false;
         item.mesh.position.copy(item.sceneFrom);
+        if (instancedCargoRenderer) instancedCargoRenderer.updateBoxTransform(item.mesh);
       });
+      if (instancedCargoRenderer) instancedCargoRenderer.endBatch();
       state.nextItemIndex = 0;
       state.startedCount = 0;
       state.activeItems = [];
@@ -10969,11 +11085,13 @@
     }
 
     function applyAnimationTime(state, time, dt) {
+      if (instancedCargoRenderer) instancedCargoRenderer.beginBatch();
       while (state.nextItemIndex < state.items.length &&
              state.items[state.nextItemIndex].start <= time) {
         const item = state.items[state.nextItemIndex];
         item.mesh.visible = true;
         item.mesh.position.copy(item.sceneFrom);
+        if (instancedCargoRenderer) instancedCargoRenderer.updateBoxTransform(item.mesh);
         item.active = true;
         state.activeItems.push(item);
         state.nextItemIndex += 1;
@@ -10990,7 +11108,9 @@
           item.active = false;
           state.activeItems.splice(i, 1);
         }
+        if (instancedCargoRenderer) instancedCargoRenderer.updateBoxTransform(item.mesh);
       }
+      if (instancedCargoRenderer) instancedCargoRenderer.endBatch();
 
       while (state.currentWaveIndex + 1 < state.plan.waves.length &&
              time >= state.plan.waves[state.currentWaveIndex + 1].start) {
@@ -11039,10 +11159,13 @@
         cancelAnimationFrame(state.rafId);
         state.rafId = null;
       }
+      if (instancedCargoRenderer) instancedCargoRenderer.beginBatch();
       state.items.forEach(item => {
         item.mesh.visible = true;
         item.mesh.position.copy(item.sceneTo);
+        if (instancedCargoRenderer) instancedCargoRenderer.updateBoxTransform(item.mesh);
       });
+      if (instancedCargoRenderer) instancedCargoRenderer.endBatch();
       setAnimationWaveOutline(state, state.currentWaveIndex, -1);
       hideAnimationGhosts();
 
@@ -11110,10 +11233,13 @@
       if (state.uiSnapshot) {
         if (restore) {
           restoreAnimationUiSnapshot(state);
+          if (instancedCargoRenderer) instancedCargoRenderer.beginBatch();
           state.items.forEach(item => {
             item.mesh.visible = true;
             item.mesh.position.copy(item.sceneTo);
+            if (instancedCargoRenderer) instancedCargoRenderer.updateBoxTransform(item.mesh);
           });
+          if (instancedCargoRenderer) instancedCargoRenderer.endBatch();
           restoreAnimationCamera(state, true);
           updateBoxVisibilityAndMaterials();
           try {
@@ -11652,6 +11778,7 @@
       if (hoveredBox.userData && hoveredBox.userData.isPalletBase) {
         setPalletHoverState(hoveredBox, false);
       } else {
+        if (instancedCargoRenderer) instancedCargoRenderer.setHoverOutline(null);
         const isSel = selectedSKUs.has(hoveredBox.userData.sku) || hoveredSKU === hoveredBox.userData.sku;
         setMeshOutlineState(hoveredBox, isSel, false);
       }
@@ -11668,8 +11795,7 @@
       isRaycastDirty = false;
 
       raycaster.setFromCamera(mouse, camera);
-      const activeBoxes = boxMeshes.filter(b => b.visible);
-      let intersects = raycaster.intersectObjects(activeBoxes);
+      let intersects = raycastCargoBoxes(raycaster);
       if (intersects.length === 0 && palletMeshes && palletMeshes.length > 0) {
         const activePallets = palletMeshes.filter(p => p.visible);
         intersects = raycaster.intersectObjects(activePallets);
@@ -11685,9 +11811,12 @@
             setPalletHoverState(hoveredBox, true);
             showPalletInfoHUD(d);
           } else {
-            // Highlight only the hovered box via outline; never mutate the shared
-            // SKU material emissive (which used to light up every box of that SKU).
-            setMeshOutlineState(hoveredBox, true, true);
+            // Highlight only the hovered box via shared hover outline; never mutate shared SKU materials.
+            if (instancedCargoRenderer && hoveredBox.isInstancedProxy) {
+              instancedCargoRenderer.setHoverOutline(hoveredBox);
+            } else {
+              setMeshOutlineState(hoveredBox, true, true);
+            }
             const matchedItem = activeManifest.find(m => m.sku === d.sku);
             showSKUInfoHUD(matchedItem || d, d);
           }
@@ -11888,26 +12017,35 @@
       if (window.expertAnnotation) window.expertAnnotation.setChosenPlan(key);
     };
 
+    function syncManualEditInstances() {
+      if (instancedCargoRenderer) instancedCargoRenderer.syncAll(new Set(boxMeshes));
+    }
     window.toggleManualEdit = function() {
       if (window.manualEditor) window.manualEditor.toggle();
+      syncManualEditInstances();
     };
     window.manualEditNudge = function(axis, sign) {
       if (window.manualEditor) window.manualEditor.nudge(axis, sign);
+      syncManualEditInstances();
     };
     window.manualEditRotate = function() {
       if (window.manualEditor) window.manualEditor.rotate();
+      syncManualEditInstances();
     };
     window.manualEditSuggest = function() {
       if (window.manualEditor) window.manualEditor.suggest();
     };
     window.manualEditSwapSource = function() {
       if (window.manualEditor) window.manualEditor.markSwapSource();
+      syncManualEditInstances();
     };
     window.manualEditFinish = function() {
       if (window.manualEditor) window.manualEditor.finishSession();
+      syncManualEditInstances();
     };
     window.manualEditDelete = function() {
       if (window.manualEditor) window.manualEditor.deleteSelected();
+      syncManualEditInstances();
     };
     window.manualEditAdd = function() {
       if (window.manualEditor) window.manualEditor.addSelectedSku();
@@ -11917,12 +12055,15 @@
     };
     window.manualEditSave = function() {
       if (window.manualEditor) window.manualEditor.save('move');
+      syncManualEditInstances();
     };
     window.manualEditLock = function() {
       if (window.manualEditor) window.manualEditor.save('lock');
+      syncManualEditInstances();
     };
     window.manualEditCancel = function() {
       if (window.manualEditor) window.manualEditor.cancel();
+      syncManualEditInstances();
     };
 
     window.setExpertScore = function(s) {
