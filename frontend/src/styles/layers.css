@@ -8,31 +8,30 @@
   --z-modal: 500;
   --inspector-w: 300px;
   --dock-clearance: 84px;
-  --header-bottom: 124px;
+  --header-bottom: 68px;
+  --canvas-left: 392px;
+  --canvas-right: 328px;
   --s1-top-offset: var(--header-bottom);
 }
 
-/* S1: 顶部居中轻胶囊槽（自动避让顶栏与 JobProgress 进度条） */
+/* S1: 顶部居中轻胶囊槽（严格限定在左右侧边栏之间的画布安全区内） */
 .slot-s1-capsule {
-  position: fixed; top: var(--s1-top-offset); left: 50%; transform: translateX(-50%);
+  position: fixed; top: var(--s1-top-offset); left: var(--canvas-left); right: var(--canvas-right);
   z-index: var(--z-popover); pointer-events: none;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
-  max-width: calc(100vw - 40px);
+  transition: left 0.2s ease, right 0.2s ease;
 }
 body.has-job-progress .slot-s1-capsule { top: calc(var(--s1-top-offset) + 46px); }
-.slot-s1-capsule > * { pointer-events: auto; }
+.slot-s1-capsule > * { pointer-events: auto; max-width: 100%; }
 
-/* S2: 右上 Toast 栈（自动贴合检查器或工具面板左缘，收起时贴 right: 20px） */
+/* S2: 右上 Toast 栈（严格限定在画布安全区右缘，绝不遮挡左右侧边栏与收起态胶囊） */
 .slot-s2-toast {
-  position: fixed; top: var(--header-bottom); right: calc(var(--inspector-w) + 28px);
+  position: fixed; top: var(--header-bottom); left: var(--canvas-left); right: var(--canvas-right);
   z-index: var(--z-toast); pointer-events: none;
   display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
-  width: 340px; max-width: calc(100vw - 40px);
-  transition: right 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: left 0.2s ease, right 0.2s ease;
 }
-body.inspector-collapsed .slot-s2-toast { right: 20px; }
-body.right-tool-open .slot-s2-toast { right: 364px; }
-.slot-s2-toast > * { pointer-events: auto; }
+.slot-s2-toast > * { pointer-events: auto; width: min(320px, 100%); max-width: 100%; }
 
 /* S3: 右侧统一检查器轨道（占据右缘，彻底清空右下角并避让顶栏） */
 .slot-s3-inspector {
@@ -46,12 +45,12 @@ body.right-tool-open .slot-s3-inspector { visibility: hidden; pointer-events: no
 
 /* 统一收口所有右侧工具面板到同一条安全轨道，彻底杜绝与检查器/顶栏/底栏重叠 */
 .workbench-drawer, .algorithm-weights-panel, .plan-health-panel,
-#slicer-panel, #expert-panel, #manual-edit-panel, #issue-annotator-panel {
+#slicer-panel, #cross-section-slicer-panel, #expert-panel, #manual-edit-panel, #issue-annotator-panel {
   top: var(--header-bottom) !important;
   max-height: calc(100vh - var(--header-bottom) - var(--dock-clearance)) !important;
 }
 .workbench-drawer.right, .algorithm-weights-panel, .plan-health-panel,
-#slicer-panel, #expert-panel, #manual-edit-panel, #issue-annotator-panel {
+#slicer-panel, #cross-section-slicer-panel, #expert-panel, #manual-edit-panel, #issue-annotator-panel {
   position: fixed !important; right: 16px !important; bottom: auto !important;
   z-index: var(--z-inspector) !important; overflow-y: auto;
 }

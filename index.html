@@ -12346,21 +12346,56 @@
       if (palletEl) palletEl.addEventListener('change', function() { setTimeout(window.updateLeftDrawerBadges, 0); });
       setTimeout(window.updateLeftDrawerBadges, 80);
 
-      // 实时测量顶栏实际底部高度，动态更新 --header-bottom，确保左右抽屉/检查器/Toast 绝不与顶栏重叠
-      const syncHeaderBottom = function() {
+      // 实时测量顶栏与左右侧边栏真实占用区域，动态更新安全区变量，确保信息提示窗(Toast/胶囊/进度条)绝不遮挡任何侧边栏
+      const syncViewportSafeZone = function() {
         const hdr = document.querySelector('header');
-        if (!hdr) return;
-        const rect = hdr.getBoundingClientRect();
-        const bottomPx = Math.max(68, Math.ceil(rect.bottom + 10));
-        document.documentElement.style.setProperty('--header-bottom', bottomPx + 'px');
+        if (hdr) {
+          const rect = hdr.getBoundingClientRect();
+          document.documentElement.style.setProperty('--header-bottom', Math.max(58, Math.ceil(rect.bottom + 10)) + 'px');
+        }
+        const vw = window.innerWidth || 1280;
+        let leftEdge = 16;
+        const leftDrawer = document.getElementById('left-drawer');
+        if (leftDrawer && leftDrawer.offsetParent !== null && getComputedStyle(leftDrawer).display !== 'none') {
+          const lr = leftDrawer.getBoundingClientRect();
+          if (lr.width > 0) leftEdge = Math.max(leftEdge, Math.ceil(lr.right + 12));
+        }
+        let rightEdge = 16;
+        const rightCandidates = [
+          '#ux-right-inspector', '#cross-section-slicer-panel', '#manual-edit-panel',
+          '#plan-health-panel', '#algorithm-weights-panel', '#studio-drawer',
+          '#expert-panel', '#issue-annotator-panel'
+        ];
+        rightCandidates.forEach(function(sel) {
+          const el = document.querySelector(sel);
+          if (!el) return;
+          const st = getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return;
+          const r = el.getBoundingClientRect();
+          if (r.width > 10 && r.height > 10) {
+            rightEdge = Math.max(rightEdge, Math.ceil((vw - r.left) + 12));
+          }
+        });
+        document.documentElement.style.setProperty('--canvas-left', leftEdge + 'px');
+        document.documentElement.style.setProperty('--canvas-right', rightEdge + 'px');
       };
-      syncHeaderBottom();
-      window.addEventListener('resize', syncHeaderBottom);
+      window.syncViewportSafeZone = syncViewportSafeZone;
+      syncViewportSafeZone();
+      window.addEventListener('resize', syncViewportSafeZone);
       if (typeof ResizeObserver === 'function') {
+        const ro = new ResizeObserver(syncViewportSafeZone);
         const hdr = document.querySelector('header');
-        if (hdr) new ResizeObserver(syncHeaderBottom).observe(hdr);
+        const ld = document.getElementById('left-drawer');
+        if (hdr) ro.observe(hdr);
+        if (ld) ro.observe(ld);
       }
-      setTimeout(syncHeaderBottom, 200);
+      if (typeof MutationObserver === 'function') {
+        new MutationObserver(function() { setTimeout(syncViewportSafeZone, 30); }).observe(
+          document.body, { attributes: true, attributeFilter: ['class'] }
+        );
+      }
+      document.addEventListener('click', function() { setTimeout(syncViewportSafeZone, 60); }, true);
+      setTimeout(syncViewportSafeZone, 200);
     });
 
     // 工业级 Excel / PDF 装柜作业指导书一键导出桥接（含未计算 / 结果过期门控）
