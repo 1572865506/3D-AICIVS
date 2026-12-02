@@ -42,14 +42,17 @@
       return true;
     }
 
+    function syncBodyToolState() {
+      const doc = win && win.document;
+      if (doc && doc.body && doc.body.classList) doc.body.classList.toggle('right-tool-open', Boolean(activePanel()));
+    }
+
     function close(panelId) {
-      const id = String(panelId || '');
-      const entry = panels.get(id);
+      const id = String(panelId || ''), entry = panels.get(id);
       if (!entry) return false;
-      if (safeIsOpen(entry)) {
-        try { entry.close(); } catch (_) { /* ignore */ }
-      }
+      if (safeIsOpen(entry)) { try { entry.close(); } catch (_) {} }
       if (lastActiveId === id) lastActiveId = null;
+      syncBodyToolState();
       return true;
     }
 
@@ -58,28 +61,23 @@
       let closedCount = 0;
       panels.forEach(function (entry, id) {
         if (skip && id === skip) return;
-        if (safeIsOpen(entry)) {
-          try {
-            entry.close();
-            closedCount += 1;
-          } catch (_) { /* ignore */ }
-        }
+        if (safeIsOpen(entry)) { try { entry.close(); closedCount += 1; } catch (_) {} }
       });
-      if (!skip || lastActiveId !== skip) {
-        lastActiveId = skip && panels.has(skip) && safeIsOpen(panels.get(skip)) ? skip : null;
-      }
+      if (!skip || lastActiveId !== skip) lastActiveId = skip && panels.has(skip) && safeIsOpen(panels.get(skip)) ? skip : null;
+      syncBodyToolState();
       return closedCount;
     }
 
     function open(panelId) {
-      const id = String(panelId || '');
-      const entry = panels.get(id);
+      const id = String(panelId || ''), entry = panels.get(id);
       if (!entry) return false;
       closeAll(id);
-      if (!safeIsOpen(entry)) {
-        try { entry.open(); } catch (_) { /* ignore */ }
+      if (win && win.RightInspector && typeof win.RightInspector.collapse === 'function') {
+        try { win.RightInspector.collapse(); } catch (_) {}
       }
+      if (!safeIsOpen(entry)) { try { entry.open(); } catch (_) {} }
       lastActiveId = safeIsOpen(entry) ? id : null;
+      syncBodyToolState();
       return Boolean(lastActiveId === id);
     }
 

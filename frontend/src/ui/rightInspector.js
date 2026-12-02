@@ -162,15 +162,14 @@
     }
 
     function restorePreviousTab() {
-      if (previousId && tabMap.has(previousId)) {
-        const target = previousId;
-        previousId = null;
-        return activate(target, { expand: false });
-      }
+      if (previousId && tabMap.has(previousId)) { const target = previousId; previousId = null; return activate(target, { expand: false }); }
       return false;
     }
 
-    function expand() { collapsed = false; syncCssWidth(); }
+    function expand() {
+      if (win && win.PanelManager && typeof win.PanelManager.closeAll === 'function') { try { win.PanelManager.closeAll(); } catch (_) {} }
+      collapsed = false; syncCssWidth();
+    }
     function collapse() { collapsed = true; syncCssWidth(); }
     function toggle() { collapsed ? expand() : collapse(); }
 

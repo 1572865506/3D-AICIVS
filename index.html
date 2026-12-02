@@ -12321,6 +12321,22 @@
       const palletEl = document.getElementById('opt-pallet-mode');
       if (palletEl) palletEl.addEventListener('change', function() { setTimeout(window.updateLeftDrawerBadges, 0); });
       setTimeout(window.updateLeftDrawerBadges, 80);
+
+      // 实时测量顶栏实际底部高度，动态更新 --header-bottom，确保左右抽屉/检查器/Toast 绝不与顶栏重叠
+      const syncHeaderBottom = function() {
+        const hdr = document.querySelector('header');
+        if (!hdr) return;
+        const rect = hdr.getBoundingClientRect();
+        const bottomPx = Math.max(68, Math.ceil(rect.bottom + 10));
+        document.documentElement.style.setProperty('--header-bottom', bottomPx + 'px');
+      };
+      syncHeaderBottom();
+      window.addEventListener('resize', syncHeaderBottom);
+      if (typeof ResizeObserver === 'function') {
+        const hdr = document.querySelector('header');
+        if (hdr) new ResizeObserver(syncHeaderBottom).observe(hdr);
+      }
+      setTimeout(syncHeaderBottom, 200);
     });
 
     // 工业级 Excel / PDF 装柜作业指导书一键导出桥接（含未计算 / 结果过期门控）
@@ -12625,7 +12641,7 @@
     }
   </script>
   <!-- P2 人工编辑面板 -->
-  <div id="manual-edit-panel" class="glass-card interactive" style="display:none; position:fixed; right:24px; bottom:24px; width:310px; z-index:120; padding:12px; background:#ffffff; border:1.5px solid #14b8a6; box-shadow:0 12px 30px rgba(15,23,42,.18);">
+  <div id="manual-edit-panel" class="glass-card interactive" style="display:none; width:310px; padding:12px; background:#ffffff; border:1.5px solid #14b8a6; box-shadow:0 12px 30px rgba(15,23,42,.18);">
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
       <strong style="font-size:12px; color:#0f766e;">✏️ 人工微调</strong>
       <button class="close-btn" onclick="toggleManualEdit()" style="border:none;background:none;font-size:14px;cursor:pointer;">✕</button>
