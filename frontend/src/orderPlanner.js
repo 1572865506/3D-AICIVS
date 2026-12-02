@@ -68,7 +68,8 @@
 
   function ensureButton() {
     if (document.getElementById('btn-order-planning')) return;
-    const actions = document.querySelector('.header-actions');
+    const slot = document.getElementById('order-planner-slot');
+    const actions = slot || document.querySelector('.header-actions');
     if (!actions) return;
     const button = document.createElement('button');
     button.id = 'btn-order-planning';
@@ -85,7 +86,7 @@
     button.title = '订单级多柜规划';
     button.innerHTML = '<span></span>';
     button.addEventListener('click', open);
-    const anchor = document.getElementById('btn-toggle-left');
+    const anchor = slot ? null : document.getElementById('btn-toggle-left');
     if (anchor && anchor.parentNode === actions) actions.insertBefore(button, anchor);
     else actions.appendChild(button);
     syncButton();

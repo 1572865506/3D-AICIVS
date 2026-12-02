@@ -2380,6 +2380,7 @@
     .ux-stale-modal p{margin:0 0 14px;font-size:12.5px;line-height:1.55;color:#475569;}
     .ux-stale-modal-actions{display:flex;gap:8px;justify-content:flex-end;}
   </style>
+  <link rel="stylesheet" href="/frontend/src/styles/designTokens.css">
   <script>
     (function () {
       const KEY = 'aicivs_dev_mode';
@@ -2421,39 +2422,44 @@
     <!-- 1. TOP HEADER -->
     <header class="top-header">
       <div class="header-left-group">
+        <button class="btn-action-pill secondary active interactive" id="btn-toggle-left" onclick="toggleLeftDrawer()" title="展开/收起货柜与货单配置抽屉">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+          <span>货单</span>
+        </button>
+
         <div class="glass-card brand-box interactive">
           <div class="brand-logo">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
               <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
               <line x1="12" y1="22.08" x2="12" y2="12"></line>
             </svg>
           </div>
           <div class="brand-text">
-            <h1>3D-AICIVS 智能装载</h1>
-            <span class="brand-badge" id="hud-container-badge">ISO 40HQ • 超高柜</span>
+            <h1>3D-AICIVS</h1>
+            <span class="brand-badge" id="hud-container-badge" role="button" tabindex="0" onclick="(function(){var d=document.getElementById('left-drawer');if(d&&d.style.display==='none'&&typeof toggleLeftDrawer==='function')toggleLeftDrawer();if(typeof switchLeftDrawerTab==='function')switchLeftDrawerTab('container');})()" title="点击切换柜型与装载规则">ISO 40HQ • 超高柜</span>
           </div>
         </div>
 
-        <!-- Center Key Metrics Widget -->
+        <!-- Compact Key Metrics Widget -->
         <div class="kpi-hud-bar interactive">
           <div class="kpi-item">
-            <span class="kpi-label">内腔利用率</span>
+            <span class="kpi-label">利用</span>
             <span class="kpi-val" id="kpi-util">—</span>
           </div>
           <div class="kpi-item">
-            <span class="kpi-label">装载件数</span>
+            <span class="kpi-label">件数</span>
             <span class="kpi-val" id="kpi-count">—</span>
           </div>
-          <div class="kpi-item" id="kpi-pallet-item" style="display:none; padding: 4px 10px;" title="出海托盘化装柜模式">
+          <div class="kpi-item dev-only" id="kpi-pallet-item" style="display:none; padding: 4px 10px;" title="出海托盘化装柜模式">
             <span class="kpi-label">托盘化方案</span>
             <span class="kpi-val" id="hud-pallet-badge" style="font-size: 11.5px; font-weight: 800; color: #92400e; background: #fef3c7; border: 1px solid #fcd34d; border-radius: 6px; padding: 2px 7px; white-space: nowrap;"></span>
           </div>
-          <div class="kpi-item" id="kpi-gate-item" title="交付门禁：REJECT 表示存在必须拦截的交付缺陷">
+          <div class="kpi-item dev-only" id="kpi-gate-item" title="交付门禁：REJECT 表示存在必须拦截的交付缺陷">
             <span class="kpi-label">交付质检</span>
             <span class="kpi-val" id="kpi-gate" style="font-size: 13px; font-weight: 800;">—</span>
           </div>
-          <div class="kpi-item" id="kpi-cog-item" title="实时 3D 质心偏载监控与载荷配平开关 (点击微型按钮切换)">
+          <div class="kpi-item dev-only" id="kpi-cog-item" title="实时 3D 质心偏载监控与载荷配平开关 (点击微型按钮切换)">
             <div style="display:flex; justify-content:space-between; align-items:center; width:100%; gap:4px;">
               <span class="kpi-label">3D 重心配平</span>
               <button class="btn-hud-cog-pill" id="btn-hud-cog-pill" onclick="toggleCoGBalanceHud()" title="点击切换：开启载荷配平 / 关闭(纯空间推进)">
@@ -2465,7 +2471,7 @@
               横 <span id="kpi-cog-lat" style="color:#059669;">0.8%</span> | 纵 <span id="kpi-cog-long" style="color:#059669;">3.2%</span>
             </span>
           </div>
-          <div class="kpi-item" style="padding: 4px 10px;">
+          <div class="kpi-item dev-only" style="padding: 4px 10px;">
             <span class="cache-status-badge" id="hud-cache-badge" title="3D-AICIVS 智能算柜引擎">
               <span class="cache-pulse-dot" id="cache-dot"></span>
               <span id="txt-cache-badge">状态检测中</span>
@@ -2477,11 +2483,11 @@
       <!-- 4-Step Workflow Stepper -->
       <nav id="ux-workflow-stepper" class="interactive" aria-label="装柜业务工作流导航"></nav>
 
-      <!-- Header Action Buttons -->
+      <!-- Header Action Buttons (Commercial: 3 controls only) -->
       <div class="header-actions interactive">
-        <!-- Unified Export Delivery Dropdown (keeps original Excel/PDF button IDs) -->
+        <!-- 1. Primary Export Delivery Dropdown (keeps original Excel/PDF button IDs) -->
         <div class="ux-export-dropdown" id="ux-export-dropdown">
-          <button type="button" class="btn-action-pill secondary ux-export-trigger is-disabled" id="btn-export-delivery-menu" onclick="window.toggleExportDeliveryMenu && window.toggleExportDeliveryMenu()" title="请先完成装柜计算">
+          <button type="button" class="btn-action-pill primary ux-export-trigger is-disabled" id="btn-export-delivery-menu" onclick="window.toggleExportDeliveryMenu && window.toggleExportDeliveryMenu()" title="请先完成装柜计算">
             <span>📥 导出交付 ▾</span>
             <span class="ux-export-stale-badge" id="ux-export-stale-badge" style="display:none;">结果已过期</span>
           </button>
@@ -2490,9 +2496,18 @@
             <button type="button" class="ux-export-item is-disabled" id="btn-export-pdf-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('pdf')" title="导出多页高清 PDF 装柜工程图纸">📄 PDF 装柜图纸</button>
           </div>
         </div>
-        <button class="btn-action-pill secondary" id="btn-i18n-locale" onclick="window.I18N && window.I18N.toggleLocale()" title="切换中英文界面 / Switch Language">🌐 中/EN</button>
-        <button class="btn-action-pill secondary" id="btn-i18n-unit" onclick="window.I18N && window.I18N.toggleUnitSystem()" title="切换公英制单位 / Toggle Metric & Imperial">📏 m·kg</button>
-        <button class="btn-action-pill secondary" id="btn-saas-account" onclick="window.SaasClient && window.SaasClient.openSmartModal()" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;" title="登录账号 / 查看套餐与配额">👤 登录 / 套餐配额</button>
+
+        <!-- 2. Preferences Dropdown (hosts original locale & unit buttons) -->
+        <div class="ux-prefs-dropdown" id="ux-prefs-dropdown">
+          <button type="button" class="btn-action-pill secondary" id="btn-prefs-menu" onclick="window.togglePrefsMenu && window.togglePrefsMenu()" title="界面语言与度量单位偏好">⚙ 偏好 ▾</button>
+          <div class="ux-prefs-menu" id="ux-prefs-menu" role="menu">
+            <button class="btn-action-pill secondary" id="btn-i18n-locale" onclick="window.I18N && window.I18N.toggleLocale()" title="切换中英文界面 / Switch Language">🌐 中/EN</button>
+            <button class="btn-action-pill secondary" id="btn-i18n-unit" onclick="window.I18N && window.I18N.toggleUnitSystem()" title="切换公英制单位 / Toggle Metric & Imperial">📏 m·kg</button>
+          </div>
+        </div>
+
+        <!-- 3. SaaS Account & Plan -->
+        <button class="btn-action-pill secondary" id="btn-saas-account" onclick="window.SaasClient && window.SaasClient.openSmartModal()" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;" title="登录账号 / 查看套餐与配额">👤 账号/套餐</button>
 
         <!-- Algorithm Model Generation Badge & Selector (Dev Only) -->
         <div class="model-gen-badge dev-only" id="hud-model-badge" title="切换求解算法内核版本（可在 3D 视图中直接对比效果）" style="gap:6px;">
@@ -2530,19 +2545,9 @@
           <span style="font-weight: 700;">算法空间</span>
         </a>
 
-        <button class="btn-action-pill secondary active" id="btn-toggle-left" onclick="toggleLeftDrawer()">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          <span>货柜与货单配置</span>
-        </button>
-
         <button class="btn-action-pill secondary dev-only" id="btn-toggle-weights" onclick="toggleWeightsPanel()">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
           <span>算法动态权重</span>
-        </button>
-
-        <button class="btn-action-pill secondary" id="btn-toggle-slicer" onclick="toggleSlicerPanel()" style="border-color: #0284c7; color: #0284c7;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-          <span>3D 剖面透视</span>
         </button>
 
         <button class="btn-action-pill secondary dev-only" id="btn-toggle-cavity" onclick="toggleCavityOverlay()" style="border-color: #dc2626; color: #b91c1c;" title="叠加显示未填满空腔：红色=封闭空洞，橙色=顶部开口">
@@ -2553,7 +2558,6 @@
           <span>🩺 方案体检</span>
         </button>
 
-        <button class="btn-action-pill secondary" id="btn-manual-edit" onclick="toggleManualEdit()" style="border-color:#0d9488; color:#0f766e; font-weight:700;" title="人工微调箱子位置：选中后微调，保存时走独立验证器">✏️ 人工调整</button>
         <button class="btn-action-pill secondary dev-only" id="btn-toggle-expert" onclick="toggleExpertPanel()" style="border-color: #f59e0b; color: #b45309; font-weight:700;">
           <span>🥇 专家评审打标</span>
         </button>
@@ -3071,6 +3075,7 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           <span>开始计算装柜</span>
         </button>
+        <div id="order-planner-slot"></div>
       </div>
     </aside>
 
@@ -3289,9 +3294,10 @@
         </div>
       </div>
 
-      <!-- Main Operation Island (Left/Center) -->
+      <!-- Main Operation Island (4-Group Single-Row Compact Dock) -->
       <div class="glass-card bottom-island interactive">
-        <div class="segmented-control">
+        <!-- 1. 视角组 -->
+        <div class="segmented-control" role="group" aria-label="视角切换">
           <button class="seg-btn active" id="btn-cam-iso" onclick="switchCamera('iso')">等轴</button>
           <button class="seg-btn" id="btn-cam-front" onclick="switchCamera('front')">箱门</button>
           <button class="seg-btn" id="btn-cam-side" onclick="switchCamera('side')">侧面</button>
@@ -3300,59 +3306,69 @@
 
         <div class="island-divider"></div>
 
-        <button class="btn-island-action" id="btn-door-toggle" onclick="toggleDoorAction()">
+        <!-- 2. 场景组 -->
+        <button class="btn-island-action" id="btn-door-toggle" onclick="toggleDoorAction()" title="开关集装箱箱门">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v14"/><path d="M2 20h20"/><circle cx="14" cy="12" r="1"/></svg>
-          <span id="txt-door">打开箱门</span>
-        </button>
-
-        <button class="btn-island-action primary" id="btn-anim-load" onclick="startPackingAnimation()">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-          <span id="anim-text">演示装柜</span>
+          <span id="txt-door">开门</span>
         </button>
 
         <button class="btn-island-action" id="btn-orientation-mode" onclick="togglePackageOrientationMode()" title="切换真实包装贴图与产品向上方向辅助线">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          <span id="txt-orientation-mode">真实贴图</span>
+          <span id="txt-orientation-mode">贴图</span>
         </button>
+
+        <button class="btn-island-action primary" id="btn-anim-load" onclick="startPackingAnimation()" title="播放逐步装柜演示动画">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          <span id="anim-text">演示</span>
+        </button>
+
+        <div class="island-divider"></div>
+
+        <!-- 3. 工具模式组 -->
+        <button class="btn-island-action" id="btn-toggle-slicer" onclick="toggleSlicerPanel()" title="3D 多轴剖面透视与纵向切片">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+          <span>剖面</span>
+        </button>
+
+        <button class="btn-island-action" id="btn-manual-edit" onclick="toggleManualEdit()" title="人工微调箱子位置：选中后微调，保存时走独立验证器">✏️ 微调</button>
 
         <button class="btn-island-action dev-only" id="btn-issue-annotator" onclick="toggleIssueAnnotator()" title="打开 3D 问题点勘误标注台，点箱体或空腔插旗并一键复制勘误报告">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-          <span>问题标注</span>
+          <span>标注</span>
           <span class="ia-badge" id="issue-pin-badge">0</span>
         </button>
 
+        <div class="island-divider"></div>
+
+        <!-- 4. 截图组（拆分下拉 + 紧凑透视） -->
         <div class="screenshot-wrapper" id="screenshot-wrapper">
-          <button class="btn-island-action" id="btn-screenshot" onclick="toggleScreenshotMenu(event)" title="截图选项：复制/下载 (纯3D 或 带UI)">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-            <span id="txt-screenshot">截图</span>
-            <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="opacity:0.75; margin-left:1px;"><path d="M6 9l6 6 6-6"/></svg>
+          <button class="btn-island-action" id="btn-screenshot" onclick="toggleScreenshotMenu(event)" title="截图选项：下载 PNG / 复制纯 3D 截图">
+            <span id="txt-screenshot">📷 截图 ▾</span>
           </button>
 
           <div class="screenshot-menu-dropdown" id="screenshot-menu-dropdown">
-            <button class="screenshot-menu-item" onclick="triggerScreenshotAction(false, 'copy')">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              <span>复制截图 (纯3D)</span>
-            </button>
-            <button class="screenshot-menu-item" onclick="triggerScreenshotAction(true, 'copy')">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-              <span>复制截图 (带UI)</span>
-            </button>
-            <div class="screenshot-menu-divider"></div>
             <button class="screenshot-menu-item" onclick="triggerScreenshotAction(false, 'download')">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span>下载截图 (纯3D)</span>
+              <span>下载 PNG (纯3D)</span>
             </button>
             <button class="screenshot-menu-item" onclick="triggerScreenshotAction(true, 'download')">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span>下载截图 (带UI)</span>
+              <span>下载 PNG (带UI)</span>
+            </button>
+            <div class="screenshot-menu-divider"></div>
+            <button class="screenshot-menu-item" onclick="triggerScreenshotAction(false, 'copy')">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>复制纯 3D 截图</span>
+            </button>
+            <button class="screenshot-menu-item" onclick="triggerScreenshotAction(true, 'copy')">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <span>复制带 UI 截图</span>
             </button>
           </div>
         </div>
 
-        <div class="island-divider"></div>
-
-        <div class="opacity-pill-ctrl">
-          <span class="opacity-label">外壳透视:</span>
+        <div class="opacity-pill-ctrl" title="调整集装箱外壳透明度">
+          <span class="opacity-label">透视</span>
           <input type="range" class="range-input-mini" min="0" max="1" step="0.01" value="0.06" oninput="updateForegroundOpacity(this.value)">
           <span class="opacity-label" id="val-quick-trans" style="font-family:'JetBrains Mono'; color:var(--primary);">6%</span>
         </div>
@@ -11946,6 +11962,7 @@
       p.style.display = isHidden ? 'flex' : 'none';
       const btn = document.getElementById('btn-toggle-slicer');
       if (btn) btn.classList.toggle('active', isHidden);
+      if (document.body) document.body.classList.toggle('slicer-timeline-visible', isHidden);
       if (isHidden && window.crossSectionSlicer) {
         const chk = document.getElementById('slicer-enable-chk');
         if (chk) chk.checked = true;
@@ -11954,6 +11971,7 @@
     };
 
     window.toggleSlicerEnabled = function(enabled) {
+      if (document.body) document.body.classList.toggle('slicer-timeline-visible', Boolean(enabled));
       if (window.crossSectionSlicer) {
         window.crossSectionSlicer.setEnabled(enabled);
       }
@@ -12246,6 +12264,12 @@
       window.openExportDeliveryMenu(willOpen);
     };
 
+    window.togglePrefsMenu = function() {
+      const menu = document.getElementById('ux-prefs-menu');
+      if (!menu) return;
+      menu.classList.toggle('open');
+    };
+
     let __staleExportResolver = null;
     window.resolveStaleExportModal = function(choice) {
       const modal = document.getElementById('ux-stale-export-modal');
@@ -12533,6 +12557,11 @@
         const menu = document.getElementById('ux-export-menu');
         if (dropdown && menu && menu.classList.contains('open') && !dropdown.contains(e.target)) {
           menu.classList.remove('open');
+        }
+        const prefsDrop = document.getElementById('ux-prefs-dropdown');
+        const prefsMenu = document.getElementById('ux-prefs-menu');
+        if (prefsDrop && prefsMenu && prefsMenu.classList.contains('open') && !prefsDrop.contains(e.target)) {
+          prefsMenu.classList.remove('open');
         }
       });
 
