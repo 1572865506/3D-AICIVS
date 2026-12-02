@@ -6,9 +6,6 @@
   <meta name="loading-api-base" content="/api/v1">
   <title>3D 智能货柜装载填充系统 | 零穿模精密结构、全功能专业调优控制台与纯净边缘锚点坞</title>
   <link rel="stylesheet" href="/frontend/src/styles/layers.css">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
       --primary: #2563eb;
@@ -47,7 +44,7 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
       background-color: #dce5ef;
       color: var(--slate-900);
       -webkit-font-smoothing: antialiased;
@@ -74,7 +71,7 @@
       flex-direction: column;
       justify-content: space-between;
       padding: 16px 20px;
-      z-index: 10;
+      z-index: var(--z-dock);
     }
 
     .interactive {
@@ -156,7 +153,7 @@
       right: 20px;
       width: 268px;
       padding: 12px 14px;
-      z-index: 32;
+      z-index: var(--z-inspector);
     }
     .ph-row { display: flex; flex-direction: column; gap: 2px; }
     .ph-row-head { display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; color: #475569; }
@@ -359,7 +356,7 @@
       display: flex;
       align-items: flex-end;
       padding: 0 20px;
-      z-index: 20;
+      z-index: var(--z-dock);
     }
 
     /* Operation Island is strictly centered on the page horizontally */
@@ -375,7 +372,7 @@
       border-radius: 14px;
       pointer-events: auto;
       flex-shrink: 0;
-      z-index: 25;
+      z-index: var(--z-dock);
     }
 
     /* Longitudinal Slicing Timeline Dock above Operation Island */
@@ -392,7 +389,7 @@
       flex-direction: column;
       gap: 5px;
       pointer-events: auto;
-      z-index: 24;
+      z-index: var(--z-dock);
       background: rgba(255, 255, 255, 0.88);
       backdrop-filter: blur(16px);
       border: 1px solid rgba(226, 232, 240, 0.85);
@@ -503,7 +500,7 @@
       max-width: calc(100vw - 32px);
       padding: 10px 14px 11px;
       border-radius: 15px;
-      z-index: 32;
+      z-index: var(--z-dock);
       pointer-events: auto;
       display: none;
       color: #e2e8f0;
@@ -984,7 +981,7 @@
       flex-direction: column;
       gap: 3px;
       min-width: 178px;
-      z-index: 1000;
+      z-index: var(--z-popover);
       animation: screenshotMenuPop 0.18s cubic-bezier(0.16, 1, 0.3, 1);
     }
     .screenshot-menu-dropdown.show {
@@ -1067,7 +1064,7 @@
       display: flex;
       flex-direction: column;
       gap: 12px;
-      z-index: 30;
+      z-index: var(--z-inspector);
       overflow: hidden;
       box-shadow: var(--shadow-lg);
     }
@@ -1075,6 +1072,7 @@
     .workbench-drawer.right { right: 20px; }
 
     .drawer-title-bar {
+      flex-shrink: 0;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -1237,7 +1235,7 @@
       background: rgba(255, 255, 255, 0.95);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
-      z-index: 45;
+      z-index: var(--z-inspector);
       animation: weightsFadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
     @keyframes weightsFadeIn {
@@ -1519,7 +1517,7 @@
 
     /* SKU Empty State Card */
     .sku-empty-card {
-      padding: 22px 16px;
+      padding: 14px 12px;
       background: #ffffff;
       border: 1.5px dashed var(--slate-300);
       border-radius: 10px;
@@ -1527,13 +1525,13 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 6px;
       text-align: center;
     }
     .sku-empty-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
       background: var(--slate-100);
       color: var(--slate-400);
       display: flex;
@@ -1839,7 +1837,7 @@
       top: 18px;
       left: 50%;
       transform: translateX(-50%);
-      z-index: 99998;
+      z-index: var(--z-toast);
       pointer-events: none;
       animation: toastSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -2016,7 +2014,7 @@
       display: none;
       align-items: center;
       justify-content: center;
-      z-index: 1000;
+      z-index: var(--z-modal);
     }
     .modal-card {
       width: 700px;
@@ -2232,7 +2230,7 @@
       -webkit-backdrop-filter: blur(20px);
       color: #f8fafc;
       font-size: 11.5px;
-      z-index: 95;
+      z-index: var(--z-popover);
       box-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.12);
     }
     .tooltip-card.active {
@@ -2301,10 +2299,12 @@
       font-size: 9px;
     }
   </style>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/three@0.128.0/build/three.min.js';"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js" onerror="this.onerror=null;this.src='https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js';"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js';"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js';"></script>
+  <script src="/frontend/vendor/three.min.js"></script>
+  <script src="/frontend/vendor/OrbitControls.js"></script>
+  <script src="/frontend/vendor/xlsx.full.min.js"></script>
+  <script src="/frontend/vendor/html2canvas.min.js"></script>
+  <script src="/frontend/src/core/errorBoundary.js"></script>
+  <script src="/frontend/src/core/draftStore.js"></script>
   <script src="/frontend/src/errorLogReporter.js"></script>
   <script src="/frontend/src/orientationRendering.js"></script>
   <script src="/frontend/src/instancedCargoRenderer.js"></script>
@@ -2339,7 +2339,7 @@
     .ux-export-trigger.is-disabled{opacity:0.55;filter:grayscale(0.4);background:#f1f5f9 !important;color:#64748b !important;border-color:#cbd5e1 !important;cursor:not-allowed;}
     .ux-export-trigger.is-ready{background:linear-gradient(135deg,#059669 0%,#10b981 100%) !important;color:#ffffff !important;border-color:#059669 !important;box-shadow:0 4px 12px rgba(16,185,129,0.28);}
     .ux-export-stale-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:#fef3c7;color:#b45309;border:1px solid #f59e0b;font-size:10px;font-weight:800;margin-left:2px;}
-    .ux-export-menu{position:absolute;top:calc(100% + 6px);right:0;min-width:210px;padding:6px;border-radius:12px;background:rgba(255,255,255,0.98);border:1px solid #cbd5e1;box-shadow:0 12px 28px rgba(15,23,42,0.16);z-index:1200;display:none;flex-direction:column;gap:4px;}
+    .ux-export-menu{position:absolute;top:calc(100% + 6px);right:0;min-width:210px;padding:6px;border-radius:12px;background:rgba(255,255,255,0.98);border:1px solid #cbd5e1;box-shadow:0 12px 28px rgba(15,23,42,0.16);z-index:var(--z-popover);display:none;flex-direction:column;gap:4px;}
     .ux-export-menu.open{display:flex;}
     .ux-export-item{width:100%;display:flex;align-items:center;gap:8px;padding:8px 10px;border:none;border-radius:8px;background:transparent;color:#0f172a;font-size:12px;font-weight:700;text-align:left;cursor:pointer;transition:background 0.15s ease;}
     .ux-export-item:hover{background:#eff6ff;color:#1d4ed8;}
@@ -2373,7 +2373,9 @@
     .manifest-presets-details .chip-grid-2{margin-top:6px;}
     #left-pane-manifest .sku-list{gap:5px;}
     #left-pane-manifest .sku-item{padding:7px 9px;gap:4px;border-radius:8px;}
-    .ux-stale-modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,0.45);backdrop-filter:blur(3px);z-index:2200;display:none;align-items:center;justify-content:center;}
+    #left-drawer{display:flex;flex-direction:column;}
+    #left-drawer-scroll-body{flex:1 1 0;min-height:0;overflow-y:auto;}
+    .ux-stale-modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,0.45);backdrop-filter:blur(3px);z-index:var(--z-modal);display:none;align-items:center;justify-content:center;}
     .ux-stale-modal-backdrop.open{display:flex;}
     .ux-stale-modal{width:380px;max-width:92vw;background:#ffffff;border-radius:14px;padding:18px 20px;box-shadow:0 20px 44px rgba(15,23,42,0.25);border:1px solid #fde68a;}
     .ux-stale-modal h3{margin:0 0 8px;font-size:15px;font-weight:800;color:#92400e;}
@@ -2444,11 +2446,11 @@
         <!-- Compact Key Metrics Widget -->
         <div class="kpi-hud-bar interactive">
           <div class="kpi-item">
-            <span class="kpi-label">利用</span>
+            <span class="kpi-label" data-i18n="kpi.util">利用</span>
             <span class="kpi-val" id="kpi-util">—</span>
           </div>
           <div class="kpi-item">
-            <span class="kpi-label">件数</span>
+            <span class="kpi-label" data-i18n="kpi.count">件数</span>
             <span class="kpi-val" id="kpi-count">—</span>
           </div>
           <div class="kpi-item dev-only" id="kpi-pallet-item" style="display:none; padding: 4px 10px;" title="出海托盘化装柜模式">
@@ -2487,19 +2489,19 @@
       <div class="header-actions interactive">
         <!-- 1. Primary Export Delivery Dropdown (keeps original Excel/PDF button IDs) -->
         <div class="ux-export-dropdown" id="ux-export-dropdown">
-          <button type="button" class="btn-action-pill primary ux-export-trigger is-disabled" id="btn-export-delivery-menu" onclick="window.toggleExportDeliveryMenu && window.toggleExportDeliveryMenu()" title="请先完成装柜计算">
-            <span>📥 导出交付 ▾</span>
-            <span class="ux-export-stale-badge" id="ux-export-stale-badge" style="display:none;">结果已过期</span>
+          <button type="button" class="btn-action-pill primary ux-export-trigger is-disabled" id="btn-export-delivery-menu" onclick="window.toggleExportDeliveryMenu && window.toggleExportDeliveryMenu()" title="请先完成装柜计算" data-i18n-title="header.exportTitle">
+            <span data-i18n="header.export">📥 导出交付 ▾</span>
+            <span class="ux-export-stale-badge" id="ux-export-stale-badge" style="display:none;" data-i18n="header.exportStale">结果已过期</span>
           </button>
           <div class="ux-export-menu" id="ux-export-menu" role="menu">
-            <button type="button" class="ux-export-item is-disabled" id="btn-export-excel-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('excel')" title="导出工业级 Excel 装柜作业指导书（4 工作表）">📊 Excel 装柜指导书</button>
-            <button type="button" class="ux-export-item is-disabled" id="btn-export-pdf-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('pdf')" title="导出多页高清 PDF 装柜工程图纸">📄 PDF 装柜图纸</button>
+            <button type="button" class="ux-export-item is-disabled" id="btn-export-excel-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('excel')" title="导出工业级 Excel 装柜作业指导书（4 工作表）" data-i18n="header.exportExcel">📊 Excel 装柜指导书</button>
+            <button type="button" class="ux-export-item is-disabled" id="btn-export-pdf-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('pdf')" title="导出多页高清 PDF 装柜工程图纸" data-i18n="header.exportPdf">📄 PDF 装柜图纸</button>
           </div>
         </div>
 
         <!-- 2. Preferences Dropdown (hosts original locale & unit buttons) -->
         <div class="ux-prefs-dropdown" id="ux-prefs-dropdown">
-          <button type="button" class="btn-action-pill secondary" id="btn-prefs-menu" onclick="window.togglePrefsMenu && window.togglePrefsMenu()" title="界面语言与度量单位偏好">⚙ 偏好 ▾</button>
+          <button type="button" class="btn-action-pill secondary" id="btn-prefs-menu" onclick="window.togglePrefsMenu && window.togglePrefsMenu()" title="界面语言与度量单位偏好" data-i18n="header.prefs" data-i18n-title="header.prefsTitle">⚙ 偏好 ▾</button>
           <div class="ux-prefs-menu" id="ux-prefs-menu" role="menu">
             <button class="btn-action-pill secondary" id="btn-i18n-locale" onclick="window.I18N && window.I18N.toggleLocale()" title="切换中英文界面 / Switch Language">🌐 中/EN</button>
             <button class="btn-action-pill secondary" id="btn-i18n-unit" onclick="window.I18N && window.I18N.toggleUnitSystem()" title="切换公英制单位 / Toggle Metric & Imperial">📏 m·kg</button>
@@ -2507,7 +2509,7 @@
         </div>
 
         <!-- 3. SaaS Account & Plan -->
-        <button class="btn-action-pill secondary" id="btn-saas-account" onclick="window.SaasClient && window.SaasClient.openSmartModal()" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;" title="登录账号 / 查看套餐与配额">👤 账号/套餐</button>
+        <button class="btn-action-pill secondary" id="btn-saas-account" onclick="window.SaasClient && window.SaasClient.openSmartModal()" style="border-color:#2563eb; color:#1d4ed8; font-weight:700;" title="登录账号 / 查看套餐与配额" data-i18n="header.account" data-i18n-title="header.accountTitle">👤 账号/套餐</button>
 
         <!-- Algorithm Model Generation Badge & Selector (Dev Only) -->
         <div class="model-gen-badge dev-only" id="hud-model-badge" title="切换求解算法内核版本（可在 3D 视图中直接对比效果）" style="gap:6px;">
@@ -2845,7 +2847,7 @@
       <div class="drawer-title-bar">
         <div class="drawer-heading">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          <span>货柜箱型与装载货单</span>
+          <span data-i18n="config.drawerTitle">货柜箱型与装载货单</span>
         </div>
         <button class="close-btn" onclick="toggleLeftDrawer()">✕</button>
       </div>
@@ -2853,11 +2855,11 @@
       <!-- 顶部双页签：默认首屏优先展示装载货单，最大化货物列表可视条数 -->
       <div class="left-drawer-tabs" role="tablist" aria-label="左侧作业切换">
         <button type="button" class="left-drawer-tab-btn is-active" id="left-tab-manifest" role="tab" aria-selected="true" onclick="switchLeftDrawerTab('manifest')">
-          <span>📦 装载货单</span>
+          <span data-i18n="left.tabManifest">📦 装载货单</span>
           <span class="left-drawer-tab-badge" id="left-tab-sku-badge">15</span>
         </button>
         <button type="button" class="left-drawer-tab-btn" id="left-tab-container" role="tab" aria-selected="false" onclick="switchLeftDrawerTab('container')">
-          <span>🚛 柜型与规则</span>
+          <span data-i18n="left.tabContainer">🚛 柜型与规则</span>
           <span class="left-drawer-tab-badge" id="left-tab-spec-badge">40HQ</span>
         </button>
       </div>
@@ -2868,34 +2870,34 @@
           <!-- 1. Compact Excel Upload & Presets -->
           <div class="section-card" id="sec-card-upload" style="padding:8px 10px; gap:6px;">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-              <span style="font-size:11px; font-weight:800; color:#1e293b;">① 货单导入 (Excel / CSV)</span>
+              <span style="font-size:11px; font-weight:800; color:#1e293b;" data-i18n="upload.title">① 货单导入 (Excel / CSV)</span>
               <span style="font-size:10px; color:var(--primary); cursor:pointer; display:inline-flex; align-items:center; gap:3px; font-weight:700;" onclick="downloadExactTemplate()">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>下载模板</span>
+                <span data-i18n="upload.downloadTpl">下载模板</span>
               </span>
             </div>
             <div class="upload-zone upload-zone-compact" id="drop-zone" onclick="document.getElementById('excel-file-input').click()">
               <input type="file" id="excel-file-input" accept=".xlsx, .xls, .csv, .txt" style="display: none;" onchange="handleExcelFileUpload(this.files[0])">
               <svg class="upload-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
               <div style="min-width:0;">
-                <div class="upload-text-main">点击或拖拽上传表格 (.xlsx / .csv)</div>
-                <div class="upload-text-sub">自动识别长宽高、毛重、数量与摆放要求</div>
+                <div class="upload-text-main" data-i18n="config.uploadMain">点击或拖拽上传表格 (.xlsx / .csv)</div>
+                <div class="upload-text-sub" data-i18n="config.uploadSub">自动识别长宽高、毛重、数量与摆放要求</div>
               </div>
             </div>
             <details class="manifest-presets-details">
-              <summary>📋 快速切换示例货单（产线 / 跨境 / 重型 / 打托）</summary>
+              <summary data-i18n="upload.presetsSummary">📋 快速切换示例货单（产线 / 跨境 / 重型 / 打托）</summary>
               <div class="chip-grid-2">
                 <button class="btn-chip active" id="btn-pre-production" onclick="loadManifestPreset('production')">
-                  <span>真实产线混装单 (15种)</span>
+                  <span data-i18n="preset.production">真实产线混装单 (15种)</span>
                 </button>
                 <button class="btn-chip" id="btn-pre-standard" onclick="loadManifestPreset('standard')">
-                  <span>标准跨境单</span>
+                  <span data-i18n="preset.standard">标准跨境单</span>
                 </button>
                 <button class="btn-chip" id="btn-pre-heavy" onclick="loadManifestPreset('heavy')">
-                  <span>重型汽配单</span>
+                  <span data-i18n="preset.heavy">重型汽配单</span>
                 </button>
                 <button class="btn-chip" id="btn-pre-pallets" onclick="loadManifestPreset('pallets')">
-                  <span>标准打托单</span>
+                  <span data-i18n="preset.pallets">标准打托单</span>
                 </button>
               </div>
             </details>
@@ -2904,7 +2906,7 @@
           <!-- 2. Cargo Manifest List (Primary Focus Area) -->
           <div class="section-card" id="sec-card-manifest-list" style="padding:8px 10px; gap:6px;">
             <div class="section-label" style="margin-bottom:0;">
-              <span>混装货物清单</span>
+              <span data-i18n="config.manifestSec">混装货物清单</span>
               <div style="display:flex; align-items:center; gap:6px;">
                 <span class="manifest-count-badge" id="manifest-selection-count">已选 0 / 0</span>
                 <span class="param-val" id="manifest-sku-count">15 种 SKU</span>
@@ -2917,24 +2919,24 @@
                 <div class="manifest-btn-group" style="gap:4px;">
                   <button class="tool-action-btn primary" onclick="openAddSKUModal()">
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    <span>新增</span>
+                    <span data-i18n="toolbar.add">新增</span>
                   </button>
                   <button class="tool-action-btn" onclick="openEditActiveManifestModal()" title="在表格中批量编辑当前货单全部 SKU">
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                    <span>批量编辑</span>
+                    <span data-i18n="toolbar.batchEdit">批量编辑</span>
                   </button>
-                  <button class="tool-action-btn" onclick="selectAllSKUs(true)"><span>全选</span></button>
-                  <button class="tool-action-btn" onclick="invertManifestSelection()"><span>反选</span></button>
-                  <button class="tool-action-btn" onclick="selectAllSKUs(false)"><span>取消</span></button>
-                  <button class="tool-action-btn danger-subtle" id="btn-delete-selected-skus" onclick="deleteSelectedSKUs()"><span>删选中</span></button>
-                  <button class="tool-action-btn danger-solid" onclick="clearManifest()"><span>清空</span></button>
+                  <button class="tool-action-btn" onclick="selectAllSKUs(true)"><span data-i18n="toolbar.selectAll">全选</span></button>
+                  <button class="tool-action-btn" onclick="invertManifestSelection()"><span data-i18n="toolbar.invert">反选</span></button>
+                  <button class="tool-action-btn" onclick="selectAllSKUs(false)"><span data-i18n="toolbar.deselect">取消</span></button>
+                  <button class="tool-action-btn danger-subtle" id="btn-delete-selected-skus" onclick="deleteSelectedSKUs()"><span data-i18n="toolbar.deleteSelected">删选中</span></button>
+                  <button class="tool-action-btn danger-solid" onclick="clearManifest()"><span data-i18n="toolbar.clear">清空</span></button>
                   <button class="tool-action-btn dev-only" onclick="copyCurrentSKUData()" title="一键复制当前SKU货单数据JSON，供本地跑测或分享"><span>复制JSON</span></button>
                 </div>
                 <div style="display:flex; align-items:center; gap:4px; margin-left:auto;">
-                  <span style="font-size:9.5px; color:var(--slate-500); font-weight:700;">未选:</span>
+                  <span style="font-size:9.5px; color:var(--slate-500); font-weight:700;" data-i18n="toolbar.unselected">未选:</span>
                   <div class="seg-pill-group">
-                    <button class="seg-pill active" id="mode-pill-ghost" onclick="updateUnselectedDisplayMode('ghost')"><span>幽灵</span></button>
-                    <button class="seg-pill" id="mode-pill-hide" onclick="updateUnselectedDisplayMode('hide')"><span>隐藏</span></button>
+                    <button class="seg-pill active" id="mode-pill-ghost" onclick="updateUnselectedDisplayMode('ghost')"><span data-i18n="toolbar.ghost">幽灵</span></button>
+                    <button class="seg-pill" id="mode-pill-hide" onclick="updateUnselectedDisplayMode('hide')"><span data-i18n="toolbar.hide">隐藏</span></button>
                   </div>
                 </div>
               </div>
@@ -2949,7 +2951,7 @@
           <!-- Container Models -->
           <div class="section-card" id="sec-card-container">
             <div class="section-label" style="cursor:default;">
-              <span>② 集装箱柜型选择</span>
+              <span data-i18n="config.containerSec">② 集装箱柜型选择</span>
             </div>
             <div class="section-content-inner">
               <div class="chip-grid-4">
@@ -2959,10 +2961,10 @@
                 <button class="btn-chip" id="btn-type-45hq" onclick="switchContainerType('45HQ')">45HQ</button>
               </div>
               <div class="spec-table">
-                <div class="spec-item"><span class="spec-k">外部尺寸:</span><span class="spec-v" id="spec-ext">12.192 × 2.438 × 2.896 m</span></div>
-                <div class="spec-item"><span class="spec-k">可用净空:</span><span class="spec-v" id="spec-int">12.032 × 2.352 × 2.698 m</span></div>
-                <div class="spec-item"><span class="spec-k">标准容积:</span><span class="spec-v" id="spec-vol">76.4 m³</span></div>
-                <div class="spec-item"><span class="spec-k">限重载重:</span><span class="spec-v" id="spec-payload">28,600 kg (28.6 吨)</span></div>
+                <div class="spec-item"><span class="spec-k" data-i18n="config.extDim">外部尺寸:</span><span class="spec-v" id="spec-ext">12.192 × 2.438 × 2.896 m</span></div>
+                <div class="spec-item"><span class="spec-k" data-i18n="config.intDim">可用净空:</span><span class="spec-v" id="spec-int">12.032 × 2.352 × 2.698 m</span></div>
+                <div class="spec-item"><span class="spec-k" data-i18n="config.stdVol">标准容积:</span><span class="spec-v" id="spec-vol">76.4 m³</span></div>
+                <div class="spec-item"><span class="spec-k" data-i18n="config.maxPayload">限重载重:</span><span class="spec-v" id="spec-payload">28,600 kg (28.6 吨)</span></div>
               </div>
             </div>
           </div>
@@ -2972,7 +2974,7 @@
             <div class="section-label" style="cursor:default; margin-bottom: 4px;">
               <span style="display:flex; align-items:center; gap:5px; color:#1e293b; font-weight:800;">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                <span>③ 装载业务规则</span>
+                <span data-i18n="rules.title">③ 装载业务规则</span>
               </span>
             </div>
             <div class="section-content-inner">
@@ -2980,7 +2982,7 @@
               <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px;">
                 <div class="param-meta" style="margin-bottom: 4px;">
                   <label for="opt-pallet-mode" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
-                    <span>🪵 出海托盘化模式</span>
+                    <span data-i18n="rules.palletMode">🪵 出海托盘化模式</span>
                   </label>
                 </div>
                 <select id="opt-pallet-mode" class="styled-select" onchange="setPalletMode(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #fcd34d; background:#ffffff; color:#0f172a; font-weight:600;">
@@ -2994,7 +2996,7 @@
               <div class="param-row" style="margin-top: 2px; padding: 6px 8px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
                 <div class="param-meta" style="margin-bottom: 4px;">
                   <label for="opt-industrial-tolerance" style="font-size: 11px; font-weight: 700; color: #1e293b; display:flex; align-items:center; gap:4px; cursor:pointer;">
-                    <span>🛠️ 装柜工艺公差</span>
+                    <span data-i18n="rules.tolerance">🛠️ 装柜工艺公差</span>
                   </label>
                 </div>
                 <select id="opt-industrial-tolerance" class="styled-select" onchange="setIndustrialTolerancePreset(this.value)" style="width:100%; font-size:11px; padding:5px 8px; border-radius:6px; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; font-weight:600;">
@@ -3005,7 +3007,7 @@
 
               <!-- 渐进式披露：底层工程参数默认折叠 -->
               <details id="ux-advanced-settings">
-                <summary>⚙️ 高级装载与视觉设置（可选）</summary>
+                <summary data-i18n="rules.advancedSummary">⚙️ 高级装载与视觉设置（可选）</summary>
                 <div class="ux-advanced-body">
                   <div class="chip-grid-2 dev-only">
                     <button class="btn-chip active" id="btn-strat-cluster" onclick="setPackingStrategy('cluster')" title="同品集中（便于清点卸货）">
@@ -3067,13 +3069,13 @@
       <div class="left-drawer-footer">
         <div class="left-footer-meta">
           <button type="button" class="left-footer-chip" id="left-footer-spec-badge" onclick="switchLeftDrawerTab('container')" title="点击切换柜型或托盘规则">🚛 40HQ · 散箱</button>
-          <div id="calculation-state-note" style="flex:1; text-align:right; color:#64748b; font-size:10px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+          <div id="calculation-state-note" data-i18n="config.runNote" style="flex:1; text-align:right; color:#64748b; font-size:10px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
             准备就绪，点击开始计算
           </div>
         </div>
         <button class="btn-island-action primary" id="btn-run-packing" style="width: 100%; justify-content: center; padding: 9px; font-size: 13px; font-weight: 800;" onclick="runSmartPackingAlgorithm(true)">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-          <span>开始计算装柜</span>
+          <span data-i18n="config.runBtn">开始计算装柜</span>
         </button>
         <div id="order-planner-slot"></div>
       </div>
@@ -3298,10 +3300,10 @@
       <div class="glass-card bottom-island interactive">
         <!-- 1. 视角组 -->
         <div class="segmented-control" role="group" aria-label="视角切换">
-          <button class="seg-btn active" id="btn-cam-iso" onclick="switchCamera('iso')">等轴</button>
-          <button class="seg-btn" id="btn-cam-front" onclick="switchCamera('front')">箱门</button>
-          <button class="seg-btn" id="btn-cam-side" onclick="switchCamera('side')">侧面</button>
-          <button class="seg-btn" id="btn-cam-top" onclick="switchCamera('top')">俯视</button>
+          <button class="seg-btn active" id="btn-cam-iso" onclick="switchCamera('iso')" data-i18n="dock.camIso">等轴</button>
+          <button class="seg-btn" id="btn-cam-front" onclick="switchCamera('front')" data-i18n="dock.camFront">箱门</button>
+          <button class="seg-btn" id="btn-cam-side" onclick="switchCamera('side')" data-i18n="dock.camSide">侧面</button>
+          <button class="seg-btn" id="btn-cam-top" onclick="switchCamera('top')" data-i18n="dock.camTop">俯视</button>
         </div>
 
         <div class="island-divider"></div>
@@ -3309,17 +3311,17 @@
         <!-- 2. 场景组 -->
         <button class="btn-island-action" id="btn-door-toggle" onclick="toggleDoorAction()" title="开关集装箱箱门">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v14"/><path d="M2 20h20"/><circle cx="14" cy="12" r="1"/></svg>
-          <span id="txt-door">开门</span>
+          <span id="txt-door" data-i18n="dock.doorOpen">开门</span>
         </button>
 
         <button class="btn-island-action" id="btn-orientation-mode" onclick="togglePackageOrientationMode()" title="切换真实包装贴图与产品向上方向辅助线">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          <span id="txt-orientation-mode">贴图</span>
+          <span id="txt-orientation-mode" data-i18n="dock.texture">贴图</span>
         </button>
 
         <button class="btn-island-action primary" id="btn-anim-load" onclick="startPackingAnimation()" title="播放逐步装柜演示动画">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-          <span id="anim-text">演示</span>
+          <span id="anim-text" data-i18n="dock.demo">演示</span>
         </button>
 
         <div class="island-divider"></div>
@@ -3327,10 +3329,10 @@
         <!-- 3. 工具模式组 -->
         <button class="btn-island-action" id="btn-toggle-slicer" onclick="toggleSlicerPanel()" title="3D 多轴剖面透视与纵向切片">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-          <span>剖面</span>
+          <span data-i18n="dock.slice">剖面</span>
         </button>
 
-        <button class="btn-island-action" id="btn-manual-edit" onclick="toggleManualEdit()" title="人工微调箱子位置：选中后微调，保存时走独立验证器">✏️ 微调</button>
+        <button class="btn-island-action" id="btn-manual-edit" onclick="toggleManualEdit()" title="人工微调箱子位置：选中后微调，保存时走独立验证器" data-i18n="dock.edit">✏️ 微调</button>
 
         <button class="btn-island-action dev-only" id="btn-issue-annotator" onclick="toggleIssueAnnotator()" title="打开 3D 问题点勘误标注台，点箱体或空腔插旗并一键复制勘误报告">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
@@ -3343,34 +3345,34 @@
         <!-- 4. 截图组（拆分下拉 + 紧凑透视） -->
         <div class="screenshot-wrapper" id="screenshot-wrapper">
           <button class="btn-island-action" id="btn-screenshot" onclick="toggleScreenshotMenu(event)" title="截图选项：下载 PNG / 复制纯 3D 截图">
-            <span id="txt-screenshot">📷 截图 ▾</span>
+            <span id="txt-screenshot" data-i18n="dock.screenshot">📷 截图 ▾</span>
           </button>
 
           <div class="screenshot-menu-dropdown" id="screenshot-menu-dropdown">
             <button class="screenshot-menu-item" onclick="triggerScreenshotAction(false, 'download')">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span>下载 PNG (纯3D)</span>
+              <span data-i18n="dock.shotDl3d">下载 PNG (纯3D)</span>
             </button>
             <button class="screenshot-menu-item" onclick="triggerScreenshotAction(true, 'download')">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span>下载 PNG (带UI)</span>
+              <span data-i18n="dock.shotDlUi">下载 PNG (带UI)</span>
             </button>
             <div class="screenshot-menu-divider"></div>
             <button class="screenshot-menu-item" onclick="triggerScreenshotAction(false, 'copy')">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              <span>复制纯 3D 截图</span>
+              <span data-i18n="dock.shotCopy3d">复制纯 3D 截图</span>
             </button>
             <button class="screenshot-menu-item" onclick="triggerScreenshotAction(true, 'copy')">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-              <span>复制带 UI 截图</span>
+              <span data-i18n="dock.shotCopyUi">复制带 UI 截图</span>
             </button>
           </div>
         </div>
 
         <div class="opacity-pill-ctrl" title="调整集装箱外壳透明度">
-          <span class="opacity-label">透视</span>
+          <span class="opacity-label" data-i18n="dock.opacity">透视</span>
           <input type="range" class="range-input-mini" min="0" max="1" step="0.01" value="0.06" oninput="updateForegroundOpacity(this.value)">
-          <span class="opacity-label" id="val-quick-trans" style="font-family:'JetBrains Mono'; color:var(--primary);">6%</span>
+          <span class="opacity-label" id="val-quick-trans" style="font-family:'JetBrains Mono', monospace; color:var(--primary);">6%</span>
         </div>
       </div>
 
@@ -3379,9 +3381,9 @@
         <div class="anchor-panel-header">
           <span class="anchor-label">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
-            <span>货物锚点</span>
+            <span data-i18n="anchor.title">货物锚点</span>
           </span>
-          <button class="anchor-btn-reset" onclick="resetSKUSelection()" title="显示全部货物">全部重置</button>
+          <button class="anchor-btn-reset" onclick="resetSKUSelection()" title="显示全部货物" data-i18n="anchor.reset">全部重置</button>
         </div>
         <div class="anchor-chips-grid" id="anchor-chips-wrap"></div>
       </div>
@@ -3409,7 +3411,7 @@
   </div>
 
   <!-- 4.8 EXPERT ANNOTATION HISTORY MODAL -->
-  <div class="modal-overlay interactive" id="expert-history-modal" style="display:none; z-index:100005; pointer-events:auto;" onclick="if(event.target===this) closeExpertHistoryModal()">
+  <div class="modal-overlay interactive" id="expert-history-modal" style="display:none; z-index:var(--z-modal); pointer-events:auto;" onclick="if(event.target===this) closeExpertHistoryModal()">
     <div class="modal-card" style="width:720px; max-width:92vw; max-height:85vh; pointer-events:auto; border: 1.5px solid #f59e0b;">
       <div class="modal-header" style="background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border-bottom: 1px solid #fde68a;">
         <div class="modal-title" style="color: #92400e;">
@@ -6832,6 +6834,12 @@
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = renderConfig.exposure;
       container.appendChild(renderer.domElement);
+      if (window.ErrorBoundary && typeof window.ErrorBoundary.attachWebGLCanvas === 'function') {
+        window.ErrorBoundary.attachWebGLCanvas(renderer.domElement, {
+          onContextLost: () => { console.warn('[3D-AICIVS] WebGL context lost'); },
+          onContextRestored: () => { isCameraDirty = true; }
+        });
+      }
 
       // PMREM requires an initialized renderer. It turns the LDR studio canvas
       // into a roughness-prefiltered environment for believable metal response.
@@ -9143,16 +9151,17 @@
         container.innerHTML = `
           <div class="sku-empty-card">
             <div class="sku-empty-icon">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
             </div>
-            <div class="sku-empty-title">当前混装货单为空</div>
-            <div class="sku-empty-desc">可点击上方预设一键载入，或通过上方按钮新增 / Excel 导入</div>
+            <div class="sku-empty-title" data-i18n="empty.title">当前混装货单为空</div>
+            <div class="sku-empty-desc" data-i18n="empty.desc">可点击上方预设一键载入，或通过上方按钮新增 / Excel 导入</div>
             <div style="display:flex; gap:6px; margin-top:2px;">
-              <button class="tool-action-btn primary" onclick="loadManifestPreset('production')">载入产线预设</button>
-              <button class="tool-action-btn" onclick="openAddSKUModal()">+ 手动添加</button>
+              <button class="tool-action-btn primary" onclick="loadManifestPreset('production')" data-i18n="empty.loadPreset">载入产线预设</button>
+              <button class="tool-action-btn" onclick="openAddSKUModal()" data-i18n="empty.addManual">+ 手动添加</button>
             </div>
           </div>
         `;
+        if (window.I18N && typeof window.I18N.applyI18n === 'function') window.I18N.applyI18n(container);
         syncSelectionStates();
         updateCalculationStateUI();
         return;
@@ -12579,12 +12588,14 @@
       if (window.WorkflowStore && typeof window.WorkflowStore.on === 'function') {
         window.WorkflowStore.on('state:change', () => {
           if (typeof window.syncExportDeliveryUI === 'function') window.syncExportDeliveryUI();
+          if (window.I18N && typeof window.I18N.applyI18n === 'function') window.I18N.applyI18n(document);
         });
         window.WorkflowStore.setHasManifest(Array.isArray(activeManifest) && activeManifest.length > 0);
       }
       if (window.WorkflowStepper && typeof window.WorkflowStepper.mount === 'function') {
         window.WorkflowStepper.mount('#ux-workflow-stepper');
       }
+      if (window.I18N && typeof window.I18N.applyI18n === 'function') window.I18N.applyI18n(document);
       if (typeof window.syncExportDeliveryUI === 'function') window.syncExportDeliveryUI();
 
       document.addEventListener('click', function(e) {
@@ -12692,6 +12703,9 @@
         console.log('[3D-AICIVS] 正在启动 3D 智能货柜装载系统...');
         init();
         initUxP0Workflow();
+        if (window.ErrorBoundary && typeof window.ErrorBoundary.install === 'function') {
+          window.ErrorBoundary.install();
+        }
       } catch (err) {
         console.error('[3D-AICIVS] 启动异常:', err);
         window.reportAppError(err, { source: 'APPLICATION', operation: 'START_APP', type: 'STARTUP_ERROR' });
@@ -12752,12 +12766,12 @@
   <!-- UX P0: 结果过期导出二选一确认弹窗 -->
   <div id="ux-stale-export-modal" class="ux-stale-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ux-stale-modal-title">
     <div class="ux-stale-modal">
-      <h3 id="ux-stale-modal-title">⚠️ 当前装柜结果已过期</h3>
-      <p>货单、柜型或装载规则在最近一次计算后已发生变更。建议先重新计算以获取最新方案，或选择继续导出旧结果。</p>
+      <h3 id="ux-stale-modal-title" data-i18n="stale.title">⚠️ 当前装柜结果已过期</h3>
+      <p data-i18n="stale.desc">货单、柜型或装载规则在最近一次计算后已发生变更。建议先重新计算以获取最新方案，或选择继续导出旧结果。</p>
       <div class="ux-stale-modal-actions">
-        <button type="button" class="btn-action-pill secondary" onclick="window.resolveStaleExportModal('cancel')">取消</button>
-        <button type="button" class="btn-action-pill secondary" id="btn-stale-export-anyway" onclick="window.resolveStaleExportModal('export')">继续导出旧结果</button>
-        <button type="button" class="btn-action-pill active" id="btn-stale-recompute" onclick="window.resolveStaleExportModal('recompute')">先重新计算</button>
+        <button type="button" class="btn-action-pill secondary" onclick="window.resolveStaleExportModal('cancel')" data-i18n="stale.cancel">取消</button>
+        <button type="button" class="btn-action-pill secondary" id="btn-stale-export-anyway" onclick="window.resolveStaleExportModal('export')" data-i18n="stale.exportOld">继续导出旧结果</button>
+        <button type="button" class="btn-action-pill active" id="btn-stale-recompute" onclick="window.resolveStaleExportModal('recompute')" data-i18n="stale.recompute">先重新计算</button>
       </div>
     </div>
   </div>
