@@ -2305,6 +2305,10 @@
   <script src="/frontend/vendor/html2canvas.min.js"></script>
   <script src="/frontend/src/core/errorBoundary.js"></script>
   <script src="/frontend/src/core/draftStore.js"></script>
+  <script src="/frontend/src/core/modalKit.js"></script>
+  <script src="/frontend/src/core/viewportMode.js"></script>
+  <script src="/frontend/src/core/shortcuts.js"></script>
+  <script src="/frontend/src/core/history.js"></script>
   <script src="/frontend/src/errorLogReporter.js"></script>
   <script src="/frontend/src/orientationRendering.js"></script>
   <script src="/frontend/src/instancedCargoRenderer.js"></script>
@@ -3495,9 +3499,12 @@
         </div>
         <div style="display:flex; gap:8px; align-items:center;">
           <span id="import-block-hint" style="font-size:11px; color:#dc2626; display:none;">请先修正表格中标红的阻断行</span>
-          <button id="btn-apply-import-manifest" class="btn-island-action primary" onclick="applyImportedManifest(false)" style="color:white; font-weight:700;">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="margin-right:4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            <span>保存为货单草稿（等待手动算柜）</span>
+          <button id="btn-apply-import-draft" class="btn-island-action" onclick="applyImportedManifest(false)">
+            <span>仅导入，稍后计算</span>
+          </button>
+          <button id="btn-apply-import-manifest" class="btn-island-action primary" onclick="applyImportedManifest(true)" style="color:white; font-weight:700;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" style="margin-right:4px;"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>导入并计算装柜</span>
           </button>
         </div>
       </div>
@@ -5498,8 +5505,11 @@
         `;
       }
       const btn = document.getElementById('btn-apply-import-manifest');
+      const draftBtn = document.getElementById('btn-apply-import-draft');
       const hint = document.getElementById('import-block-hint');
-      if (btn) btn.disabled = (blkCnt > 0 || items.length === 0);
+      const blocked = (blkCnt > 0 || items.length === 0);
+      if (btn) btn.disabled = blocked;
+      if (draftBtn) draftBtn.disabled = blocked;
       if (hint) hint.style.display = blkCnt > 0 ? 'inline' : 'none';
     }
 
@@ -5740,8 +5750,12 @@
         showToast(validation.errors.slice(0, 4).join('；'), 'warning', '导入货单校验失败');
         return;
       }
+      const prevSnapshot = typeof cloneManifestSnapshot === 'function' ? cloneManifestSnapshot(activeManifest) : [];
       activeManifest = pendingImportManifest;
       closeImportModal();
+      if (typeof pushManifestHistory === 'function') {
+        pushManifestHistory('导入货单', prevSnapshot, activeManifest);
+      }
 
       document.querySelectorAll('#left-drawer .chip-grid-2 .btn-chip').forEach(b => b.classList.remove('active'));
       selectedSKUs.clear();
@@ -5751,6 +5765,11 @@
       renderAnchorRibbon();
 
       markManifestDirty('IMPORT_COMMITTED', true);
+      if (autoCalculate && typeof runSmartPackingAlgorithm === 'function') {
+        showToast(`已导入 ${activeManifest.length} 种 SKU，正在开始计算装柜...`, 'success');
+        runSmartPackingAlgorithm(true);
+        return;
+      }
       const cacheTxt = document.getElementById('txt-cache-badge');
       if (cacheTxt) cacheTxt.textContent = '货单已更新（等待手动算柜）';
       showToast(`已导入 ${activeManifest.length} 种 SKU。请检查参数后手动点击开始算柜。`, 'success');
@@ -8532,9 +8551,25 @@
     window.switchContainerType = function(typeCode) {
       if (packingAnimationState) cancelPackingAnimation({ restore: false });
       if (!CONTAINER_SPECS[typeCode]) return;
+      const prevContainerType = currentContainerType;
       currentContainerType = typeCode;
       currentSpec = CONTAINER_SPECS[typeCode];
       window.currentSpec = currentSpec;
+
+      if (!__isReplayingHistory && prevContainerType && prevContainerType !== typeCode &&
+          window.HistoryStack && typeof window.HistoryStack.push === 'function') {
+        window.HistoryStack.push({
+          label: `切换柜型 ${prevContainerType} → ${typeCode}`,
+          undo: () => {
+            __isReplayingHistory = true;
+            try { window.switchContainerType(prevContainerType); } finally { __isReplayingHistory = false; }
+          },
+          redo: () => {
+            __isReplayingHistory = true;
+            try { window.switchContainerType(typeCode); } finally { __isReplayingHistory = false; }
+          },
+        });
+      }
 
       saveAppState();
 
@@ -9333,7 +9368,9 @@
       const name = target ? target.name : skuCode;
       if (!confirm(`确定要从当前装载清单中移除「${name}」吗？`)) return;
 
+      const prevSnapshot = typeof cloneManifestSnapshot === 'function' ? cloneManifestSnapshot(activeManifest) : [];
       activeManifest = activeManifest.filter(s => s.sku !== skuCode);
+      if (typeof pushManifestHistory === 'function') pushManifestHistory(`移除 ${name}`, prevSnapshot, activeManifest);
       selectedSKUs.delete(skuCode);
       selectedManifestSkuIds.delete(skuCode);
       saveAppState();
@@ -9390,6 +9427,7 @@
       const qty = parseInt(document.getElementById('sku-add-qty').value, 10) || 50;
 
       const color = PALETTE[activeManifest.length % PALETTE.length];
+      const prevSnapshot = typeof cloneManifestSnapshot === 'function' ? cloneManifestSnapshot(activeManifest) : [];
 
       activeManifest.push({
         sku: code,
@@ -9406,6 +9444,7 @@
         maxPressureKgM2: (!isNaN(maxPressAdd) && maxPressAdd > 0) ? maxPressAdd : null,
         color: color
       });
+      if (typeof pushManifestHistory === 'function') pushManifestHistory(`新增 ${name}`, prevSnapshot, activeManifest);
 
       closeAddSKUModal();
       saveAppState();
@@ -9654,6 +9693,9 @@
       const targetManifest = skuSettingsTarget.type === 'pending' ? pendingImportManifest : activeManifest;
       const item = targetManifest && targetManifest[skuSettingsTarget.index];
       if (!item) return;
+      const prevActiveSnapshot = skuSettingsTarget.type !== 'pending' && typeof cloneManifestSnapshot === 'function'
+        ? cloneManifestSnapshot(activeManifest)
+        : null;
 
       item.requirement = document.getElementById('sku-edit-req').value;
       item.allowedOrientation = document.getElementById('sku-edit-ori').value;
@@ -9749,6 +9791,9 @@
         showImportPreviewModal(pendingImportManifest);
         showToast(`SKU [${item.sku}] 参数已保存到导入暂存区。`, 'success');
       } else {
+        if (prevActiveSnapshot && typeof pushManifestHistory === 'function') {
+          pushManifestHistory(`修改 ${item.sku} 参数`, prevActiveSnapshot, activeManifest);
+        }
         selectedSKUs.clear();
         hoveredSKU = null;
         syncSelectionStates();
@@ -9786,7 +9831,9 @@
       const affected = activeManifest.filter(item => selectedManifestSkuIds.has(item.sku));
       const totalQuantity = affected.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
       if (!confirm(`将删除 ${affected.length} 种 SKU、共 ${totalQuantity} 箱货物。此操作不会自动重新算柜，是否继续？`)) return;
+      const prevSnapshot = typeof cloneManifestSnapshot === 'function' ? cloneManifestSnapshot(activeManifest) : [];
       activeManifest = window.ManifestWorkflow.deleteSelected(activeManifest, selectedManifestSkuIds);
+      if (typeof pushManifestHistory === 'function') pushManifestHistory(`批量删除 ${affected.length} 种 SKU`, prevSnapshot, activeManifest);
       selectedManifestSkuIds.clear();
       selectedSKUs.clear();
       saveAppState();
@@ -9800,7 +9847,9 @@
       if (activeManifest.length === 0) return;
       const totalQuantity = activeManifest.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
       if (!confirm(`确定清空当前 ${activeManifest.length} 种 SKU、共 ${totalQuantity} 箱货物吗？`)) return;
+      const prevSnapshot = typeof cloneManifestSnapshot === 'function' ? cloneManifestSnapshot(activeManifest) : [];
       activeManifest = [];
+      if (typeof pushManifestHistory === 'function') pushManifestHistory('清空货单', prevSnapshot, activeManifest);
       selectedManifestSkuIds.clear();
       selectedSKUs.clear();
       clearLoadingResultCache();
@@ -11322,6 +11371,9 @@
       window.__packingAnimationActive = false;
       state.active = false;
       state.paused = false;
+      if (window.ViewportMode && typeof window.ViewportMode.current === 'function' && window.ViewportMode.current() === 'demo') {
+        window.ViewportMode.exit('done');
+      }
 
       restoreAnimationUiSnapshot(state);
       if (state.uiSnapshot && state.uiSnapshot.doorOpen !== isDoorOpen) {
@@ -11369,6 +11421,9 @@
       setAnimationButtonState('idle');
       isPackingAnimating = false;
       window.__packingAnimationActive = false;
+      if (window.ViewportMode && typeof window.ViewportMode.current === 'function' && window.ViewportMode.current() === 'demo') {
+        window.ViewportMode.exit('done');
+      }
       if (state.uiSnapshot) {
         if (restore) {
           restoreAnimationUiSnapshot(state);
@@ -11517,6 +11572,16 @@
       packingAnimationState = state;
       isPackingAnimating = true;
       window.__packingAnimationActive = true;
+      if (window.ViewportMode && typeof window.ViewportMode.enter === 'function') {
+        window.ViewportMode.enter('demo', {
+          label: '装柜演示模式',
+          onExit: () => {
+            if (isPackingAnimating && typeof window.stopPackingAnimation === 'function') {
+              window.stopPackingAnimation();
+            }
+          },
+        });
+      }
       setAnimationButtonState('playing');
       setAnimationHudVisible(true);
       if (window.innerWidth <= 720) {
@@ -11977,6 +12042,22 @@
         if (chk) chk.checked = true;
         window.crossSectionSlicer.setEnabled(true);
       }
+      if (window.ViewportMode) {
+        if (isHidden && typeof window.ViewportMode.enter === 'function') {
+          window.ViewportMode.enter('section', {
+            label: '3D 剖面模式',
+            onReset: () => { if (typeof window.resetSlicer === 'function') window.resetSlicer(); },
+            onExit: () => {
+              const panel = document.getElementById('cross-section-slicer-panel');
+              if (panel && panel.style.display !== 'none' && typeof window.toggleSlicerPanel === 'function') {
+                window.toggleSlicerPanel();
+              }
+            },
+          });
+        } else if (!isHidden && typeof window.ViewportMode.current === 'function' && window.ViewportMode.current() === 'section') {
+          window.ViewportMode.exit('done');
+        }
+      }
     };
 
     window.toggleSlicerEnabled = function(enabled) {
@@ -12084,6 +12165,21 @@
     window.toggleManualEdit = function() {
       if (window.manualEditor) window.manualEditor.toggle();
       syncManualEditInstances();
+      const isActive = Boolean(window.manualEditor && typeof window.manualEditor.isActive === 'function' && window.manualEditor.isActive());
+      if (window.ViewportMode) {
+        if (isActive && typeof window.ViewportMode.enter === 'function') {
+          window.ViewportMode.enter('manual', {
+            label: '人工微调模式',
+            onExit: () => {
+              if (window.manualEditor && typeof window.manualEditor.isActive === 'function' && window.manualEditor.isActive()) {
+                window.toggleManualEdit();
+              }
+            },
+          });
+        } else if (!isActive && typeof window.ViewportMode.current === 'function' && window.ViewportMode.current() === 'manual') {
+          window.ViewportMode.exit('done');
+        }
+      }
     };
     window.manualEditNudge = function(axis, sign) {
       if (window.manualEditor) window.manualEditor.nudge(axis, sign);
@@ -12712,9 +12808,114 @@
       }
     }
 
+    // Sprint 2: 50 步撤销/重做 + 弹窗统一增强 + 全局快捷键接入
+    let __isReplayingHistory = false;
+    let __sprint2Initialized = false;
+
+    function cloneManifestSnapshot(list) {
+      return (Array.isArray(list) ? list : []).map(item => Object.assign({}, item));
+    }
+
+    function restoreManifestSnapshot(snapshot, reason) {
+      activeManifest = cloneManifestSnapshot(snapshot);
+      selectedSKUs.clear();
+      selectedManifestSkuIds.clear();
+      saveAppState();
+      renderManifestUI();
+      renderAnchorRibbon();
+      markManifestDirty(reason || 'HISTORY_RESTORED', false);
+    }
+
+    function pushManifestHistory(label, beforeSnapshot, afterSnapshot) {
+      if (__isReplayingHistory || !window.HistoryStack || typeof window.HistoryStack.push !== 'function') return;
+      const prev = cloneManifestSnapshot(beforeSnapshot);
+      const next = cloneManifestSnapshot(afterSnapshot);
+      window.HistoryStack.push({
+        label,
+        undo: () => {
+          __isReplayingHistory = true;
+          try { restoreManifestSnapshot(prev, 'HISTORY_UNDO'); } finally { __isReplayingHistory = false; }
+        },
+        redo: () => {
+          __isReplayingHistory = true;
+          try { restoreManifestSnapshot(next, 'HISTORY_REDO'); } finally { __isReplayingHistory = false; }
+        },
+      });
+    }
+
+    window.performLocalUndo = function() {
+      if (!window.HistoryStack || typeof window.HistoryStack.undo !== 'function') return false;
+      if (typeof window.HistoryStack.canUndo === 'function' && !window.HistoryStack.canUndo()) {
+        showToast('暂无可撤销操作', 'info', '撤销');
+        return false;
+      }
+      const entry = window.HistoryStack.undo();
+      const label = entry && entry.label ? `：${entry.label}` : '';
+      showToast(`已撤销${label}`, 'info', '撤销');
+      return true;
+    };
+
+    window.performLocalRedo = function() {
+      if (!window.HistoryStack || typeof window.HistoryStack.redo !== 'function') return false;
+      if (typeof window.HistoryStack.canRedo === 'function' && !window.HistoryStack.canRedo()) {
+        showToast('暂无可重做操作', 'info', '重做');
+        return false;
+      }
+      const entry = window.HistoryStack.redo();
+      const label = entry && entry.label ? `：${entry.label}` : '';
+      showToast(`已重做${label}`, 'info', '重做');
+      return true;
+    };
+
+    function initSprint2Interactions() {
+      if (__sprint2Initialized) return;
+      __sprint2Initialized = true;
+
+      if (window.ModalKit && typeof window.ModalKit.enhance === 'function') {
+        window.ModalKit.enhance('#import-modal', { size: 'lg', closeOnBackdrop: true, onClose: closeImportModal });
+        window.ModalKit.enhance('#add-sku-modal', { size: 'md', closeOnBackdrop: true, onClose: () => window.closeAddSKUModal && window.closeAddSKUModal() });
+        window.ModalKit.enhance('#sku-settings-modal', { size: 'md', closeOnBackdrop: true, onClose: () => window.closeSKUSettingsModal && window.closeSKUSettingsModal() });
+        window.ModalKit.enhance('#ux-stale-export-modal', { size: 'sm', closeOnBackdrop: true, onClose: () => window.resolveStaleExportModal && window.resolveStaleExportModal('cancel') });
+      }
+
+      if (window.ShortcutManager && typeof window.ShortcutManager.register === 'function') {
+        window.ShortcutManager.register('Ctrl+Enter', '开始计算装柜', () => {
+          if (typeof runSmartPackingAlgorithm === 'function') runSmartPackingAlgorithm(true);
+        });
+        window.ShortcutManager.register('1', '等轴视角', () => {
+          if (typeof switchCamera === 'function') switchCamera('iso');
+        });
+        window.ShortcutManager.register('2', '箱门视角', () => {
+          if (typeof switchCamera === 'function') switchCamera('front');
+        });
+        window.ShortcutManager.register('3', '侧面视角', () => {
+          if (typeof switchCamera === 'function') switchCamera('side');
+        });
+        window.ShortcutManager.register('4', '俯视视角', () => {
+          if (typeof switchCamera === 'function') switchCamera('top');
+        });
+        window.ShortcutManager.register('s', '切换 3D 剖面', () => {
+          if (typeof window.toggleSlicerPanel === 'function') window.toggleSlicerPanel();
+        });
+        window.ShortcutManager.register('e', '切换人工微调', () => {
+          if (typeof window.toggleManualEdit === 'function') window.toggleManualEdit();
+        });
+        window.ShortcutManager.register('Ctrl+z', '撤销', () => {
+          if (typeof window.performLocalUndo === 'function') window.performLocalUndo();
+        });
+        window.ShortcutManager.register('Ctrl+Shift+z', '重做', () => {
+          if (typeof window.performLocalRedo === 'function') window.performLocalRedo();
+        });
+      }
+    }
+
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', startApp);
+      document.addEventListener('DOMContentLoaded', () => {
+        initSprint2Interactions();
+        startApp();
+      });
     } else {
+      initSprint2Interactions();
       startApp();
     }
   </script>
