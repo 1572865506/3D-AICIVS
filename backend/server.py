@@ -37,7 +37,7 @@ from backend.api.request_limits import (
     validate_alternative_profiles, validate_alternatives,
     validate_manifest_size, validate_seed, validate_time_budget)
 from backend.solver_v2.loading.sequence_planner import compute_loading_order
-from backend.api.export_report import build_loading_excel, build_loading_pdf
+from backend.api.export_report import build_loading_excel, build_loading_pdf, normalize_options
 from backend.saas import (
     AdminStore, authenticate_admin, authenticate_request, create_jwt, get_plan,
     hash_password, list_catalog, normalize_locale, t, verify_password)
@@ -910,10 +910,11 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
             try:
                 body = self._read_json_body(max_bytes=12 * 1024 * 1024)
                 req_locale = normalize_locale(body.get('locale') or locale)
+                export_opts = normalize_options(body.get('export_options'))
                 c_spec = body.get('container') or body.get('containerSpec') or {}
                 code = str(c_spec.get('code') or 'container').replace(' ', '_')
                 if path_only.endswith('/excel'):
-                    content = build_loading_excel(body, locale=req_locale)
+                    content = build_loading_excel(body, locale=req_locale, options=export_opts)
                     self._send_bytes(
                         200,
                         content,
@@ -921,7 +922,7 @@ class AICIVSRequestHandler(SimpleHTTPRequestHandler):
                         filename=f'loading-report-{code}.xlsx',
                     )
                 else:
-                    content = build_loading_pdf(body, locale=req_locale)
+                    content = build_loading_pdf(body, locale=req_locale, options=export_opts)
                     self._send_bytes(
                         200,
                         content,
