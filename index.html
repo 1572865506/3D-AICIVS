@@ -44,6 +44,7 @@
   <script src="/frontend/src/ui/deliveryCard.js"></script>
   <script src="/frontend/src/ui/jobProgress.js"></script>
   <script src="/frontend/src/loadingReportExport.js"></script>
+  <script src="/frontend/src/ui/exportOptionsModal.js"></script>
   <style>
     body:not(.dev-mode) .dev-only{display:none !important;}
     .ux-export-dropdown{position:relative;display:inline-flex;align-items:center;}
@@ -209,8 +210,9 @@
             <span class="ux-export-stale-badge" id="ux-export-stale-badge" style="display:none;" data-i18n="header.exportStale">结果已过期</span>
           </button>
           <div class="ux-export-menu" id="ux-export-menu" role="menu">
-            <button type="button" class="ux-export-item is-disabled" id="btn-export-excel-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('excel')" title="导出工业级 Excel 装柜作业指导书（4 工作表）" data-i18n="header.exportExcel">📊 Excel 装柜指导书</button>
+            <button type="button" class="ux-export-item is-disabled" id="btn-export-excel-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('excel')" title="导出工业级 Excel 装柜作业指导书（5 工作表）" data-i18n="header.exportExcel">📊 Excel 装柜指导书</button>
             <button type="button" class="ux-export-item is-disabled" id="btn-export-pdf-report" onclick="window.exportCurrentLoadingReport && window.exportCurrentLoadingReport('pdf')" title="导出多页高清 PDF 装柜工程图纸" data-i18n="header.exportPdf">📄 PDF 装柜图纸</button>
+            <button type="button" class="ux-export-item is-disabled" id="btn-export-options-modal" onclick="window.openExportOptionsModal && window.openExportOptionsModal()" title="配置订单号、柜号、客户、备注与报告版本">⚙️ 导出选项（订单号/版本）</button>
           </div>
         </div>
 
@@ -10041,6 +10043,7 @@
       const staleBadge = document.getElementById('ux-export-stale-badge');
       const excelBtn = document.getElementById('btn-export-excel-report');
       const pdfBtn = document.getElementById('btn-export-pdf-report');
+      const optsBtn = document.getElementById('btn-export-options-modal');
       const wfState = window.WorkflowStore && typeof window.WorkflowStore.getState === 'function'
         ? window.WorkflowStore.getState()
         : { hasResult: Array.isArray(boxMeshes) && boxMeshes.length > 0, resultStale: false };
@@ -10054,7 +10057,7 @@
           : (isStale ? '货单或柜型已修改，当前结果已过期，点击可选择重算或导出旧结果' : '导出 Excel 指导书或 PDF 工程图纸');
       }
       if (staleBadge) staleBadge.style.display = isStale ? 'inline-flex' : 'none';
-      [excelBtn, pdfBtn].forEach(btn => {
+      [excelBtn, pdfBtn, optsBtn].forEach(btn => {
         if (btn) btn.classList.toggle('is-disabled', !hasResult);
       });
     };
@@ -10215,7 +10218,16 @@
     });
 
     // 工业级 Excel / PDF 装柜作业指导书一键导出桥接（含未计算 / 结果过期门控）
-    window.exportCurrentLoadingReport = async function(format) {
+    window.openExportOptionsModal = function() {
+      window.openExportDeliveryMenu(false);
+      if (window.ExportOptionsModal && typeof window.ExportOptionsModal.open === 'function') {
+        window.ExportOptionsModal.open(function(fmt, reportOptions) {
+          window.exportCurrentLoadingReport(fmt, reportOptions);
+        });
+      }
+    };
+
+    window.exportCurrentLoadingReport = async function(format, reportOptions) {
       window.openExportDeliveryMenu(false);
       if (!window.LoadingReportExport) {
         if (typeof showToast === 'function') showToast('导出模块尚未加载完成', 'warning', '导出指导书');
@@ -10278,9 +10290,12 @@
       };
       try {
         if (typeof showToast === 'function') {
-          showToast(format === 'pdf' ? '正在生成高清多页 PDF 装柜图纸…' : '正在生成 4 工作表 Excel 装柜指导书…', 'info', '导出中');
+          showToast(format === 'pdf' ? '正在生成高清多页 PDF 装柜图纸…' : '正在生成 5 工作表 Excel 装柜指导书…', 'info', '导出中');
         }
         const exportOpts = { allowStale };
+        if (reportOptions && typeof reportOptions === 'object') {
+          exportOpts.exportOptions = reportOptions;
+        }
         const res = format === 'pdf'
           ? await window.LoadingReportExport.exportPdf(payload, exportOpts)
           : await window.LoadingReportExport.exportExcel(payload, exportOpts);

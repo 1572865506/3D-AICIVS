@@ -161,6 +161,9 @@
     }
     const locale = getLocale(opts);
     const body = Object.assign({}, solutionPayload || {}, { locale });
+    if (opts.exportOptions && typeof opts.exportOptions === 'object') {
+      body.export_options = opts.exportOptions;
+    }
     const fetchFn = opts.fetch || root.fetch;
     if (typeof fetchFn !== 'function') {
       throw new Error('fetch API is unavailable');

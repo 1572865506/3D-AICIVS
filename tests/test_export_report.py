@@ -67,38 +67,36 @@ def test_excel_zh_sheets_and_consistency():
     assert isinstance(raw, bytes) and len(raw) > 1000
 
     wb = load_workbook(io.BytesIO(raw))
-    assert wb.sheetnames == ["总览与安全审计", "分步装柜作业表", "SKU 装柜汇总", "3D 坐标明细"]
+    assert wb.sheetnames == ["总览与安全签发", "SKU 装柜总清单", "分步装柜作业表", "托盘与安全明细", "3D 坐标明细"]
 
-    ws_sum = wb["总览与安全审计"]
-    summary_map = {ws_sum.cell(r, 1).value: ws_sum.cell(r, 2).value for r in range(2, ws_sum.max_row + 1)}
-    assert summary_map["总装入件数"] == 12
-    assert summary_map["托盘数"] == 3
+    ws_sum = wb["总览与安全签发"]
+    assert ws_sum.cell(9, 2).value == "12 / 12"
+    assert ws_sum.cell(11, 5).value == 3
 
-    ws_sku = wb["SKU 装柜汇总"]
-    sku_qty_total = sum(ws_sku.cell(r, 6).value for r in range(2, ws_sku.max_row + 1))
-    sku_wt_total = sum(ws_sku.cell(r, 7).value for r in range(2, ws_sku.max_row + 1))
+    ws_sku = wb["SKU 装柜总清单"]
+    # 实装数列(G) 与 3D 坐标明细行数一致，总重列(I) 为原生公式
+    sku_qty_total = sum(ws_sku.cell(r, 7).value for r in range(2, ws_sku.max_row))
+    assert ws_sku.cell(2, 9).data_type == "f"
 
     ws_3d = wb["3D 坐标明细"]
     detail_rows = ws_3d.max_row - 1
-    detail_wt_total = sum(ws_3d.cell(r, 9).value for r in range(2, ws_3d.max_row + 1))
+    detail_wt_total = sum(ws_3d.cell(r, 10).value for r in range(2, ws_3d.max_row + 1))
 
     assert detail_rows == 12
-    assert sku_qty_total == detail_rows == summary_map["总装入件数"]
-    assert abs(sku_wt_total - detail_wt_total) < 1e-4
-    assert abs(summary_map["总重量 (kg)"] - detail_wt_total) < 1e-4
+    assert sku_qty_total == detail_rows
+    assert abs(detail_wt_total - 225.0) < 1e-4
 
 
 def test_excel_en_locale_and_alias_payload():
     raw = build_loading_excel(_alias_payload(), locale="en-US")
     wb = load_workbook(io.BytesIO(raw))
-    assert wb.sheetnames == ["Summary & Safety", "Step-by-Step Waves", "SKU Summary", "3D Placements"]
+    assert wb.sheetnames == ["Overview & Safety", "SKU Packing List", "Step-by-Step Guide", "Pallets & Safety", "3D Placements"]
 
-    ws_sum = wb["Summary & Safety"]
-    summary_map = {ws_sum.cell(r, 1).value: ws_sum.cell(r, 2).value for r in range(2, ws_sum.max_row + 1)}
-    assert summary_map["Container Type"] == "20GP"
-    assert summary_map["Total Boxes"] == 2
-    assert summary_map["Total Weight (kg)"] == 75.0
-    assert summary_map["Pallet Count"] == 1
+    ws_sum = wb["Overview & Safety"]
+    assert "20GP" in str(ws_sum.cell(1, 1).value)
+    assert ws_sum.cell(9, 2).value == "2 / 2"
+    assert "75.0" in str(ws_sum.cell(9, 5).value)
+    assert ws_sum.cell(11, 5).value == 1
     assert wb["3D Placements"].max_row - 1 == 2
 
 
