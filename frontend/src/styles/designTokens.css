@@ -102,3 +102,9 @@ body.slicer-timeline-visible:not(.packing-animation-active) #slicing-timeline-do
 #left-pane-manifest .sku-empty-card { padding: 10px 10px; gap: 4px; }
 #left-pane-manifest .sku-empty-icon { width: 26px; height: 26px; }
 #left-pane-manifest .sku-empty-desc { line-height: 1.25; }
+
+/* 6. GPU/WindowServer 合成层减负：消除 WebGL 画布上方大面积高斯模糊与常驻无限动画 */
+.glass-card, .workbench-drawer, .top-header, .bottom-island, #ux-right-inspector, .ux-prefs-menu, .ux-export-menu {
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+.cache-pulse-dot { animation: none !important; }

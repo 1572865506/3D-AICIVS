@@ -4552,7 +4552,7 @@
       window.orthoCamera = orthoCamera;
       window.perspectiveCamera = perspectiveCamera;
 
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: false });
       renderer.setSize(width, height);
       window.renderer = renderer;
       window.boxMeshes = boxMeshes;
@@ -4727,7 +4727,7 @@
         window.setCameraProjection('perspective', 'iso');
       }
 
-      animate();
+      window.wakeSceneRender(60);
     }
 
     function setupLighting() {
@@ -8097,19 +8097,7 @@
                 // Mac Safari / Chrome: Direct Promise-wrapped ClipboardItem within user gesture
                 const blobPromise = new Promise(async (resolve, reject) => {
                   try {
-                    const canvas = await window.html2canvas(document.body, {
-                      backgroundColor: '#dce5ef',
-                      useCORS: true,
-                      allowTaint: true,
-                      scale: Math.min(window.devicePixelRatio || 2, 2),
-                      logging: false,
-                      ignoreElements: (el) => {
-                        if (!el) return false;
-                        if (el.id === 'screenshot-menu-dropdown') return true;
-                        if (el.classList && el.classList.contains('toast-notification')) return true;
-                        return false;
-                      }
-                    });
+                    const canvas = await captureFullBodyHtml2Canvas(true);
                     if (!canvas) {
                       reject(new Error('Canvas null'));
                       return;
@@ -8132,19 +8120,7 @@
             }
 
             // Fallback for standard browsers
-            const canvas = await window.html2canvas(document.body, {
-              backgroundColor: '#dce5ef',
-              useCORS: true,
-              allowTaint: true,
-              scale: Math.min(window.devicePixelRatio || 2, 2),
-              logging: false,
-              ignoreElements: (el) => {
-                if (!el) return false;
-                if (el.id === 'screenshot-menu-dropdown') return true;
-                if (el.classList && el.classList.contains('toast-notification')) return true;
-                return false;
-              }
-            });
+            const canvas = await captureFullBodyHtml2Canvas(true);
 
             if (!canvas) {
               showToast('全景截图生成失败', 'warning');
@@ -8171,18 +8147,7 @@
             }, 'image/png');
           } else {
             // Download file
-            const canvas = await window.html2canvas(document.body, {
-              backgroundColor: '#dce5ef',
-              useCORS: true,
-              allowTaint: true,
-              scale: Math.min(window.devicePixelRatio || 2, 2),
-              logging: false,
-              ignoreElements: (el) => {
-                if (!el) return false;
-                if (el.id === 'screenshot-menu-dropdown') return true;
-                return false;
-              }
-            });
+            const canvas = await captureFullBodyHtml2Canvas(false);
             downloadCanvasImage(canvas, filename);
             showToast(`带 UI 全景截图已成功下载（${filename}）！`, 'success', '💾 下载成功');
           }
@@ -8244,6 +8209,39 @@
         showToast('截图操作异常: ' + (err.message || err), 'warning');
       }
     };
+
+    // html2canvas 在 preserveDrawingBuffer: false 下安全捕获当前 3D 帧
+    async function captureFullBodyHtml2Canvas(ignoreToast) {
+      if (renderer && scene && camera) renderer.render(scene, camera);
+      const liveCanvas = renderer ? renderer.domElement : null;
+      let snapDataUrl = '';
+      try { if (liveCanvas) snapDataUrl = liveCanvas.toDataURL('image/png'); } catch (_) {}
+      return window.html2canvas(document.body, {
+        backgroundColor: '#dce5ef',
+        useCORS: true,
+        allowTaint: true,
+        scale: Math.min(window.devicePixelRatio || 2, 2),
+        logging: false,
+        ignoreElements: (el) => {
+          if (!el) return false;
+          if (el.id === 'screenshot-menu-dropdown') return true;
+          if (ignoreToast && el.classList && el.classList.contains('toast-notification')) return true;
+          return false;
+        },
+        onclone: (clonedDoc) => {
+          if (!snapDataUrl) return;
+          const clonedCanvas = clonedDoc.querySelector('#canvas-container canvas');
+          if (clonedCanvas && clonedCanvas.parentNode) {
+            const img = clonedDoc.createElement('img');
+            img.src = snapDataUrl;
+            img.style.cssText = clonedCanvas.style.cssText;
+            img.width = clonedCanvas.width;
+            img.height = clonedCanvas.height;
+            clonedCanvas.parentNode.replaceChild(img, clonedCanvas);
+          }
+        }
+      });
+    }
 
     function downloadCanvasImage(canvas, filename) {
       const dataUrl = canvas.toDataURL('image/png');
@@ -9730,16 +9728,89 @@
       }
     }
 
+    // --- 按需休眠无损渲染调度器（静止态 0 FPS / 0% GPU，交互态 100% 原生 Retina 满帧） ---
+    let _rafActive = false;
+    let _renderWakeFrames = 60;
+    let _raycastCheckPending = false;
+    const _prevCamPos = new THREE.Vector3(NaN, NaN, NaN);
+    const _prevTargetPos = new THREE.Vector3(NaN, NaN, NaN);
+    let _prevCamZoom = NaN;
+
+    window.wakeSceneRender = function(frames = 24, raycastOnly = false) {
+      if (document.hidden) return;
+      if (raycastOnly) {
+        _raycastCheckPending = true;
+      } else {
+        _renderWakeFrames = Math.max(_renderWakeFrames, frames);
+      }
+      if (!_rafActive) {
+        _rafActive = true;
+        requestAnimationFrame(animate);
+      }
+    };
+
     function animate() {
-      requestAnimationFrame(animate);
+      if (document.hidden) {
+        _rafActive = false;
+        return;
+      }
       if (controls) controls.update();
       enforceViewportBoundaries();
-      updateAdaptiveCutaway();
+
+      let camMoved = false;
+      if (camera && controls) {
+        const posDistSq = camera.position.distanceToSquared(_prevCamPos);
+        const tgtDistSq = controls.target.distanceToSquared(_prevTargetPos);
+        const zoomDiff = Math.abs((camera.zoom || 1) - _prevCamZoom);
+        if (isNaN(posDistSq) || posDistSq > 1e-8 || tgtDistSq > 1e-8 || zoomDiff > 1e-6) {
+          camMoved = true;
+          _prevCamPos.copy(camera.position);
+          _prevTargetPos.copy(controls.target);
+          _prevCamZoom = camera.zoom || 1;
+        }
+      }
+
+      const prevHovered = hoveredBox;
       checkRaycast();
-      if (renderer && scene && camera) {
+      const hoverChanged = (hoveredBox !== prevHovered);
+      _raycastCheckPending = false;
+
+      const shadowDirty = Boolean(renderer && renderer.shadowMap && renderer.shadowMap.needsUpdate);
+      const shouldRender = camMoved || hoverChanged || isCameraDirty || isPackingAnimating || shadowDirty || _renderWakeFrames > 0;
+
+      if (shouldRender && renderer && scene && camera) {
+        updateAdaptiveCutaway();
         renderer.render(scene, camera);
+        if (_renderWakeFrames > 0) _renderWakeFrames--;
+      }
+
+      if (shouldRender || isOrbiting || isPackingAnimating || _raycastCheckPending) {
+        _rafActive = true;
+        requestAnimationFrame(animate);
+      } else {
+        _rafActive = false;
       }
     }
+
+    (function installDemandRenderTriggers() {
+      const wakeFull = () => window.wakeSceneRender(30, false);
+      const wakeShort = () => window.wakeSceneRender(12, false);
+      ['pointerdown', 'wheel', 'click', 'input', 'change', 'keydown', 'resize'].forEach((evt) => {
+        window.addEventListener(evt, wakeFull, { capture: true, passive: true });
+      });
+      window.addEventListener('pointermove', () => {
+        if (isOrbiting) window.wakeSceneRender(20, false);
+        else window.wakeSceneRender(0, true);
+      }, { passive: true });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) window.wakeSceneRender(20, false);
+      });
+      document.addEventListener('DOMContentLoaded', () => {
+        if (typeof MutationObserver === 'function' && document.body) {
+          new MutationObserver(wakeShort).observe(document.body, { childList: true, subtree: true });
+        }
+      });
+    })();
 
     // --- PHASE 2: 3D SLICER & EXPERT ANNOTATION CONTROLLERS ---
     window.toggleSlicerPanel = function() {
