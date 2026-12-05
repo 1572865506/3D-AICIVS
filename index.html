@@ -45,6 +45,8 @@
   <script src="/frontend/src/ui/jobProgress.js"></script>
   <script src="/frontend/src/loadingReportExport.js"></script>
   <script src="/frontend/src/ui/exportOptionsModal.js"></script>
+  <script src="/frontend/src/scene/realisticContainerBuilder.js"></script>
+  <script src="/frontend/src/scene/semiTruckRig.js"></script>
   <style>
     body:not(.dev-mode) .dev-only{display:none !important;}
     .ux-export-dropdown{position:relative;display:inline-flex;align-items:center;}
@@ -1029,6 +1031,10 @@
         <button class="btn-island-action" id="btn-door-toggle" onclick="toggleDoorAction()" title="开关集装箱箱门">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v14"/><path d="M2 20h20"/><circle cx="14" cy="12" r="1"/></svg>
           <span id="txt-door" data-i18n="dock.doorOpen">开门</span>
+        </button>
+
+        <button class="btn-island-action" id="btn-truck-mode" onclick="cycleTruckMode()" ondblclick="replayTruckIntro()" title="单击切换重卡显示（半透/实体/隐藏），双击重播入场">
+          <span id="txt-truck-mode" data-i18n="dock.truck">🚛 重卡</span>
         </button>
 
         <button class="btn-island-action" id="btn-orientation-mode" onclick="togglePackageOrientationMode()" title="切换真实包装贴图与产品向上方向辅助线">
@@ -3537,6 +3543,12 @@
     let cameraMode = 'ortho';
     let cameraTransitionToken = 0;
     let containerGroup, cargoGroup, cavityGroup, doorLeftGroup, doorRightGroup;
+    const CHASSIS_BED_H = 1.04;
+    let semiTruckRig = null;
+    let _truckIntroCutawayBackup = null;
+    function getContainerCenterY() {
+      return ((currentSpec && currentSpec.extH) ? currentSpec.extH : 2.896) / 2 + CHASSIS_BED_H;
+    }
     let progressCargoGroup = null;
     let progressMeshes = new Map();
     let progressGeneration = -1;
@@ -3667,11 +3679,11 @@
       cameraMode: 'ortho',
       foregroundOpacity: 0.06,
       glassColor: '#cfe3f7',
-      frameColor: '#2f383d',
-      frameMetal: 0.88,
-      frameRough: 0.58,
-      bump: 0.60,
-      backColor: '#43474c',
+      frameColor: '#6e7682',
+      frameMetal: 0.62,
+      frameRough: 0.44,
+      bump: 0.45,
+      backColor: '#a4acb6',
       exposure: 0.85,
       sunIntensity: 2.5,
       ambIntensity: 0.30,
@@ -4543,10 +4555,10 @@
         1000
       );
       orthoCamera.position.set(-20, 19.8, 20);
-      orthoCamera.lookAt(0, currentSpec.extH / 2, 0);
+      orthoCamera.lookAt(0, getContainerCenterY(), 0);
       perspectiveCamera = new THREE.PerspectiveCamera(38, aspect, 0.1, 200);
       perspectiveCamera.position.set(-20, 19.8, 20);
-      perspectiveCamera.lookAt(0, currentSpec.extH / 2, 0);
+      perspectiveCamera.lookAt(0, getContainerCenterY(), 0);
       camera = orthoCamera;
       window.camera = camera;
       window.orthoCamera = orthoCamera;
@@ -4601,7 +4613,7 @@
       controls.minPolarAngle = 0.0001;
       controls.maxPolarAngle = Math.PI / 2;
       controls.screenSpacePanning = true;
-      controls.target.set(0, currentSpec.extH / 2, 0);
+      controls.target.set(0, getContainerCenterY(), 0);
       controls.update();
 
       // High-performance dirty-checking listeners for OrbitControls
@@ -4727,6 +4739,7 @@
         window.setCameraProjection('perspective', 'iso');
       }
 
+      playSemiTruckIntro();
       window.wakeSceneRender(60);
     }
 
@@ -4773,7 +4786,7 @@
       const W = Math.max(1, currentSpec.extW || 2.4);
       const H = Math.max(1, currentSpec.extH || 2.8);
       // Cover the container footprint plus a soft margin (previous fixed ±16m was wasteful).
-      const d = Math.max(7.5, Math.max(L, W, H) * 0.75 + 2.0);
+      const d = Math.max(9.5, Math.max(L + 4.5, W, H + CHASSIS_BED_H) * 0.75 + 2.0);
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
       sunLight.shadow.camera.top = d;
@@ -4793,7 +4806,7 @@
       const x = r * Math.sin(radAzimuth);
       const z = r * Math.cos(radAzimuth);
       sunLight.position.set(x, y, z);
-      if (sunLight.target) sunLight.target.position.set(0, (currentSpec ? currentSpec.extH / 2 : 1.4), 0);
+      if (sunLight.target) sunLight.target.position.set(0, getContainerCenterY(), 0);
     }
 
     function setupEnvironment() {
@@ -4892,7 +4905,7 @@
       containerGroup = new THREE.Group();
       scene.add(containerGroup);
 
-      const elevationY = halfH + 0.04;
+      const elevationY = halfH + CHASSIS_BED_H;
       containerGroup.position.set(0, elevationY, 0);
 
       steelNormalMap = createSteelNormalMap();
@@ -4917,11 +4930,11 @@
 
       solidBackMat = new THREE.MeshStandardMaterial({
         color: new THREE.Color(renderConfig.backColor),
-        roughness: 0.56,
-        metalness: 0.18,
+        roughness: 0.44,
+        metalness: 0.46,
         normalMap: steelNormalMap,
-        normalScale: new THREE.Vector2(0.10, 0.10),
-        envMapIntensity: 0.42,
+        normalScale: new THREE.Vector2(0.08, 0.08),
+        envMapIntensity: 0.58,
         side: THREE.DoubleSide
       });
 
@@ -4942,154 +4955,42 @@
         side: THREE.DoubleSide
       });
 
-      const cornerConfigs = [
-        { pos: [-halfL + cs/2, -halfH + cs/2, -halfW + cs/2], faces: ['back', 'door', 'floor'] },
-        { pos: [ halfL - cs/2, -halfH + cs/2, -halfW + cs/2], faces: ['back', 'rear', 'floor'] },
-        { pos: [-halfL + cs/2, -halfH + cs/2,  halfW - cs/2], faces: ['front', 'door', 'floor'] },
-        { pos: [ halfL - cs/2, -halfH + cs/2,  halfW - cs/2], faces: ['front', 'rear', 'floor'] },
-        { pos: [-halfL + cs/2,  halfH - cs/2, -halfW + cs/2], faces: ['back', 'door', 'roof'] },
-        { pos: [ halfL - cs/2,  halfH - cs/2, -halfW + cs/2], faces: ['back', 'rear', 'roof'] },
-        { pos: [-halfL + cs/2,  halfH - cs/2,  halfW - cs/2], faces: ['front', 'door', 'roof'] },
-        { pos: [ halfL - cs/2,  halfH - cs/2,  halfW - cs/2], faces: ['front', 'rear', 'roof'] }
-      ];
+      if (window.RealisticContainerBuilder && typeof window.RealisticContainerBuilder.buildContainerAssembly === 'function') {
+        const built = window.RealisticContainerBuilder.buildContainerAssembly({
+          THREE,
+          containerGroup,
+          currentSpec,
+          renderConfig,
+          dims: { cs, postW: POST_W, railH: RAIL_H, railD: RAIL_D },
+          materials: { frameSolidMat, foregroundCutawayMat, solidBackMat, steelFloorMat },
+          registerDynamicSkeleton,
+          dynamicWalls,
+          dynamicDoorComponents
+        });
+        doorLeftGroup = built.doorLeftGroup;
+        doorRightGroup = built.doorRightGroup;
+        fitShadowCamera();
+        invalidateShadowMap();
+      } else {
+        // Fallback legacy builder
+        buildFrontDoors(postX, postZ, H - RAIL_H * 2 + 0.02, hardwareMat);
+      }
 
-      const slotMat = new THREE.MeshBasicMaterial({ color: 0x11161b, side: THREE.DoubleSide });
-      cornerConfigs.forEach((item) => {
-        const cornerGroup = new THREE.Group();
-        cornerGroup.position.set(...item.pos);
-
-        const block = new THREE.Mesh(new THREE.BoxGeometry(cs, cs, cs), frameSolidMat);
-        cornerGroup.add(block);
-
-        const topHole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.015, 16), slotMat);
-        topHole.scale.set(1.4, 1, 0.9);
-        topHole.position.set(0, item.pos[1] > 0 ? cs/2 + 0.001 : -cs/2 - 0.001, 0);
-        cornerGroup.add(topHole);
-
-        registerDynamicSkeleton(block, item.faces);
-        registerDynamicSkeleton(topHole, item.faces);
-        containerGroup.add(cornerGroup);
-      });
-
-      const postH = H - cs * 2;
-      const postConfigs = [
-        { pos: [-postX, 0, -postZ], faces: ['door', 'back'] },
-        { pos: [ postX, 0, -postZ], faces: ['rear', 'back'] },
-        { pos: [-postX, 0,  postZ], faces: ['door', 'front'] },
-        { pos: [ postX, 0,  postZ], faces: ['rear', 'front'] }
-      ];
-      postConfigs.forEach(p => {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(POST_W, postH, POST_W), frameSolidMat);
-        post.position.set(...p.pos);
-        registerDynamicSkeleton(post, p.faces);
-        containerGroup.add(post);
-      });
-
-      const railLX = L - cs * 2;
-      const railWZ = W - cs * 2;
-
-      const bY = -halfH + RAIL_H / 2;
-      const bSide1 = new THREE.Mesh(new THREE.BoxGeometry(railLX, RAIL_H, RAIL_D), frameSolidMat);
-      bSide1.position.set(0, bY, -postZ);
-      registerDynamicSkeleton(bSide1, ['back', 'floor']);
-      containerGroup.add(bSide1);
-
-      const bSide2 = new THREE.Mesh(new THREE.BoxGeometry(railLX, RAIL_H, RAIL_D), frameSolidMat);
-      bSide2.position.set(0, bY, postZ);
-      registerDynamicSkeleton(bSide2, ['front', 'floor']);
-      containerGroup.add(bSide2);
-
-      const bEndRear = new THREE.Mesh(new THREE.BoxGeometry(RAIL_D, RAIL_H, railWZ), frameSolidMat);
-      bEndRear.position.set(postX, bY, 0);
-      registerDynamicSkeleton(bEndRear, ['rear', 'floor']);
-      containerGroup.add(bEndRear);
-
-      const bEndFront = new THREE.Mesh(new THREE.BoxGeometry(RAIL_D, RAIL_H, railWZ), frameSolidMat);
-      bEndFront.position.set(-postX, bY, 0);
-      registerDynamicSkeleton(bEndFront, ['door', 'floor']);
-      containerGroup.add(bEndFront);
-
-      const tY = halfH - RAIL_H / 2;
-      const tSide1 = new THREE.Mesh(new THREE.BoxGeometry(railLX, RAIL_H, RAIL_D), frameSolidMat);
-      tSide1.position.set(0, tY, -postZ);
-      registerDynamicSkeleton(tSide1, ['back', 'roof']);
-      containerGroup.add(tSide1);
-
-      const tSide2 = new THREE.Mesh(new THREE.BoxGeometry(railLX, RAIL_H, RAIL_D), frameSolidMat);
-      tSide2.position.set(0, tY, postZ);
-      registerDynamicSkeleton(tSide2, ['front', 'roof']);
-      containerGroup.add(tSide2);
-
-      const tEndRear = new THREE.Mesh(new THREE.BoxGeometry(RAIL_D, RAIL_H, railWZ), frameSolidMat);
-      tEndRear.position.set(postX, tY, 0);
-      registerDynamicSkeleton(tEndRear, ['rear', 'roof']);
-      containerGroup.add(tEndRear);
-
-      const tEndFront = new THREE.Mesh(new THREE.BoxGeometry(RAIL_D, RAIL_H, railWZ), frameSolidMat);
-      tEndFront.position.set(-postX, tY, 0);
-      registerDynamicSkeleton(tEndFront, ['door', 'roof']);
-      containerGroup.add(tEndFront);
-
-      // Floor Top Plane aligned with startY
-      const innerL = intL + 0.02;
-      const innerW = intW + 0.02;
-      const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(innerL, 0.028, innerW), steelFloorMat);
-      floorMesh.position.set(0, -intH / 2 - 0.014, 0);
-      floorMesh.receiveShadow = true;
-      floorMesh.userData = { faceKey: 'floor', normal: new THREE.Vector3(0, -1, 0), defaultMat: steelFloorMat };
-      dynamicWalls.push(floorMesh);
-      containerGroup.add(floorMesh);
-
-      // Panel Dimensions firmly nested inside the frames (Zero Gaps / 100% Enclosed)
-      const panelSpanH = H - RAIL_H * 2 + 0.02;
-      const panelSpanL = L - POST_W * 2 + 0.02;
-      const panelSpanW = W - POST_W * 2 + 0.02;
-      const numWavesLong = Math.round(L * 2.8);
-
-      // Roof Panel placed safely above usable cargo height
-      const roofGeo = createSmoothCorrugatedGeometry(panelSpanL, panelSpanW, numWavesLong, 0.025);
-      const roofM = new THREE.Mesh(roofGeo, foregroundCutawayMat);
-      roofM.rotation.x = -Math.PI / 2;
-      roofM.position.set(0, halfH - RAIL_H / 2, 0);
-      roofM.castShadow = true;
-      roofM.userData = { faceKey: 'roof', normal: new THREE.Vector3(0, 1, 0), defaultMat: solidBackMat };
-      dynamicWalls.push(roofM);
-      containerGroup.add(roofM);
-
-      // Side corrugated panels centered exactly at ±postZ (Nested perfectly inside rails!)
-      const sideGeo = createSmoothCorrugatedGeometry(panelSpanL, panelSpanH, numWavesLong, 0.025);
-      const frontSideM = new THREE.Mesh(sideGeo, foregroundCutawayMat);
-      frontSideM.position.set(0, 0, postZ);
-      frontSideM.castShadow = true;
-      frontSideM.userData = { faceKey: 'front', normal: new THREE.Vector3(0, 0, 1), defaultMat: solidBackMat };
-      dynamicWalls.push(frontSideM);
-      containerGroup.add(frontSideM);
-
-      const backSideM = new THREE.Mesh(sideGeo, solidBackMat);
-      backSideM.position.set(0, 0, -postZ);
-      backSideM.castShadow = true;
-      backSideM.receiveShadow = true;
-      backSideM.userData = { faceKey: 'back', normal: new THREE.Vector3(0, 0, -1), defaultMat: solidBackMat };
-      dynamicWalls.push(backSideM);
-      containerGroup.add(backSideM);
-
-      // Rear Wall corrugated panel centered at +postX
-      const endGeo = createSmoothCorrugatedGeometry(panelSpanW, panelSpanH, 10, 0.025);
-      const rearEndM = new THREE.Mesh(endGeo, solidBackMat);
-      rearEndM.rotation.y = -Math.PI / 2;
-      rearEndM.position.set(postX, 0, 0);
-      rearEndM.castShadow = true;
-      rearEndM.receiveShadow = true;
-      rearEndM.userData = { faceKey: 'rear', normal: new THREE.Vector3(1, 0, 0), defaultMat: solidBackMat };
-      dynamicWalls.push(rearEndM);
-      containerGroup.add(rearEndM);
-
-      // Front Doors precisely matching postX, postZ with ZERO GAP in the center!
-      buildFrontDoors(postX, postZ, panelSpanH, hardwareMat);
+      if (window.SemiTruckRig && typeof window.SemiTruckRig.createRig === 'function') {
+        if (!semiTruckRig) {
+          semiTruckRig = window.SemiTruckRig.createRig({ THREE, dims: { L, W, H, bedY: CHASSIS_BED_H } });
+          scene.add(semiTruckRig.group);
+          window.semiTruckRig = semiTruckRig;
+        } else {
+          semiTruckRig.rebuild({ L, W, H, bedY: CHASSIS_BED_H });
+        }
+        syncTruckButtonUI();
+      }
 
       if (contactShadowPlane) {
         contactShadowPlane.geometry.dispose();
-        contactShadowPlane.geometry = new THREE.PlaneGeometry(L + 2.0, W + 1.8);
+        contactShadowPlane.geometry = new THREE.PlaneGeometry(L + 5.8, W + 2.0);
+        contactShadowPlane.position.set(1.4, 0.012, 0);
       }
 
       // Build External Ground Depth Ruler (外侧地面刻度标尺，高度紧贴地面 Y=0.025)
@@ -6299,7 +6200,7 @@
         perspectiveCamera.aspect = aspect;
         perspectiveCamera.updateProjectionMatrix();
       }
-      controls.target.set(0, currentSpec.extH / 2, 0);
+      controls.target.set(0, getContainerCenterY(), 0);
       controls.update();
 
       rebuildContainerModel();
@@ -8520,8 +8421,65 @@
 
     // --- 12. FLOATING BOTTOM ISLAND ACTIONS ---
     function getCameraTarget() {
-      return new THREE.Vector3(0, currentSpec.extH / 2, 0);
+      return new THREE.Vector3(0, getContainerCenterY(), 0);
     }
+
+    function syncTruckButtonUI() {
+      const btn = document.getElementById('btn-truck-mode');
+      if (!btn || !semiTruckRig) return;
+      const mode = semiTruckRig.getMode();
+      btn.classList.toggle('primary', mode === 'solid');
+      btn.style.opacity = mode === 'hidden' ? '0.55' : '1';
+      btn.dataset.truckMode = mode;
+    }
+
+    function playSemiTruckIntro() {
+      if (!semiTruckRig || !containerGroup) return;
+      if (_truckIntroCutawayBackup === null) {
+        _truckIntroCutawayBackup = Boolean(renderConfig.smartCutaway);
+      }
+      semiTruckRig.playIntroAnimation({
+        containerGroup,
+        wakeRender: (f) => window.wakeSceneRender(f || 4),
+        onUpdate: (st) => {
+          const wantCutaway = st.cutawaySuspended ? false : Boolean(_truckIntroCutawayBackup);
+          if (renderConfig.smartCutaway !== wantCutaway) {
+            renderConfig.smartCutaway = wantCutaway;
+            isCameraDirty = true;
+          }
+        },
+        onComplete: () => {
+          if (_truckIntroCutawayBackup !== null) {
+            renderConfig.smartCutaway = _truckIntroCutawayBackup;
+            _truckIntroCutawayBackup = null;
+          }
+          isCameraDirty = true;
+          syncTruckButtonUI();
+          invalidateShadowMap();
+          window.wakeSceneRender(6);
+        }
+      });
+    }
+
+    window.cycleTruckMode = function() {
+      if (!semiTruckRig) return;
+      semiTruckRig.stopIntro();
+      if (_truckIntroCutawayBackup !== null) {
+        renderConfig.smartCutaway = _truckIntroCutawayBackup;
+        _truckIntroCutawayBackup = null;
+      }
+      if (containerGroup) containerGroup.position.x = 0;
+      semiTruckRig.group.position.x = 0;
+      semiTruckRig.cycleTruckVisibility();
+      syncTruckButtonUI();
+      isCameraDirty = true;
+      invalidateShadowMap();
+      window.wakeSceneRender(6);
+    };
+
+    window.replayTruckIntro = function() {
+      playSemiTruckIntro();
+    };
 
     function getPerspectiveDistance(type) {
       const L = Math.max(1, currentSpec.extL || 12);
@@ -9467,7 +9425,7 @@
       }
 
       camera.getWorldPosition(_camDir);
-      _camDir.y -= (H / 2 + 0.04);
+      _camDir.y -= (containerGroup ? containerGroup.position.y : getContainerCenterY());
       _camDir.normalize();
 
       const faceStates = { floor: false, roof: false, front: false, back: false, rear: false, door: false };
@@ -9702,7 +9660,7 @@
       if (isPackingAnimating && packingAnimationState && packingAnimationState.follow) {
         return;
       }
-      DEFAULT_CONTAINER_CENTER.y = currentSpec.extH / 2;
+      DEFAULT_CONTAINER_CENTER.y = getContainerCenterY();
 
       const targetPos = controls.target;
       const distFromCenter = targetPos.distanceTo(DEFAULT_CONTAINER_CENTER);
