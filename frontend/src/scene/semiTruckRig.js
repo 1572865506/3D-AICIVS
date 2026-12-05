@@ -13,9 +13,9 @@
   const TOTAL_DURATION = DRIVE_DURATION + FADE_DURATION;
 
   const COLORS = Object.freeze({
-    cabWhite: 0xf2f5f8, royalBlue: 0x1e5aa8, chassisDark: 0x2b3038,
-    grilleDark: 0x20252c, glassDark: 0x161e28, tireBlack: 0x1d2025,
-    rimGrey: 0x6e7682, chrome: 0xd4dce4, headlight: 0xeef7ff,
+    cabWhite: 0xf4f7fa, royalBlue: 0x0f4699, chassisDark: 0x1b1f26,
+    grilleDark: 0x14181f, glassDark: 0x0e1522, tireBlack: 0x111317,
+    rimGrey: 0x7c8594, chrome: 0xd8e0e8, headlight: 0xeef7ff,
     tailRed: 0xd93829, amber: 0xf0a518, plateWhite: 0xf4f6f8
   });
 
@@ -27,18 +27,18 @@
 
   function createMaterialBank(T) {
     const defs = {
-      cabWhite:    { color: COLORS.cabWhite,    metalness: 0.14, roughness: 0.28 },
-      royalBlue:   { color: COLORS.royalBlue,   metalness: 0.20, roughness: 0.34 },
-      chassisDark: { color: COLORS.chassisDark, metalness: 0.48, roughness: 0.56 },
-      grilleDark:  { color: COLORS.grilleDark,  metalness: 0.35, roughness: 0.48 },
-      glassDark:   { color: COLORS.glassDark,   metalness: 0.62, roughness: 0.10 },
-      tireBlack:   { color: COLORS.tireBlack,   metalness: 0.06, roughness: 0.86 },
-      rimGrey:     { color: COLORS.rimGrey,     metalness: 0.72, roughness: 0.34 },
-      chrome:      { color: COLORS.chrome,      metalness: 0.88, roughness: 0.22 },
+      cabWhite:    { color: COLORS.cabWhite,    metalness: 0.10, roughness: 0.30, envMapIntensity: 0.35 },
+      royalBlue:   { color: COLORS.royalBlue,   metalness: 0.18, roughness: 0.34, envMapIntensity: 0.22 },
+      chassisDark: { color: COLORS.chassisDark, metalness: 0.38, roughness: 0.62, envMapIntensity: 0.20 },
+      grilleDark:  { color: COLORS.grilleDark,  metalness: 0.28, roughness: 0.52, envMapIntensity: 0.18 },
+      glassDark:   { color: COLORS.glassDark,   metalness: 0.65, roughness: 0.12, envMapIntensity: 0.42 },
+      tireBlack:   { color: COLORS.tireBlack,   metalness: 0.04, roughness: 0.90, envMapIntensity: 0.10 },
+      rimGrey:     { color: COLORS.rimGrey,     metalness: 0.72, roughness: 0.32, envMapIntensity: 0.48 },
+      chrome:      { color: COLORS.chrome,      metalness: 0.88, roughness: 0.22, envMapIntensity: 0.65 },
       headlight:   { color: COLORS.headlight,   metalness: 0.10, roughness: 0.15, emissive: 0xdbeeff, emissiveIntensity: 0.55 },
       tailRed:     { color: COLORS.tailRed,     metalness: 0.18, roughness: 0.25, emissive: 0x991b1b, emissiveIntensity: 0.35 },
       amber:       { color: COLORS.amber,       metalness: 0.18, roughness: 0.28, emissive: 0xb45309, emissiveIntensity: 0.30 },
-      plateWhite:  { color: COLORS.plateWhite,  metalness: 0.08, roughness: 0.50 }
+      plateWhite:  { color: COLORS.plateWhite,  metalness: 0.08, roughness: 0.50, envMapIntensity: 0.30 }
     };
     const solid = {};
     const ghost = {};
@@ -160,9 +160,9 @@
     group.add(cabPivot);
     const lx = (wx) => wx - steerAxleX;
 
-    addPart(T, cabPivot, new T.BoxGeometry(cabLen, 2.02, cabW), 'cabWhite', bank, [lx(cabCenterX), 1.06, 0], null, true, meshes);
-    addPart(T, cabPivot, new T.BoxGeometry(cabLen * 0.86, 0.48, cabW * 0.92), 'cabWhite', bank, [lx(cabCenterX - 0.18), 2.28, 0], [0, 0, -0.14], true, meshes);
-    addPart(T, cabPivot, new T.BoxGeometry(0.68, 0.05, 0.86), 'glassDark', bank, [lx(cabCenterX + 0.20), 2.48, 0], [0, 0, -0.14], false, meshes);
+    addPart(T, cabPivot, new T.BoxGeometry(cabLen, 2.04, cabW), 'cabWhite', bank, [lx(cabCenterX), 1.06, 0], null, true, meshes);
+    addPart(T, cabPivot, new T.BoxGeometry(cabLen * 0.90, 0.58, cabW * 0.96), 'cabWhite', bank, [lx(cabCenterX - 0.14), 2.18, 0], [0, 0, -0.14], true, meshes);
+    addPart(T, cabPivot, new T.BoxGeometry(0.68, 0.05, 0.86), 'glassDark', bank, [lx(cabCenterX + 0.18), 2.42, 0], [0, 0, -0.14], false, meshes);
     addPart(T, cabPivot, new T.BoxGeometry(0.28, 0.46, cabW + 0.02), 'cabWhite', bank, [lx(cabFrontX + 0.06), -0.34, 0], null, true, meshes);
     addPart(T, cabPivot, new T.BoxGeometry(cabLen * 0.96, 0.24, cabW + 0.04), 'royalBlue', bank, [lx(cabCenterX + 0.04), 0.12, 0], null, false, meshes);
     [-cabW * 0.495, cabW * 0.495].forEach((z) => {

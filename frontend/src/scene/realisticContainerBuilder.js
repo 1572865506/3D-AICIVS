@@ -277,25 +277,31 @@
 
     const sideTexFront = createContainerSideTexture(currentSpec, { baseColor: renderConfig.backColor, tractorOnRight: true }, T);
     const sideTexBack = createContainerSideTexture(currentSpec, { baseColor: renderConfig.backColor, tractorOnRight: false }, T);
-    const makeSideMat = (tex) => new T.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: 0.44, metalness: 0.46, envMapIntensity: 0.58, side: T.DoubleSide });
+    const makeSideMat = (tex) => new T.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: 0.44, metalness: 0.36, envMapIntensity: 0.45, side: T.FrontSide });
+    const interiorLiningMat = new T.MeshStandardMaterial({ color: 0xb0b7c0, roughness: 0.52, metalness: 0.28, envMapIntensity: 0.36, side: T.BackSide });
     const sideMatFront = sideTexFront ? makeSideMat(sideTexFront) : solidBackMat;
     const sideMatBack = sideTexBack ? makeSideMat(sideTexBack) : solidBackMat;
 
-    const addWall = (geo, initMat, defaultMat, pos, rot, faceKey, normal, recvShadow) => {
+    const addWall = (geo, initMat, defaultMat, pos, rot, faceKey, normal, recvShadow, addInteriorLining) => {
       const m = new T.Mesh(geo, initMat);
       m.position.set(pos[0], pos[1], pos[2]);
       if (rot) m.rotation.set(rot[0], rot[1], rot[2]);
       m.castShadow = true;
       if (recvShadow) m.receiveShadow = true;
       m.userData = { faceKey, normal: new T.Vector3(normal[0], normal[1], normal[2]), defaultMat };
+      if (addInteriorLining) {
+        const inner = new T.Mesh(geo, interiorLiningMat);
+        inner.receiveShadow = Boolean(recvShadow);
+        m.add(inner);
+      }
       dynamicWalls.push(m);
       containerGroup.add(m);
     };
     const sideGeo = createTrapezoidalCorrugatedGeometry(panelSpanL, panelSpanH, numWavesLong, 0.032, T);
-    addWall(createTrapezoidalCorrugatedGeometry(panelSpanL, panelSpanW, numWavesLong, 0.026, T), foregroundCutawayMat, solidBackMat, [0, halfH - railH * 0.5, 0], [-Math.PI * 0.5, 0, 0], 'roof', [0, 1, 0], false);
-    addWall(sideGeo, foregroundCutawayMat, sideMatFront, [0, 0, postZ], null, 'front', [0, 0, 1], false);
-    addWall(sideGeo, sideMatBack, sideMatBack, [0, 0, -postZ], [0, Math.PI, 0], 'back', [0, 0, -1], true);
-    addWall(createTrapezoidalCorrugatedGeometry(panelSpanW, panelSpanH, 10, 0.030, T), solidBackMat, solidBackMat, [postX, 0, 0], [0, -Math.PI * 0.5, 0], 'rear', [1, 0, 0], true);
+    addWall(createTrapezoidalCorrugatedGeometry(panelSpanL, panelSpanW, numWavesLong, 0.026, T), foregroundCutawayMat, solidBackMat, [0, halfH - railH * 0.5, 0], [-Math.PI * 0.5, 0, 0], 'roof', [0, 1, 0], false, false);
+    addWall(sideGeo, foregroundCutawayMat, sideMatFront, [0, 0, postZ], null, 'front', [0, 0, 1], false, true);
+    addWall(sideGeo, sideMatBack, sideMatBack, [0, 0, -postZ], [0, Math.PI, 0], 'back', [0, 0, -1], true, true);
+    addWall(createTrapezoidalCorrugatedGeometry(panelSpanW, panelSpanH, 10, 0.030, T), solidBackMat, solidBackMat, [postX, 0, 0], [0, -Math.PI * 0.5, 0], 'rear', [1, 0, 0], true, false);
 
     // 后双开门（位于 -postX，含橡胶门封、4 根镀锌锁杆、每侧 4 枚铰链）
     const doorGeo = createTrapezoidalCorrugatedGeometry(postZ + 0.003 - 0.096, panelSpanH - 0.096, 6, 0.028, T);

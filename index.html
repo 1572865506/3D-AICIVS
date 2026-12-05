@@ -9403,9 +9403,17 @@
 
       const H = currentSpec.extH;
 
-      if (!renderConfig.smartCutaway) {
+      const showroomSolidExterior = Boolean(
+        semiTruckRig && typeof semiTruckRig.getMode === 'function' &&
+        semiTruckRig.getMode() === 'solid' &&
+        (!boxMeshes || boxMeshes.length === 0) &&
+        !isDoorOpen
+      );
+
+      if (!renderConfig.smartCutaway || showroomSolidExterior) {
         dynamicWalls.forEach(wall => {
           if (wall.material !== wall.userData.defaultMat) wall.material = wall.userData.defaultMat;
+          if (wall.children && wall.children.length > 0) wall.children.forEach(c => { c.visible = true; });
           wall.visible = true;
           setShadowCasterState(wall, true);
         });
@@ -9437,11 +9445,13 @@
 
         if (isCutaway) {
           if (wall.material !== foregroundCutawayMat) wall.material = foregroundCutawayMat;
+          if (wall.children && wall.children.length > 0) wall.children.forEach(c => { c.visible = false; });
           wall.visible = renderConfig.foregroundOpacity > 0.005;
           setShadowCasterState(wall, false);
         } else {
           const defaultMat = wall.userData.defaultMat || solidBackMat;
           if (wall.material !== defaultMat) wall.material = defaultMat;
+          if (wall.children && wall.children.length > 0) wall.children.forEach(c => { c.visible = true; });
           wall.visible = true;
           setShadowCasterState(wall, true);
         }
