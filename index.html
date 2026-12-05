@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/frontend/src/styles/layers.css">
   <script src="/frontend/vendor/three.min.js"></script>
   <script src="/frontend/vendor/OrbitControls.js"></script>
+  <script src="/frontend/vendor/GLTFLoader.js"></script>
   <script src="/frontend/vendor/xlsx.full.min.js"></script>
   <script src="/frontend/vendor/html2canvas.min.js"></script>
   <script src="/frontend/src/core/errorBoundary.js"></script>
@@ -47,6 +48,7 @@
   <script src="/frontend/src/ui/exportOptionsModal.js"></script>
   <script src="/frontend/src/scene/realisticContainerBuilder.js"></script>
   <script src="/frontend/src/scene/semiTruckRig.js"></script>
+  <script src="/frontend/src/scene/hqTruckGltfLoader.js"></script>
   <style>
     body:not(.dev-mode) .dev-only{display:none !important;}
     .ux-export-dropdown{position:relative;display:inline-flex;align-items:center;}
@@ -3543,7 +3545,7 @@
     let cameraMode = 'ortho';
     let cameraTransitionToken = 0;
     let containerGroup, cargoGroup, cavityGroup, doorLeftGroup, doorRightGroup;
-    const CHASSIS_BED_H = 1.04;
+    const CHASSIS_BED_H = 1.22;
     let semiTruckRig = null;
     let _truckIntroCutawayBackup = null;
     function getContainerCenterY() {
@@ -4981,6 +4983,16 @@
           semiTruckRig = window.SemiTruckRig.createRig({ THREE, dims: { L, W, H, bedY: CHASSIS_BED_H } });
           scene.add(semiTruckRig.group);
           window.semiTruckRig = semiTruckRig;
+          if (window.HQTruckGltfLoader && typeof window.HQTruckGltfLoader.attachToRig === 'function') {
+            window.HQTruckGltfLoader.attachToRig({
+              THREE,
+              rig: semiTruckRig,
+              ghostOpacity: 0.16,
+              onLoaded: () => {
+                playSemiTruckIntro();
+              }
+            });
+          }
         } else {
           semiTruckRig.rebuild({ L, W, H, bedY: CHASSIS_BED_H });
         }
@@ -6158,6 +6170,7 @@
           },
         });
       }
+      if (typeof syncHQContainerShellVisibility === 'function') syncHQContainerShellVisibility(false);
       return true;
     }
 
@@ -8433,6 +8446,21 @@
       btn.dataset.truckMode = mode;
     }
 
+    function syncHQContainerShellVisibility(forceDuringIntro) {
+      if (!semiTruckRig || typeof semiTruckRig.setShowHQShell !== 'function' || !containerGroup) return;
+      const hasCargo = Boolean(boxMeshes && boxMeshes.length > 0);
+      if (forceDuringIntro) {
+        containerGroup.visible = hasCargo;
+        return;
+      }
+      const wantHQShell = Boolean(
+        semiTruckRig.isHQMounted && semiTruckRig.isHQMounted() &&
+        semiTruckRig.getMode() === 'solid' && !hasCargo && !isDoorOpen
+      );
+      semiTruckRig.setShowHQShell(wantHQShell);
+      containerGroup.visible = !wantHQShell;
+    }
+
     function playSemiTruckIntro() {
       if (!semiTruckRig || !containerGroup) return;
       if (_truckIntroCutawayBackup === null) {
@@ -8442,6 +8470,7 @@
         containerGroup,
         wakeRender: (f) => window.wakeSceneRender(f || 4),
         onUpdate: (st) => {
+          syncHQContainerShellVisibility(Boolean(st.hqShellActive));
           const wantCutaway = st.cutawaySuspended ? false : Boolean(_truckIntroCutawayBackup);
           if (renderConfig.smartCutaway !== wantCutaway) {
             renderConfig.smartCutaway = wantCutaway;
@@ -8453,10 +8482,11 @@
             renderConfig.smartCutaway = _truckIntroCutawayBackup;
             _truckIntroCutawayBackup = null;
           }
+          syncHQContainerShellVisibility(false);
           isCameraDirty = true;
           syncTruckButtonUI();
           invalidateShadowMap();
-          window.wakeSceneRender(6);
+          window.wakeSceneRender(8);
         }
       });
     }
@@ -8471,10 +8501,11 @@
       if (containerGroup) containerGroup.position.x = 0;
       semiTruckRig.group.position.x = 0;
       semiTruckRig.cycleTruckVisibility();
+      syncHQContainerShellVisibility(false);
       syncTruckButtonUI();
       isCameraDirty = true;
       invalidateShadowMap();
-      window.wakeSceneRender(6);
+      window.wakeSceneRender(8);
     };
 
     window.replayTruckIntro = function() {

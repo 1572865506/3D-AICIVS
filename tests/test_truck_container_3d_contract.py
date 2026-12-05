@@ -25,7 +25,8 @@ def test_index_html_and_i18n_wiring():
     for token in (
         'src="/frontend/src/scene/realisticContainerBuilder.js"',
         'src="/frontend/src/scene/semiTruckRig.js"',
-        "const CHASSIS_BED_H = 1.04;",
+        'src="/frontend/src/scene/hqTruckGltfLoader.js"',
+        "const CHASSIS_BED_H = 1.22;",
         "elevationY = halfH + CHASSIS_BED_H;",
         "containerGroup ? containerGroup.position.y",
         'id="btn-truck-mode"',

@@ -5,18 +5,13 @@
 })(typeof window !== 'undefined' ? window : globalThis, function (root) {
   'use strict';
 
-  const WHEEL_RADIUS = 0.50;
-  const GHOST_OPACITY = 0.14;
-  const INTRO_OFFSET_X = -15.0;
-  const DRIVE_DURATION = 1.8;
-  const FADE_DURATION = 0.9;
-  const TOTAL_DURATION = DRIVE_DURATION + FADE_DURATION;
+  const WHEEL_RADIUS = 0.50, GHOST_OPACITY = 0.14, INTRO_OFFSET_X = -15.0;
+  const DRIVE_DURATION = 1.8, FADE_DURATION = 0.9, TOTAL_DURATION = DRIVE_DURATION + FADE_DURATION;
 
   const COLORS = Object.freeze({
-    cabWhite: 0xf4f7fa, royalBlue: 0x0f4699, chassisDark: 0x1b1f26,
-    grilleDark: 0x14181f, glassDark: 0x0e1522, tireBlack: 0x111317,
-    rimGrey: 0x7c8594, chrome: 0xd8e0e8, headlight: 0xeef7ff,
-    tailRed: 0xd93829, amber: 0xf0a518, plateWhite: 0xf4f6f8
+    cabWhite: 0xf4f7fa, royalBlue: 0x0f4699, chassisDark: 0x1b1f26, grilleDark: 0x14181f,
+    glassDark: 0x0e1522, tireBlack: 0x111317, rimGrey: 0x7c8594, chrome: 0xd8e0e8,
+    headlight: 0xeef7ff, tailRed: 0xd93829, amber: 0xf0a518, plateWhite: 0xf4f6f8
   });
 
   function resolveThree(THREE) {
@@ -40,8 +35,7 @@
       amber:       { color: COLORS.amber,       metalness: 0.18, roughness: 0.28, emissive: 0xb45309, emissiveIntensity: 0.30 },
       plateWhite:  { color: COLORS.plateWhite,  metalness: 0.08, roughness: 0.50, envMapIntensity: 0.30 }
     };
-    const solid = {};
-    const ghost = {};
+    const solid = {}, ghost = {};
     Object.keys(defs).forEach((k) => {
       solid[k] = new T.MeshStandardMaterial(defs[k]);
       ghost[k] = new T.MeshStandardMaterial(Object.assign({}, defs[k], { transparent: true, opacity: GHOST_OPACITY, depthWrite: false }));
@@ -53,23 +47,18 @@
     const m = new T.Mesh(geo, bank.solid[matKey]);
     if (pos) m.position.set(pos[0], pos[1], pos[2]);
     if (rot) m.rotation.set(rot[0], rot[1], rot[2]);
-    m.castShadow = Boolean(castShadow);
-    m.receiveShadow = true;
-    m.userData.truckMatKey = matKey;
-    parent.add(m);
-    meshes.push(m);
+    m.castShadow = Boolean(castShadow); m.receiveShadow = true; m.userData.truckMatKey = matKey;
+    parent.add(m); meshes.push(m);
     return m;
   }
 
   function addAxle(T, parent, axleX, isDual, bank, geos, meshes, rotors) {
     const rotor = new T.Group();
     rotor.position.set(axleX, WHEEL_RADIUS, 0);
-    parent.add(rotor);
-    rotors.push(rotor);
+    parent.add(rotor); rotors.push(rotor);
     addPart(T, rotor, geos.axleBar, 'chassisDark', bank, [0, 0, 0], [Math.PI * 0.5, 0, 0], false, meshes);
     const zs = isDual ? [-1.06, -0.76, 0.76, 1.06] : [-1.02, 1.02];
-    const tGeo = isDual ? geos.tireDual : geos.tireSingle;
-    const rGeo = isDual ? geos.rimDual : geos.rimSingle;
+    const tGeo = isDual ? geos.tireDual : geos.tireSingle, rGeo = isDual ? geos.rimDual : geos.rimSingle;
     zs.forEach((z) => {
       addPart(T, rotor, tGeo, 'tireBlack', bank, [0, 0, z], [Math.PI * 0.5, 0, 0], true, meshes);
       addPart(T, rotor, rGeo, 'rimGrey', bank, [0, 0, z + (z > 0 ? 0.02 : -0.02)], [Math.PI * 0.5, 0, 0], false, meshes);
@@ -129,16 +118,10 @@
   }
 
   function buildTractor(T, group, L, W, bedY, bank, geos, meshes, rotors) {
-    const halfL = L * 0.5;
-    const driveAxleX = halfL - 0.52;
-    const steerAxleX = halfL + 2.62;
-    const cabFrontX = steerAxleX + 0.88;
-    const cabBackX = halfL + 0.46;
-    const cabLen = cabFrontX - cabBackX;
-    const cabCenterX = (cabFrontX + cabBackX) * 0.5;
-    const cabW = Math.min(2.46, W);
+    const halfL = L * 0.5, driveAxleX = halfL - 0.52, steerAxleX = halfL + 2.62;
+    const cabFrontX = steerAxleX + 0.88, cabBackX = halfL + 0.46;
+    const cabLen = cabFrontX - cabBackX, cabCenterX = (cabFrontX + cabBackX) * 0.5, cabW = Math.min(2.46, W);
 
-    // 牵引车 2 轴 + 鞍座 + 走台 + 侧裙
     addAxle(T, group, driveAxleX, true, bank, geos, meshes, rotors);
     addAxle(T, group, steerAxleX, false, bank, geos, meshes, rotors);
     const fLen = (cabFrontX - 0.15) - (driveAxleX - 0.82);
@@ -147,17 +130,14 @@
     addPart(T, group, new T.BoxGeometry(1.12, 0.06, 1.88), 'rimGrey', bank, [halfL + 0.04, 0.92, 0], null, false, meshes);
     [-0.92, 0.92].forEach((z) => addPart(T, group, new T.BoxGeometry(1.18, 0.08, 0.56), 'chassisDark', bank, [driveAxleX, WHEEL_RADIUS * 2 + 0.03, z], null, false, meshes));
 
-    const skirtLen = Math.max(0.9, (steerAxleX - 0.64) - (driveAxleX + 0.62));
-    const skirtX = driveAxleX + 0.62 + skirtLen * 0.5;
+    const skirtLen = Math.max(0.9, (steerAxleX - 0.64) - (driveAxleX + 0.62)), skirtX = driveAxleX + 0.62 + skirtLen * 0.5;
     [-cabW * 0.48, cabW * 0.48].forEach((z) => {
       addPart(T, group, new T.BoxGeometry(skirtLen, 0.54, 0.09), 'cabWhite', bank, [skirtX, 0.62, z], null, true, meshes);
       addPart(T, group, new T.BoxGeometry(skirtLen, 0.08, 0.10), 'royalBlue', bank, [skirtX, 0.90, z], null, false, meshes);
     });
 
-    // 欧系蓝白高顶驾驶室（挂在 cabPivot 支持刹停阻尼回弹）
     const cabPivot = new T.Group();
-    cabPivot.position.set(steerAxleX, 1.02, 0);
-    group.add(cabPivot);
+    cabPivot.position.set(steerAxleX, 1.02, 0); group.add(cabPivot);
     const lx = (wx) => wx - steerAxleX;
 
     addPart(T, cabPivot, new T.BoxGeometry(cabLen, 2.04, cabW), 'cabWhite', bank, [lx(cabCenterX), 1.06, 0], null, true, meshes);
@@ -195,30 +175,27 @@
     return cabPivot;
   }
 
-  function createRig(options) {
-    const opts = options || {};
-    const T = resolveThree(opts.THREE);
-    const group = new T.Group();
-    group.name = 'SemiTruckRigGroup';
+    function createRig(options) {
+      const opts = options || {}, T = resolveThree(opts.THREE), group = new T.Group();
+      group.name = 'SemiTruckRigGroup';
+      const bank = createMaterialBank(T);
+    let meshes = [], wheelRotors = [], cabPivot = null, mode = 'ghost', rafId = null, lastIntroOpts = null;
+    let hq = null, showHQShell = false, currentDims = { L: 12.19, W: 2.44, H: 2.89, bedY: 1.22 };
 
-    const bank = createMaterialBank(T);
-    let meshes = [];
-    let wheelRotors = [];
-    let cabPivot = null;
-    let mode = 'ghost';
-    let rafId = null;
-    let lastIntroOpts = null;
-
-    function clearGroup() {
+    function clearProcedural() {
       const disposed = new Set();
       meshes.forEach((m) => { if (m.geometry && !disposed.has(m.geometry)) { disposed.add(m.geometry); m.geometry.dispose(); } });
-      while (group.children.length > 0) group.remove(group.children[0]);
-      meshes = [];
-      wheelRotors = [];
-      cabPivot = null;
+      meshes.forEach((m) => { if (m.parent) m.parent.remove(m); });
+      wheelRotors.forEach((r) => { if (r.parent) r.parent.remove(r); });
+      if (cabPivot && cabPivot.parent) cabPivot.parent.remove(cabPivot);
+      meshes = []; wheelRotors = []; cabPivot = null;
     }
 
-    function applyOpacity(val) {
+    function applyOpacity(val, shellFlag, shellOp) {
+      if (hq) {
+        hq.syncVisualState(val, shellFlag !== undefined ? shellFlag : showHQShell, shellOp);
+        return;
+      }
       const solid = val >= 0.995;
       Object.keys(bank.ghost).forEach((k) => { bank.ghost[k].opacity = val; });
       meshes.forEach((m) => {
@@ -231,9 +208,24 @@
     function setMode(nextMode) {
       mode = (nextMode === 'solid' || nextMode === 'hidden') ? nextMode : 'ghost';
       group.visible = (mode !== 'hidden');
-      if (group.visible) applyOpacity(mode === 'solid' ? 1.0 : GHOST_OPACITY);
-      if (typeof root.wakeSceneRender === 'function') root.wakeSceneRender(4);
+      if (group.visible) applyOpacity(mode === 'solid' ? 1.0 : GHOST_OPACITY, mode === 'solid' && showHQShell);
+      if (typeof root.wakeSceneRender === 'function') root.wakeSceneRender(6);
       return mode;
+    }
+
+    function setShowHQShell(flag) {
+      showHQShell = Boolean(flag);
+      if (hq && group.visible && rafId === null) hq.syncVisualState(mode === 'solid' ? 1.0 : GHOST_OPACITY, mode === 'solid' && showHQShell);
+    }
+
+    function mountHQModel(ctrl) {
+      hq = ctrl;
+      clearProcedural();
+      group.add(hq.cabMesh);
+      group.add(hq.chassisMesh);
+      if (hq.shellMesh) group.add(hq.shellMesh);
+      hq.align(currentDims);
+      setMode(mode);
     }
 
     function cycleTruckVisibility() {
@@ -242,10 +234,17 @@
     }
 
     function rebuild(dims) {
-      clearGroup();
-      const L = (dims && dims.L) || 12.19;
-      const W = (dims && dims.W) || 2.44;
-      const bedY = (dims && dims.bedY !== undefined) ? dims.bedY : 1.04;
+      currentDims = {
+        L: (dims && dims.L) || 12.19, W: (dims && dims.W) || 2.44,
+        H: (dims && dims.H) || 2.89, bedY: (dims && dims.bedY !== undefined) ? dims.bedY : 1.22
+      };
+      if (hq) {
+        hq.align(currentDims);
+        setMode(mode);
+        return group;
+      }
+      clearProcedural();
+      const { L, W, bedY } = currentDims;
       const geos = {
         axleBar: new T.CylinderGeometry(0.065, 0.065, 2.08, 10),
         tireDual: new T.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.25, 20),
@@ -259,10 +258,7 @@
       return group;
     }
 
-    function stopIntro() {
-      if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-      rafId = null;
-    }
+    function stopIntro() { if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId); rafId = null; }
 
     function playIntroAnimation(animOpts) {
       const cfg = animOpts || lastIntroOpts || {};
@@ -285,7 +281,7 @@
       }
 
       group.visible = true;
-      applyOpacity(1.0);
+      applyOpacity(1.0, true, 1.0);
       group.position.x = INTRO_OFFSET_X;
       if (containerGroup) containerGroup.position.x = INTRO_OFFSET_X;
       const startMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -303,7 +299,7 @@
             const bt = Math.max(0, (t1 - 0.72) / 0.28);
             cabPivot.rotation.z = bt > 0 ? (-0.024 * Math.sin(bt * Math.PI * 1.6) * Math.exp(-bt * 2.2)) : 0;
           }
-          if (onUpdate) onUpdate({ phase: 'driving', progress: t1, offsetX, cutawaySuspended: true });
+          if (onUpdate) onUpdate({ phase: 'driving', progress: t1, offsetX, cutawaySuspended: true, hqShellActive: Boolean(hq && hq.shellMesh) });
           if (wake) wake(4);
           rafId = requestAnimationFrame(tick);
           return;
@@ -314,8 +310,8 @@
           group.position.x = 0;
           if (containerGroup) containerGroup.position.x = 0;
           if (cabPivot) cabPivot.rotation.z *= (1 - smooth);
-          applyOpacity(1.0 + (GHOST_OPACITY - 1.0) * smooth);
-          if (onUpdate) onUpdate({ phase: 'fading', progress: t2, offsetX: 0, cutawaySuspended: false });
+          applyOpacity(1.0 + (GHOST_OPACITY - 1.0) * smooth, true, 1.0 - smooth);
+          if (onUpdate) onUpdate({ phase: 'fading', progress: t2, offsetX: 0, cutawaySuspended: false, hqShellActive: false });
           if (wake) wake(4);
           rafId = requestAnimationFrame(tick);
           return;
@@ -325,7 +321,7 @@
         if (containerGroup) containerGroup.position.x = 0;
         if (cabPivot) cabPivot.rotation.z = 0;
         setMode('ghost');
-        if (onUpdate) onUpdate({ phase: 'done', progress: 1, offsetX: 0, cutawaySuspended: false });
+        if (onUpdate) onUpdate({ phase: 'done', progress: 1, offsetX: 0, cutawaySuspended: false, hqShellActive: false });
         if (wake) wake(4);
         if (onComplete) onComplete();
       }
@@ -334,15 +330,17 @@
 
     function dispose() {
       stopIntro();
-      clearGroup();
+      clearProcedural();
       Object.keys(bank.solid).forEach((k) => { bank.solid[k].dispose(); bank.ghost[k].dispose(); });
     }
 
     if (opts.dims) rebuild(opts.dims);
     return {
       group, rebuild, setMode, getMode: () => mode, cycleTruckVisibility,
+      mountHQModel, setShowHQShell, isHQMounted: () => Boolean(hq),
+      isShowingHQShell: () => Boolean(hq && hq.shellMesh && hq.shellMesh.visible),
       playIntroAnimation, replayIntro: () => playIntroAnimation(lastIntroOpts || {}),
-      stopIntro, dispose, getMeshCount: () => meshes.length, getAxleCount: () => wheelRotors.length
+      stopIntro, dispose, getMeshCount: () => (hq ? 3 : meshes.length), getAxleCount: () => (hq ? 5 : wheelRotors.length)
     };
   }
 
