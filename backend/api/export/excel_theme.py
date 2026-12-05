@@ -1,10 +1,8 @@
-"""工业级 Excel 导出主题样式与打印排版辅助模块。
+"""工业级 Excel 导出主题样式与打印排版辅助模块（与前端浅色卡片风格同源）。
 
-用途：为 5-Sheet 工业装柜作业指导书 Excel 提供统一的瑞士工业风配色（Navy #13315C 表头、
-斑马纹 #F3F4F6、安全绿/警示黄/危险红状态徽章）、细灰边框、数字格式、横向一页宽打印配置
-及冻结窗格/自动列宽辅助。
-输入：openpyxl Worksheet / Cell 对象与表头/列宽配置。
-输出：就地应用单元格样式、边框、打印属性与列宽。
+用途：为 5-Sheet 工业装柜作业指导书 Excel 提供与前端设计令牌一致的现代浅色配色
+（品牌电光蓝 #2563EB、浅石板表头 #F1F5F9、斑马纹 #F8FAFC、浅蓝合计行 #EFF6FF、
+合规绿/警戒橙/拦截红状态徽章）、细灰边框、数字格式与横向一页宽打印配置。
 调用方：backend/api/export/excel_builder.py。
 """
 from __future__ import annotations
@@ -15,19 +13,20 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
-# 瑞士工业风色板（与 pdf_theme.py 保持一致）
-COLOR_NAVY = "13315C"
-COLOR_SUBHEADER = "1E3A5F"
-COLOR_ZEBRA = "F3F4F6"
-COLOR_CARD_BG = "F8FAFC"
-COLOR_TOTAL_BG = "E2E8F0"
-COLOR_BORDER = "CBD5E1"
-COLOR_INK = "0F172A"
-COLOR_MUTED = "475569"
+# 前端同源现代浅色色板（与 pdf_theme.py 保持一致）
+COLOR_NAVY = "2563EB"         # 品牌电光蓝（主标题/强强调）
+COLOR_SUBHEADER = "F1F5F9"    # 浅石板表头底色
+COLOR_ZEBRA = "F8FAFC"        # 偶数行浅灰底
+COLOR_CARD_BG = "F8FAFC"      # 分节标题浅底
+COLOR_TOTAL_BG = "EFF6FF"     # 浅蓝合计高亮底
+COLOR_BORDER = "E2E8F0"       # 表格细灰边框
+COLOR_INK = "1D2939"          # 正文墨字
+COLOR_HEADER_INK = "334155"   # 表头灰墨字
+COLOR_MUTED = "667085"        # 次级说明字
 
-COLOR_OK_BG, COLOR_OK_FG = "E6F4EA", "1A7F37"
-COLOR_WARN_BG, COLOR_WARN_FG = "FFF4CE", "B7791F"
-COLOR_FAIL_BG, COLOR_FAIL_FG = "FDECEA", "C62828"
+COLOR_OK_BG, COLOR_OK_FG = "ECFDF5", "079455"
+COLOR_WARN_BG, COLOR_WARN_FG = "FFFBEB", "DC6803"
+COLOR_FAIL_BG, COLOR_FAIL_FG = "FEF2F2", "D92D20"
 
 FONT_FAMILY = "Arial"
 
@@ -36,7 +35,7 @@ THIN_SIDE = Side(border_style="thin", color=COLOR_BORDER)
 MED_NAVY_SIDE = Side(border_style="medium", color=COLOR_NAVY)
 
 BORDER_CELL = Border(left=THIN_SIDE, right=THIN_SIDE, top=THIN_SIDE, bottom=THIN_SIDE)
-BORDER_TOTAL = Border(left=THIN_SIDE, right=THIN_SIDE, top=MED_NAVY_SIDE, bottom=MED_NAVY_SIDE)
+BORDER_TOTAL = Border(left=THIN_SIDE, right=THIN_SIDE, top=MED_NAVY_SIDE, bottom=THIN_SIDE)
 
 FILL_NAVY = PatternFill("solid", fgColor=COLOR_NAVY)
 FILL_SUBHEADER = PatternFill("solid", fgColor=COLOR_SUBHEADER)
@@ -48,10 +47,10 @@ FILL_WARN = PatternFill("solid", fgColor=COLOR_WARN_BG)
 FILL_FAIL = PatternFill("solid", fgColor=COLOR_FAIL_BG)
 
 FONT_TITLE = Font(name=FONT_FAMILY, size=14, bold=True, color="FFFFFF")
-FONT_SECTION = Font(name=FONT_FAMILY, size=11, bold=True, color=COLOR_NAVY)
-FONT_HEADER = Font(name=FONT_FAMILY, size=10, bold=True, color="FFFFFF")
+FONT_SECTION = Font(name=FONT_FAMILY, size=11, bold=True, color="0F172A")
+FONT_HEADER = Font(name=FONT_FAMILY, size=10, bold=True, color=COLOR_HEADER_INK)
 FONT_BODY = Font(name=FONT_FAMILY, size=10, color=COLOR_INK)
-FONT_BODY_BOLD = Font(name=FONT_FAMILY, size=10, bold=True, color=COLOR_INK)
+FONT_BODY_BOLD = Font(name=FONT_FAMILY, size=10, bold=True, color="0F172A")
 FONT_MUTED = Font(name=FONT_FAMILY, size=9, color=COLOR_MUTED)
 FONT_OK = Font(name=FONT_FAMILY, size=10, bold=True, color=COLOR_OK_FG)
 FONT_WARN = Font(name=FONT_FAMILY, size=10, bold=True, color=COLOR_WARN_FG)
@@ -80,11 +79,11 @@ def status_style(status: str) -> tuple[PatternFill, Font]:
 
 
 def style_header_row(ws: Worksheet, row_idx: int, col_count: int, height: float = 24.0) -> None:
-    """将指定行渲染为 Navy #13315C 表头样式。"""
+    """将指定行渲染为前端同源浅石板 #F1F5F9 表头样式。"""
     ws.row_dimensions[row_idx].height = height
     for ci in range(1, col_count + 1):
         cell = ws.cell(row_idx, ci)
-        cell.fill = FILL_NAVY
+        cell.fill = FILL_SUBHEADER
         cell.font = FONT_HEADER
         cell.border = BORDER_CELL
         cell.alignment = ALIGN_CENTER

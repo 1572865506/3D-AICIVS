@@ -1,286 +1,311 @@
-"""瑞士工业风多页 PDF 页面排版渲染器。
+"""单柜章节全矢量页面渲染器（总览签发页 + 分步作业页 + 附录明细页 + 全局页脚）。
 
-用途：渲染 Page 1（总览与签发单）、Page 2（SKU 图例与总清单）、
-Page 3+（3D 等距轴测 + 顶/侧视图分步作业页）与可选末页（重心轴荷与托盘/告警）。
-输入：ReportModel、PdfTheme、画布宽高 (w, h) 与页码；输出：PIL.Image.Image (RGB)。
-调用方：pdf_builder.py。
+用途：在 PyMuPDF Document 上为每个货柜渲染 100% 全矢量总览页、3D 等距轴测分步页与
+按需托盘/轴荷/告警页，并提供两阶段统一页码与面包屑回填。
+调用方：backend/api/export/pdf_builder.py。
 """
 from __future__ import annotations
 
-import math
+from typing import List, Tuple
 
-from PIL import Image, ImageDraw
+import fitz
 
-from .i18n import fmt_dim, fmt_len_m, fmt_vol, fmt_weight, tr
-from .pdf_diagrams import draw_isometric_step, draw_orthographic_view
+from .i18n import fmt_internal_dims, fmt_len_m, fmt_vol, fmt_weight, tr
+from .pdf_diagrams import draw_vector_isometric_step, draw_vector_orthographic_view
 from .pdf_theme import (
-    BG_PAGE, BG_PANEL, BORDER, BORDER_DARK, DANGER_RED, DOOR_ORANGE,
-    INK, INK_MUTED, NAVY, NAVY_SOFT, SAFE_GREEN, WARN_AMBER, PdfTheme,
+    ACCENT, ACCENT_DEEP, BORDER_HDR, BORDER_PRIMARY, BORDER_SUBTLE, CANVAS_BG, CARD_BG,
+    CONTENT_W, FAIL_FG, INK_BODY, INK_HEADER, INK_HEADING, INK_LINE, INK_MUTED, MARGIN,
+    OK_FG, PAGE_H, PAGE_W, TBL_HDR_BG, WARN_ACCENT, WARN_BD, WARN_BG, WARN_FG,
+    VectorCanvas, draw_rounded_box, draw_vector_hatch, sku_color,
 )
-from .report_model import ReportModel
+from .report_model import ContainerManifestRow, FleetReportModel, ReportModel
 
 
-def _draw_header(draw: ImageDraw.ImageDraw, w: int, theme: PdfTheme, title: str, subtitle: str, right_text: str = "") -> int:
-    s = theme.scale
-    hh = int(72 * s)
-    draw.rectangle([0, 0, w, hh], fill=NAVY)
-    draw.rectangle([0, hh, w, hh + int(4 * s)], fill=DOOR_ORANGE)
-    draw.text((int(28 * s), int(12 * s)), title, fill=BG_PAGE, font=theme.font(22))
-    draw.text((int(28 * s), int(44 * s)), subtitle, fill=(203, 213, 225), font=theme.font(11))
-    if right_text:
-        draw.text((w - int(290 * s), int(24 * s)), right_text, fill=(226, 232, 240), font=theme.font(12))
-    return hh + int(14 * s)
-
-
-def _draw_footer(draw: ImageDraw.ImageDraw, w: int, h: int, theme: PdfTheme, loc: str, page_no: int, total_pages: int) -> None:
-    s = theme.scale
-    y = h - int(24 * s)
-    draw.line([(int(28 * s), y - int(4 * s)), (w - int(28 * s), y - int(4 * s))], fill=BORDER, width=1)
-    draw.text((w - int(190 * s), y), tr("page_footer", loc, page=page_no, total=total_pages), fill=INK_MUTED, font=theme.font(10))
-
-
-def _draw_status_badge(draw: ImageDraw.ImageDraw, x: int, y: int, status: str, loc: str, theme: PdfTheme) -> None:
-    """形状+文字双编码状态徽章（圆形✔ PASS / 三角▲ CHECK / 八边形✖ FAIL）。"""
-    s = theme.scale
-    bw, bh, col = int(200 * s), int(42 * s), theme.status_rgb(status)
-    draw.rounded_rectangle([x, y, x + bw, y + bh], radius=int(6 * s), fill=col)
-    cx, cy, r, lw = x + int(22 * s), y + bh // 2, int(12 * s), max(2, int(2 * s))
-    if status == "PASS":
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=BG_PAGE, width=lw)
-        draw.line([(cx - r * 0.45, cy), (cx - r * 0.1, cy + r * 0.4), (cx + r * 0.5, cy - r * 0.4)], fill=BG_PAGE, width=lw)
-    elif status == "CHECK":
-        draw.polygon([(cx, cy - r), (cx + r, cy + r * 0.85), (cx - r, cy + r * 0.85)], outline=BG_PAGE)
-        draw.line([(cx, cy - r * 0.35), (cx, cy + r * 0.25)], fill=BG_PAGE, width=lw)
-        draw.ellipse([cx - 2, cy + r * 0.45, cx + 2, cy + r * 0.65], fill=BG_PAGE)
+def _draw_kpi_card(
+    cv: VectorCanvas, rect: fitz.Rect, label: str, value: str, sub: str,
+    accent: Tuple[float, float, float] = ACCENT, pct: float | None = None,
+) -> None:
+    cv.card(rect, radius=6.0, fill=CARD_BG, stroke=BORDER_PRIMARY, width=0.7)
+    sh = cv.page.new_shape()
+    draw_rounded_box(sh, fitz.Rect(rect.x0 + 4.5, rect.y0 + 7.0, rect.x0 + 7.5, rect.y1 - 7.0), 1.5, fill=accent)
+    sh.commit()
+    cv.text(rect.x0 + 13.0, rect.y0 + 13.5, label, size=7.5, color=INK_MUTED, bold=True, max_w=rect.width - 18.0)
+    cv.text(rect.x0 + 13.0, rect.y0 + 32.0, value, size=14.0, color=INK_HEADING, bold=True, max_w=rect.width - 18.0)
+    if pct is not None:
+        cv.progress_bar(fitz.Rect(rect.x0 + 13.0, rect.y0 + 37.5, rect.x1 - 10.0, rect.y0 + 41.5), pct, fill_color=accent)
+        cv.text(rect.x0 + 13.0, rect.y1 - 4.5, sub, size=7.0, color=INK_MUTED, max_w=rect.width - 18.0)
     else:
-        pts = [(cx + r * math.cos(math.pi / 8 + i * math.pi / 4), cy + r * math.sin(math.pi / 8 + i * math.pi / 4)) for i in range(8)]
-        draw.polygon(pts, outline=BG_PAGE)
-        d = r * 0.42
-        draw.line([(cx - d, cy - d), (cx + d, cy + d)], fill=BG_PAGE, width=lw)
-        draw.line([(cx + d, cy - d), (cx - d, cy + d)], fill=BG_PAGE, width=lw)
-    draw.text((x + int(42 * s), y + int(11 * s)), tr(f"status_{status}", loc), fill=BG_PAGE, font=theme.font(14))
+        cv.text(rect.x0 + 13.0, rect.y1 - 7.0, sub, size=7.2, color=INK_MUTED, max_w=rect.width - 18.0)
 
 
-def render_cover_page(model: ReportModel, theme: PdfTheme, w: int, h: int, page_no: int, total_pages: int) -> Image.Image:
-    """Page 1: 总览与安全签发单。"""
-    img = Image.new("RGB", (w, h), BG_PAGE)
-    draw = ImageDraw.Draw(img)
-    s, loc, unit, opts, m, c = theme.scale, model.locale, model.options.unit_system, model.options, model.metrics, model.container
-    ed_txt = tr("edition_full" if opts.edition == "full" else "edition_client", loc)
-    y = _draw_header(draw, w, theme, tr("doc_title", loc), f"{tr('doc_subtitle', loc)} · {ed_txt} · {model.generated_at}")
-    _draw_status_badge(draw, w - int(228 * s), int(15 * s), m.status, loc, theme)
+def render_container_overview_page(
+    doc: fitz.Document, model: ReportModel, fleet: FleetReportModel, cntr_row: ContainerManifestRow
+) -> str:
+    """渲染单柜总览、矢量三视图与底部双栏并排审计/签收页（先轻后重提交以提速）。"""
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    cv = VectorCanvas(page, init_bg=True)
+    loc, unit, c, m = model.locale, model.options.unit_system, model.container, model.metrics
 
-    mx, meta_h = int(28 * s), int(38 * s)
-    draw.rectangle([mx, y, w - mx, y + meta_h], fill=NAVY_SOFT, outline=BORDER, width=1)
-    fields = [
-        (tr("order_no", loc), opts.order_no), (tr("container_no", loc), opts.container_no),
-        (tr("customer", loc), opts.customer),
-        (tr("container_spec", loc), f"{c.code} ({fmt_len_m(c.length_mm, unit)}×{fmt_len_m(c.width_mm, unit)}×{fmt_len_m(c.height_mm, unit)})"),
-        (tr("remark", loc), opts.remark),
-    ]
-    cw_col = (w - 2 * mx) // len(fields)
-    for i, (lbl, val) in enumerate(fields):
-        fx = mx + i * cw_col + int(10 * s)
-        draw.text((fx, y + int(10 * s)), f"{lbl}:", fill=NAVY, font=theme.font(11))
-        vx = fx + int(68 * s)
-        if val:
-            draw.text((vx, y + int(10 * s)), val[:28], fill=INK, font=theme.font(11))
-        else:
-            draw.line([(vx, y + int(25 * s)), (mx + (i + 1) * cw_col - int(14 * s), y + int(25 * s))], fill=BORDER_DARK, width=1)
-    y += meta_h + int(12 * s)
+    title = (
+        tr("cntr_overview_title", loc, label=cntr_row.cntr_label, code=c.code)
+        if fleet.is_multi_container else tr("single_overview_title", loc, code=c.code)
+    )
+    sub = (
+        f"{tr('order_no', loc)}: {fleet.order_id or '—'} · {tr('customer', loc)}: {model.options.customer or '—'} · "
+        f"{tr('col_dims_int', loc)}: {fmt_internal_dims(c.length_mm, c.width_mm, c.height_mm, unit)} · "
+        f"Max: {fmt_weight(c.max_payload_kg, unit)}"
+    )
+    y = cv.draw_header(title, sub, m.status, tr(f"status_{m.status}", loc),
+                       right_meta=f"{tr('container_no', loc)}: {cntr_row.container_no or '__________'}") + 8.0
 
-    kpi_h, gap = int(76 * s), int(12 * s)
-    kw = (w - 2 * mx - 4 * gap) // 5
+    # 5 大 KPI 卡片
+    gap, kh = 8.0, 54.0
+    kw = (CONTENT_W - 4.0 * gap) / 5.0
     kpis = [
-        (tr("kpi_vol", loc), f"{m.volume_util_pct:.1f}%", f"{fmt_vol(m.used_vol_m3, unit)} / {fmt_vol(m.container_vol_m3, unit)}", NAVY),
-        (tr("kpi_wt", loc), f"{m.weight_util_pct:.1f}%", f"{fmt_weight(m.total_weight_kg, unit)} / {fmt_weight(c.max_payload_kg, unit)}", NAVY),
-        (tr("kpi_boxes", loc), f"{m.placed_count} / {m.requested_count}", fmt_weight(m.total_weight_kg, unit), SAFE_GREEN if m.placed_count >= m.requested_count else WARN_AMBER),
-        (tr("kpi_cog", loc), f"X {m.cog_offset_x_pct:+.1f}% | Y {m.cog_offset_y_pct:+.1f}%", f"{tr('axle_front', loc)} {m.axle_front_pct:.0f}% / {m.axle_rear_pct:.0f}%", SAFE_GREEN if abs(m.cog_offset_x_pct) <= 15 and abs(m.cog_offset_y_pct) <= 8 else WARN_AMBER),
-        (tr("kpi_door", loc), f"SF {m.door_sf:.2f}", fmt_len_m(m.door_gap_mm, unit), SAFE_GREEN if m.door_sf >= 1.2 else DANGER_RED),
+        (tr("kpi_vol", loc), f"{m.volume_util_pct:.1f}%",
+         f"{fmt_vol(m.used_vol_m3, unit)} / {fmt_vol(m.container_vol_m3, unit)}", ACCENT, m.volume_util_pct),
+        (tr("kpi_wt", loc), f"{m.weight_util_pct:.1f}%",
+         f"{fmt_weight(m.total_weight_kg, unit)} / {fmt_weight(c.max_payload_kg, unit)}", ACCENT_DEEP, m.weight_util_pct),
+        (tr("kpi_boxes", loc), f"{m.placed_count:,}",
+         f"{len(model.skus)} SKU · {fmt_weight(m.total_weight_kg, unit)}", OK_FG, None),
+        (tr("kpi_cog", loc), f"{m.cog_offset_x_pct:+.1f}% / {m.cog_offset_y_pct:+.1f}%",
+         f"{tr('axle_front', loc)} {m.axle_front_pct:.0f}% / {tr('axle_rear', loc)} {m.axle_rear_pct:.0f}%",
+         WARN_ACCENT if (abs(m.cog_offset_x_pct) > 15 or abs(m.cog_offset_y_pct) > 8) else ACCENT, None),
+        (tr("kpi_door", loc), f"SF {m.door_sf:.2f}", fmt_len_m(m.door_gap_mm, unit),
+         FAIL_FG if m.door_sf < 1.2 else OK_FG, None),
     ]
-    for i, (lbl, big, sub, accent) in enumerate(kpis):
-        kx = mx + i * (kw + gap)
-        draw.rectangle([kx, y, kx + kw, y + kpi_h], fill=BG_PANEL, outline=BORDER, width=1)
-        draw.rectangle([kx, y, kx + int(5 * s), y + kpi_h], fill=accent)
-        draw.text((kx + int(12 * s), y + int(7 * s)), lbl, fill=INK_MUTED, font=theme.font(10))
-        draw.text((kx + int(12 * s), y + int(25 * s)), big, fill=INK, font=theme.font(18))
-        draw.text((kx + int(12 * s), y + int(53 * s)), sub, fill=INK_MUTED, font=theme.font(9))
-    y += kpi_h + int(12 * s)
+    for i, (lbl, val, s_txt, col, pct) in enumerate(kpis):
+        x0 = MARGIN + i * (kw + gap)
+        _draw_kpi_card(cv, fitz.Rect(x0, y, x0 + kw, y + kh), lbl, val, s_txt, accent=col, pct=pct)
+    y += kh + 8.0
 
-    sign_h, audit_h = int(68 * s), int(76 * s)
-    diag_h = h - y - audit_h - sign_h - int(48 * s)
-    rear_w = int((w - 2 * mx - gap) * 0.27)
-    left_w, top_h = w - 2 * mx - gap - rear_w, (diag_h - gap) // 2
-    draw_orthographic_view(img, (mx, y, mx + left_w, y + top_h), model, "top", theme)
-    draw_orthographic_view(img, (mx, y + top_h + gap, mx + left_w, y + diag_h), model, "side", theme)
-    draw_orthographic_view(img, (mx + left_w + gap, y, w - mx, y + diag_h), model, "rear", theme)
-    y += diag_h + int(12 * s)
+    # 先绘制底部双栏并排（合规审计 + 月台手写签收栏），再绘中部三视图大路径流
+    by0, by1 = 496.0, 554.0
+    bw = (CONTENT_W - 10.0) * 0.5
+    audit_r = fitz.Rect(MARGIN, by0, MARGIN + bw, by1)
+    sign_r = fitz.Rect(MARGIN + bw + 10.0, by0, PAGE_W - MARGIN, by1)
+    cv.card(audit_r, radius=6.0)
+    cv.section_heading(audit_r.x0 + 8.0, audit_r.y0 + 6.0, tr("audit_title", loc))
+    cv.text(audit_r.x0 + 10.0, audit_r.y0 + 31.0,
+            tr("audit_summary", loc, collisions=m.collisions, violations=m.violations, alerts=len(m.alerts), pallets=m.pallet_count),
+            size=8.0, color=INK_HEADING, bold=True, max_w=audit_r.width - 20.0)
+    cv.text(audit_r.x0 + 10.0, audit_r.y0 + 46.0, m.alerts[0] if m.alerts else tr("audit_ok", loc), size=7.6,
+            color=FAIL_FG if m.status == "FAIL" else (WARN_FG if m.alerts else OK_FG), max_w=audit_r.width - 20.0)
 
-    draw.rectangle([mx, y, w - mx, y + audit_h], fill=BG_PANEL, outline=BORDER, width=1)
-    draw.text((mx + int(12 * s), y + int(8 * s)), tr("audit_title", loc), fill=NAVY, font=theme.font(12))
-    draw.text((mx + int(180 * s), y + int(9 * s)), tr("audit_summary", loc, collisions=m.collisions, violations=m.violations, alerts=len(m.alerts), pallets=m.pallet_count), fill=INK_MUTED, font=theme.font(11))
-    msg = (" · ".join(m.alerts[:2])) if m.alerts else tr("audit_ok", loc)
-    draw.text((mx + int(12 * s), y + int(34 * s)), msg[:120], fill=DANGER_RED if m.status == "FAIL" else (WARN_AMBER if m.alerts else SAFE_GREEN), font=theme.font(12))
-    y += audit_h + int(12 * s)
+    cv.card(sign_r, radius=6.0)
+    cv.section_heading(sign_r.x0 + 8.0, sign_r.y0 + 6.0, tr("sign_title", loc))
+    sh = page.new_shape()
+    half_sw = (sign_r.width - 24.0) * 0.5
+    for lbl, col_i, row_i in ((tr("sign_loader", loc), 0, 0), (tr("sign_inspector", loc), 1, 0),
+                              (tr("sign_seal", loc), 0, 1), (tr("sign_date", loc), 1, 1)):
+        fx, fy = sign_r.x0 + 10.0 + col_i * (half_sw + 8.0), sign_r.y0 + (33.0 if row_i == 0 else 48.5)
+        lw_txt = cv.text(fx, fy, f"{lbl}: ", size=7.8, color=INK_HEADER, bold=True)
+        sh.draw_line((fx + lw_txt + 2.0, fy + 1.0), (fx + half_sw - 4.0, fy + 1.0))
+    sh.finish(color=INK_LINE, width=0.65)
+    sh.commit()
 
-    draw.rectangle([mx, y, w - mx, y + sign_h], fill=BG_PAGE, outline=BORDER_DARK, width=1)
-    sign_cols = [tr("sign_loader", loc), tr("sign_inspector", loc), tr("sign_seal", loc), tr("sign_date", loc)]
-    sw = (w - 2 * mx) // len(sign_cols)
-    for i, slbl in enumerate(sign_cols):
-        sx = mx + i * sw + int(14 * s)
-        draw.text((sx, y + int(10 * s)), slbl, fill=NAVY, font=theme.font(11))
-        draw.line([(sx, y + int(48 * s)), (mx + (i + 1) * sw - int(18 * s), y + int(48 * s))], fill=BORDER_DARK, width=1)
-    _draw_footer(draw, w, h, theme, loc, page_no, total_pages)
-    return img
-
-
-def render_sku_legend_page(model: ReportModel, theme: PdfTheme, w: int, h: int, page_no: int, total_pages: int) -> Image.Image:
-    """Page 2: SKU 颜色纹理图例与装柜总清单。"""
-    img = Image.new("RGB", (w, h), BG_PAGE)
-    draw = ImageDraw.Draw(img)
-    s, loc, unit = theme.scale, model.locale, model.options.unit_system
-    y = _draw_header(draw, w, theme, tr("p2_title", loc), f"{model.container.code} · {len(model.skus)} SKUs · {model.metrics.placed_count} pcs", model.generated_at)
-
-    mx, tw = int(28 * s), w - int(56 * s)
-    cols = [
-        (tr("col_swatch", loc), 0.06), (tr("col_code", loc), 0.06), (tr("col_sku", loc), 0.17),
-        (tr("col_dim", loc), 0.16), (tr("col_uwt", loc), 0.08), (tr("col_const", loc), 0.13),
-        (tr("col_req", loc), 0.06), (tr("col_placed", loc), 0.06), (tr("col_short", loc), 0.06),
-        (tr("col_twt", loc), 0.09), (tr("col_vshare", loc), 0.07),
-    ]
-    xs = [mx]
-    for _, frac in cols:
-        xs.append(xs[-1] + int(tw * frac))
-    xs[-1] = w - mx
-
-    hdr_h = int(32 * s)
-    draw.rectangle([mx, y, w - mx, y + hdr_h], fill=NAVY)
-    for i, (name, _) in enumerate(cols):
-        draw.text((xs[i] + int(6 * s), y + int(8 * s)), name, fill=BG_PAGE, font=theme.font(11))
-    y += hdr_h
-
-    max_rows = max(1, min(len(model.skus), int((h - y - int(95 * s)) // int(30 * s))))
-    row_h = min(int(34 * s), max(int(24 * s), (h - y - int(95 * s)) // max(max_rows, 1)))
-    f_row = theme.font(10)
-    for idx, sk in enumerate(model.skus[:max_rows]):
-        draw.rectangle([mx, y, w - mx, y + row_h], fill=BG_PAGE if idx % 2 == 0 else BG_PANEL, outline=BORDER, width=1)
-        theme.fill_textured_rect(img, draw, (xs[0] + int(8 * s), y + int(5 * s), xs[1] - int(8 * s), y + row_h - int(5 * s)), sk.sku_index)
-        vals = ["", f"#{sk.sku_index:02d}", sk.sku[:24], fmt_dim(sk.l_mm, sk.w_mm, sk.h_mm, unit), fmt_weight(sk.unit_weight_kg, unit), "/".join(sk.constraints), str(sk.requested_qty), str(sk.placed_qty), str(sk.shortage_qty), fmt_weight(sk.total_weight_kg, unit), f"{sk.volume_share_pct:.1f}%"]
-        for ci in range(1, len(cols)):
-            draw.text((xs[ci] + int(6 * s), y + int(7 * s)), vals[ci], fill=DANGER_RED if (ci == 8 and sk.shortage_qty > 0) else INK, font=f_row)
-        y += row_h
-
-    draw.rectangle([mx, y, w - mx, y + int(34 * s)], fill=NAVY_SOFT, outline=NAVY, width=1)
-    tot_vals = {2: tr("row_total", loc), 6: str(sum(sk.requested_qty for sk in model.skus)), 7: str(model.metrics.placed_count), 8: str(sum(sk.shortage_qty for sk in model.skus)), 9: fmt_weight(model.metrics.total_weight_kg, unit), 10: "100.0%"}
-    for ci, val in tot_vals.items():
-        draw.text((xs[ci] + int(6 * s), y + int(9 * s)), val, fill=NAVY, font=theme.font(11))
-    _draw_footer(draw, w, h, theme, loc, page_no, total_pages)
-    return img
+    # 黄金中部矢量正交三视图白卡片
+    trip_card = fitz.Rect(MARGIN, y, PAGE_W - MARGIN, 488.0)
+    cv.card(trip_card, radius=8.0)
+    cv.section_heading(trip_card.x0 + 10.0, trip_card.y0 + 7.0, tr("triptych_title", loc))
+    inner = fitz.Rect(trip_card.x0 + 10.0, trip_card.y0 + 24.0, trip_card.x1 - 10.0, trip_card.y1 - 8.0)
+    lw, hh = (inner.width - 8.0) * 0.67, (inner.height - 6.0) * 0.5
+    draw_vector_orthographic_view(page, fitz.Rect(inner.x0, inner.y0, inner.x0 + lw, inner.y0 + hh), model, "top")
+    draw_vector_orthographic_view(page, fitz.Rect(inner.x0, inner.y0 + hh + 6.0, inner.x0 + lw, inner.y1), model, "side")
+    draw_vector_orthographic_view(page, fitz.Rect(inner.x0 + lw + 8.0, inner.y0, inner.x1, inner.y1), model, "rear")
+    return tr("overview_breadcrumb", loc, label=cntr_row.cntr_label, code=c.code)
 
 
-def render_step_page(model: ReportModel, step_idx: int, theme: PdfTheme, w: int, h: int, page_no: int, total_pages: int) -> Image.Image:
-    """Page 3+: 分步装柜作业页（左侧 56% 3D 等距轴测 + 右侧上下 Top/Side + 底部指令表）。"""
-    img = Image.new("RGB", (w, h), BG_PAGE)
-    draw = ImageDraw.Draw(img)
-    s, loc, unit, st = theme.scale, model.locale, model.options.unit_system, model.steps[step_idx]
-    x_rng = tr("step_x_range", loc, x0=fmt_len_m(st.x_start_mm, unit), x1=fmt_len_m(st.x_end_mm, unit))
-    sub = f"{x_rng}  ·  {tr('step_subtotal', loc, count=st.count, weight=fmt_weight(st.total_weight_kg, unit))}"
-    y = _draw_header(draw, w, theme, tr("step_title", loc, step=st.step_no, total=len(model.steps)), sub, model.container.code)
+def _draw_step_table_cols(cv: VectorCanvas, x0: float, x1: float, y_top: float,
+                          rows: List[Tuple[int, str, int, str, float]], loc: str, unit: str, *, compact: bool = False) -> None:
+    w = x1 - x0
+    pcts = (9.0, 11.0, 38.0, 14.0, 11.0, 17.0) if compact else (7.0, 9.0, 38.0, 14.0, 13.0, 19.0)
+    bounds, cur = [], x0
+    for i, p in enumerate(pcts):
+        nxt = x1 if i == len(pcts) - 1 else cur + w * (p / 100.0)
+        bounds.append((cur, nxt)); cur = nxt
+    hh, rh, fs = (15.5, 15.5, 6.6) if compact else (17.0, 16.5, 7.3)
+    # 单 Shape 批量绘制表头 + 全部行背景/细线/色块
+    sh = cv.page.new_shape()
+    draw_rounded_box(sh, fitz.Rect(x0, y_top, x1, y_top + hh), 3.0, fill=TBL_HDR_BG)
+    sh.draw_line((x0, y_top + hh), (x1, y_top + hh))
+    sh.finish(color=BORDER_HDR, width=0.7)
+    pad_sw = 3.0 if compact else 6.0
+    for idx, (s_idx, _, _, _, _) in enumerate(rows):
+        ry = y_top + hh + idx * rh
+        sh.draw_rect(fitz.Rect(x0, ry, x1, ry + rh))
+        sh.finish(color=None, fill=CARD_BG if idx % 2 == 0 else CANVAS_BG, width=0.0)
+        sh.draw_line((x0, ry + rh), (x1, ry + rh))
+        sh.finish(color=BORDER_SUBTLE, width=0.4)
+        sw = fitz.Rect(bounds[0][0] + pad_sw, ry + 2.8, bounds[0][1] - pad_sw, ry + rh - 2.8)
+        draw_rounded_box(sh, sw, 2.0, fill=sku_color(s_idx), stroke=INK_HEADING, width=0.38)
+        draw_vector_hatch(sh, sw, s_idx)
+    sh.commit()
 
-    mx, gap, bot_h = int(28 * s), int(12 * s), int(245 * s)
-    mid_h = h - y - bot_h - int(42 * s)
-    iso_w = int((w - 2 * mx - gap) * 0.56)
-    rt_x, top_h = mx + iso_w + gap, (mid_h - gap) // 2
-    draw_isometric_step(img, (mx, y, mx + iso_w, y + mid_h), model, step_idx, theme)
-    draw_orthographic_view(img, (rt_x, y, w - mx, y + top_h), model, "top", theme, highlight_step=step_idx)
-    draw_orthographic_view(img, (rt_x, y + top_h + gap, w - mx, y + mid_h), model, "side", theme, highlight_step=step_idx)
-
-    by = y + mid_h + int(12 * s)
-    tbl_w = int((w - 2 * mx - gap) * 0.68)
-    draw.rectangle([mx, by, mx + tbl_w, by + bot_h], fill=BG_PANEL, outline=BORDER, width=1)
-    draw.rectangle([mx, by, mx + tbl_w, by + int(28 * s)], fill=NAVY)
-    draw.text((mx + int(10 * s), by + int(6 * s)), f"{tr('step_tbl_title', loc)} ({x_rng})", fill=BG_PAGE, font=theme.font(11))
-
-    cols = [(tr("col_swatch", loc), 0.08), (tr("col_code", loc), 0.10), (tr("col_sku", loc), 0.34), (tr("col_qty", loc), 0.14), (tr("col_orient", loc), 0.16), (tr("col_twt", loc), 0.18)]
-    cxs = [mx]
-    for _, frac in cols:
-        cxs.append(cxs[-1] + int(tbl_w * frac))
-    cxs[-1] = mx + tbl_w
-    ry = by + int(28 * s)
-    draw.rectangle([mx, ry, mx + tbl_w, ry + int(24 * s)], fill=NAVY_SOFT, outline=BORDER, width=1)
-    for i, (cname, _) in enumerate(cols):
-        draw.text((cxs[i] + int(6 * s), ry + int(5 * s)), cname, fill=NAVY, font=theme.font(10))
-    ry += int(24 * s)
-    row_h = int(26 * s)
-    for s_idx, sku_name, cnt, orient, swt in st.sku_breakdown[:7]:
-        draw.rectangle([mx, ry, mx + tbl_w, ry + row_h], fill=BG_PAGE, outline=BORDER, width=1)
-        theme.fill_textured_rect(img, draw, (cxs[0] + int(6 * s), ry + int(4 * s), cxs[1] - int(6 * s), ry + row_h - int(4 * s)), s_idx)
-        for ci, val in enumerate([f"#{s_idx:02d}", sku_name[:26], str(cnt), orient, fmt_weight(swt, unit)], start=1):
-            draw.text((cxs[ci] + int(6 * s), ry + int(5 * s)), val, fill=INK, font=theme.font(10))
-        ry += row_h
-
-    nx = mx + tbl_w + gap
-    draw.rectangle([nx, by, w - mx, by + bot_h], fill=(255, 251, 235), outline=WARN_AMBER, width=1)
-    draw.rectangle([nx, by, w - mx, by + int(28 * s)], fill=WARN_AMBER)
-    draw.text((nx + int(10 * s), by + int(6 * s)), tr("notes_title", loc), fill=BG_PAGE, font=theme.font(11))
-    ny = by + int(38 * s)
-    for note in st.notes[:5]:
-        draw.text((nx + int(12 * s), ny), f"• {note[:38]}", fill=INK, font=theme.font(11))
-        if len(note) > 38:
-            ny += int(18 * s)
-            draw.text((nx + int(22 * s), ny), note[38:76], fill=INK, font=theme.font(11))
-        ny += int(26 * s)
-    _draw_footer(draw, w, h, theme, loc, page_no, total_pages)
-    return img
+    hdrs = [tr(k, loc) for k in ("col_swatch", "col_code", "col_sku", "col_qty", "col_orient", "col_twt")]
+    for (cx0, cx1), h_txt, al in zip(bounds, hdrs, ("center", "center", "left", "right", "center", "right")):
+        cv.text_in_rect(fitz.Rect(cx0, y_top, cx1, y_top + hh), h_txt, size=fs, color=INK_HEADER, bold=True, align=al, pad_x=2.0)
+    for idx, (s_idx, s_name, qty, orient, wt) in enumerate(rows):
+        ry = y_top + hh + idx * rh
+        cv.text_in_rect(fitz.Rect(bounds[1][0], ry, bounds[1][1], ry + rh), f"#{s_idx:02d}", size=fs, color=INK_HEADING, bold=True, align="center", pad_x=1.5)
+        cv.text_in_rect(fitz.Rect(bounds[2][0], ry, bounds[2][1], ry + rh), s_name, size=fs, color=INK_BODY, bold=True, pad_x=2.0)
+        cv.text_in_rect(fitz.Rect(bounds[3][0], ry, bounds[3][1], ry + rh), f"{qty:,}", size=fs + 0.2, color=ACCENT_DEEP, bold=True, align="right", pad_x=2.0)
+        cv.text_in_rect(fitz.Rect(bounds[4][0], ry, bounds[4][1], ry + rh), orient, size=fs - 0.2, color=INK_MUTED, align="center", pad_x=1.5)
+        cv.text_in_rect(fitz.Rect(bounds[5][0], ry, bounds[5][1], ry + rh), fmt_weight(wt, unit), size=fs, color=INK_BODY, align="right", pad_x=2.0)
 
 
-def render_appendix_page(model: ReportModel, theme: PdfTheme, w: int, h: int, page_no: int, total_pages: int) -> Image.Image:
-    """可选末页：重心/轴荷分布 + 安全告警 + 托盘明细。"""
-    img = Image.new("RGB", (w, h), BG_PAGE)
-    draw = ImageDraw.Draw(img)
-    s, loc, unit, m = theme.scale, model.locale, model.options.unit_system, model.metrics
-    y = _draw_header(draw, w, theme, tr("app_title", loc), f"{model.container.code} · {model.generated_at}")
-
-    mx, gap = int(28 * s), int(16 * s)
-    lw, body_h = int((w - 2 * mx - gap) * 0.44), h - y - int(44 * s)
-    rx, ax_h = mx + lw + gap, int(210 * s)
-
-    draw.rectangle([mx, y, mx + lw, y + ax_h], fill=BG_PANEL, outline=BORDER, width=1)
-    draw.text((mx + int(12 * s), y + int(10 * s)), tr("axle_title", loc), fill=NAVY, font=theme.font(13))
-    bar_x, bar_w, bar_h, bar_y = mx + int(20 * s), lw - int(40 * s), int(34 * s), y + int(56 * s)
-    fw = int(bar_w * (m.axle_front_pct / 100.0))
-    draw.rectangle([bar_x, bar_y, bar_x + fw, bar_y + bar_h], fill=NAVY)
-    draw.rectangle([bar_x + fw, bar_y, bar_x + bar_w, bar_y + bar_h], fill=DOOR_ORANGE)
-    draw.text((bar_x, bar_y + bar_h + int(10 * s)), f"{tr('axle_front', loc)}: {m.axle_front_pct:.1f}%", fill=NAVY, font=theme.font(11))
-    draw.text((bar_x + bar_w - int(150 * s), bar_y + bar_h + int(10 * s)), f"{tr('axle_rear', loc)}: {m.axle_rear_pct:.1f}%", fill=DOOR_ORANGE, font=theme.font(11))
-    cog = m.cog_mm
-    draw.text((bar_x, bar_y + bar_h + int(42 * s)), f"CoG: ({fmt_len_m(cog[0], unit)}, {fmt_len_m(cog[1], unit)}, {fmt_len_m(cog[2], unit)})", fill=INK, font=theme.font(11))
-    draw.text((bar_x, bar_y + bar_h + int(68 * s)), f"Offset: X {m.cog_offset_x_pct:+.1f}%  /  Y {m.cog_offset_y_pct:+.1f}%", fill=INK_MUTED, font=theme.font(11))
-
-    ay = y + ax_h + gap
-    draw.rectangle([mx, ay, mx + lw, y + body_h], fill=BG_PANEL, outline=BORDER, width=1)
-    draw.text((mx + int(12 * s), ay + int(10 * s)), tr("alerts_title", loc), fill=DANGER_RED if m.alerts else SAFE_GREEN, font=theme.font(13))
-    cy = ay + int(42 * s)
-    for al in (m.alerts or [tr("no_alerts", loc)])[:12]:
-        draw.text((mx + int(14 * s), cy), f"• {al[:52]}", fill=DANGER_RED if m.alerts else SAFE_GREEN, font=theme.font(11))
-        cy += int(26 * s)
-
-    draw.rectangle([rx, y, w - mx, y + body_h], fill=BG_PANEL, outline=BORDER, width=1)
-    draw.text((rx + int(12 * s), y + int(10 * s)), f"{tr('pallets_title', loc)} ({len(model.pallets)})", fill=NAVY, font=theme.font(13))
-    py = y + int(42 * s)
-    if not model.pallets:
-        draw.text((rx + int(16 * s), py), tr("no_pallets", loc), fill=INK_MUTED, font=theme.font(12))
+def _draw_step_table(cv: VectorCanvas, rect: fitz.Rect, rows: List[Tuple[int, str, int, str, float]],
+                     loc: str, unit: str) -> None:
+    cv.card(rect, radius=6.0)
+    cv.section_heading(rect.x0 + 8.0, rect.y0 + 6.0, tr("step_tbl_title", loc))
+    x0, x1, y_top = rect.x0 + 8.0, rect.x1 - 8.0, rect.y0 + 22.0
+    if len(rows) <= 7:
+        _draw_step_table_cols(cv, x0, x1, y_top, rows, loc, unit, compact=False)
     else:
-        rw = (w - mx) - rx - int(24 * s)
-        pxs = [rx + int(12 * s), rx + int(12 * s + rw * 0.18), rx + int(12 * s + rw * 0.30), rx + int(12 * s + rw * 0.46), rx + int(12 * s + rw * 0.70)]
-        draw.rectangle([pxs[0], py, w - mx - int(12 * s), py + int(26 * s)], fill=NAVY)
-        for ci, lbl in enumerate([tr("col_pallet", loc), tr("col_qty", loc), tr("col_twt", loc), tr("col_pos", loc), tr("col_skus", loc)]):
-            draw.text((pxs[ci] + int(5 * s), py + int(6 * s)), lbl, fill=BG_PAGE, font=theme.font(10))
-        py += int(26 * s)
-        for idx, pl in enumerate(model.pallets[:24]):
-            draw.rectangle([pxs[0], py, w - mx - int(12 * s), py + int(26 * s)], fill=BG_PAGE if idx % 2 == 0 else BG_PANEL, outline=BORDER, width=1)
-            for ci, v in enumerate([pl.pallet_id[:14], str(pl.box_count), fmt_weight(pl.total_weight_kg, unit), f"({fmt_len_m(pl.x_mm, unit)}, {fmt_len_m(pl.y_mm, unit)})", ",".join(pl.skus)[:24]]):
-                draw.text((pxs[ci] + int(5 * s), py + int(6 * s)), v, fill=INK, font=theme.font(10))
-            py += int(26 * s)
-    _draw_footer(draw, w, h, theme, loc, page_no, total_pages)
-    return img
+        mid, half_w = (len(rows) + 1) // 2, (x1 - x0 - 6.0) * 0.5
+        _draw_step_table_cols(cv, x0, x0 + half_w, y_top, rows[:mid], loc, unit, compact=True)
+        _draw_step_table_cols(cv, x0 + half_w + 6.0, x1, y_top, rows[mid:], loc, unit, compact=True)
+
+
+def render_vector_step_pages(
+    doc: fitz.Document, model: ReportModel, cntr_row: ContainerManifestRow, step_idx: int
+) -> List[str]:
+    """渲染分步装柜作业页（先画表格/注意事项，最后提交 3D/顶/侧大图以达极致性能）。"""
+    step = model.steps[step_idx]
+    loc, unit, total_steps = model.locale, model.options.unit_system, len(model.steps)
+    crumb = tr("step_breadcrumb", loc, label=cntr_row.cntr_label, step=step.step_no, total=total_steps)
+    crumbs: List[str] = []
+
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    cv = VectorCanvas(page, init_bg=True)
+    title = tr("step_title", loc, label=cntr_row.cntr_label, step=step.step_no, total=total_steps)
+    x_rng = tr("step_x_range", loc, x0=fmt_len_m(step.x_start_mm, unit), x1=fmt_len_m(step.x_end_mm, unit))
+    sub = f"{x_rng} · {tr('step_subtotal', loc, count=step.count, weight=fmt_weight(step.total_weight_kg, unit))}"
+    y = cv.draw_header(title, sub, model.metrics.status, tr(f"status_{model.metrics.status}", loc),
+                       right_meta=f"{model.container.code} · {step.count} pcs") + 8.0
+
+    # 先绘制底部指令表与现场注意事项（轻量文本先写入）
+    bot_y0, bot_y1 = 400.0, 554.0
+    tbl_w = (CONTENT_W - 8.0) * 0.68
+    _draw_step_table(cv, fitz.Rect(MARGIN, bot_y0, MARGIN + tbl_w, bot_y1), step.sku_breakdown[:14], loc, unit)
+
+    note_r = fitz.Rect(MARGIN + tbl_w + 8.0, bot_y0, PAGE_W - MARGIN, bot_y1)
+    cv.card(note_r, radius=6.0, fill=WARN_BG, stroke=WARN_BD, width=0.75)
+    cv.text(note_r.x0 + 10.0, note_r.y0 + 15.5, f"▲ {tr('notes_title', loc)}", size=8.5, color=WARN_FG, bold=True)
+    for i, note in enumerate(step.notes[:4]):
+        cv.text(note_r.x0 + 10.0, note_r.y0 + 30.0 + i * 14.5, f"• {note}", size=7.4, color=INK_BODY, max_w=note_r.width - 18.0)
+    cv.text(note_r.x0 + 10.0, note_r.y1 - 10.0, tr("step_check_box", loc), size=7.6, color=INK_HEADING, bold=True)
+
+    # 后绘制中部：左 56% 矢量 3D 等距轴测 + 右 44% 顶/侧视图
+    mid_y1 = 392.0
+    left_w = (CONTENT_W - 8.0) * 0.56
+    iso_r = fitz.Rect(MARGIN, y, MARGIN + left_w, mid_y1)
+    rx0 = MARGIN + left_w + 8.0
+    rh_half = (mid_y1 - y - 6.0) * 0.5
+    top_card = fitz.Rect(rx0, y, PAGE_W - MARGIN, y + rh_half)
+    side_card = fitz.Rect(rx0, y + rh_half + 6.0, PAGE_W - MARGIN, mid_y1)
+    sh_cards = page.new_shape()
+    draw_rounded_box(sh_cards, iso_r, 8.0, fill=CARD_BG, stroke=BORDER_PRIMARY, width=0.75)
+    draw_rounded_box(sh_cards, top_card, 6.0, fill=CARD_BG, stroke=BORDER_PRIMARY, width=0.75)
+    draw_rounded_box(sh_cards, side_card, 6.0, fill=CARD_BG, stroke=BORDER_PRIMARY, width=0.75)
+    sh_cards.commit()
+    draw_vector_isometric_step(page, fitz.Rect(iso_r.x0 + 6, iso_r.y0 + 6, iso_r.x1 - 6, iso_r.y1 - 6), model, step_idx)
+    draw_vector_orthographic_view(page, fitz.Rect(top_card.x0 + 5, top_card.y0 + 5, top_card.x1 - 5, top_card.y1 - 5),
+                                  model, "top", highlight_step=step_idx, show_cog=False, show_labels=False)
+    draw_vector_orthographic_view(page, fitz.Rect(side_card.x0 + 5, side_card.y0 + 5, side_card.x1 - 5, side_card.y1 - 5),
+                                  model, "side", highlight_step=step_idx, show_cog=False, show_labels=False)
+    crumbs.append(crumb)
+
+    rem = step.sku_breakdown[14:]
+    while rem:
+        chunk, rem = rem[:28], rem[28:]
+        p2 = doc.new_page(width=PAGE_W, height=PAGE_H)
+        cv2 = VectorCanvas(p2, init_bg=True)
+        y2 = cv2.draw_header(f"{title} (Cont.)", sub, model.metrics.status, tr(f"status_{model.metrics.status}", loc)) + 8.0
+        _draw_step_table(cv2, fitz.Rect(MARGIN, y2, PAGE_W - MARGIN, 554.0), chunk, loc, unit)
+        crumbs.append(crumb)
+    return crumbs
+
+
+def render_vector_appendix_page(doc: fitz.Document, model: ReportModel, cntr_row: ContainerManifestRow) -> str:
+    """渲染按需托盘、轴荷与安全告警明细页。"""
+    page = doc.new_page(width=PAGE_W, height=PAGE_H)
+    cv = VectorCanvas(page, init_bg=True)
+    loc, unit, m = model.locale, model.options.unit_system, model.metrics
+    y = cv.draw_header(tr("app_title", loc, label=cntr_row.cntr_label),
+                       f"{model.container.code} · {fmt_weight(m.total_weight_kg, unit)}",
+                       m.status, tr(f"status_{m.status}", loc)) + 8.0
+
+    left_w = (CONTENT_W - 10.0) * 0.42
+    ax_r = fitz.Rect(MARGIN, y, MARGIN + left_w, y + 128.0)
+    cv.card(ax_r, radius=8.0)
+    cv.section_heading(ax_r.x0 + 10.0, ax_r.y0 + 8.0, tr("axle_title", loc))
+    bar = fitz.Rect(ax_r.x0 + 12.0, ax_r.y0 + 34.0, ax_r.x1 - 12.0, ax_r.y0 + 50.0)
+    split_x = bar.x0 + bar.width * (m.axle_front_pct / 100.0)
+    sh = page.new_shape()
+    draw_rounded_box(sh, fitz.Rect(bar.x0, bar.y0, split_x, bar.y1), 4.0, fill=ACCENT)
+    draw_rounded_box(sh, fitz.Rect(split_x + 1.5, bar.y0, bar.x1, bar.y1), 4.0, fill=WARN_ACCENT)
+    sh.commit()
+    cv.text(bar.x0, bar.y1 + 14.0, f"{tr('axle_front', loc)}: {m.axle_front_pct:.1f}%", size=8.0, color=ACCENT_DEEP, bold=True)
+    cv.text(bar.x1, bar.y1 + 14.0, f"{tr('axle_rear', loc)}: {m.axle_rear_pct:.1f}%", size=8.0, color=WARN_FG, bold=True, align="right")
+    cx, cy, cz = m.cog_mm
+    cv.text(ax_r.x0 + 12.0, ax_r.y0 + 86.0, f"CoG: ({fmt_len_m(cx, unit)}, {fmt_len_m(cy, unit)}, {fmt_len_m(cz, unit)})", size=8.0, color=INK_HEADING, bold=True)
+    cv.text(ax_r.x0 + 12.0, ax_r.y0 + 104.0, f"ΔX: {m.cog_offset_x_pct:+.1f}%   ΔY: {m.cog_offset_y_pct:+.1f}%   Door SF: {m.door_sf:.2f}", size=7.8, color=INK_MUTED)
+
+    al_r = fitz.Rect(MARGIN, ax_r.y1 + 8.0, MARGIN + left_w, 554.0)
+    cv.card(al_r, radius=8.0)
+    cv.section_heading(al_r.x0 + 10.0, al_r.y0 + 8.0, tr("alerts_title", loc))
+    if m.alerts:
+        for i, alert in enumerate(m.alerts[:12]):
+            cv.text(al_r.x0 + 12.0, al_r.y0 + 30.0 + i * 16.0, f"• {alert}", size=7.8, color=FAIL_FG if m.status == "FAIL" else WARN_FG, max_w=al_r.width - 24.0)
+    else:
+        cv.text(al_r.x0 + 12.0, al_r.y0 + 30.0, f"✓ {tr('no_alerts', loc)}", size=8.0, color=OK_FG, bold=True)
+
+    pr = fitz.Rect(MARGIN + left_w + 10.0, y, PAGE_W - MARGIN, 554.0)
+    cv.card(pr, radius=8.0)
+    cv.section_heading(pr.x0 + 10.0, pr.y0 + 8.0, tr("pallets_title", loc))
+    if not model.pallets:
+        cv.text(pr.x0 + 12.0, pr.y0 + 38.0, tr("no_pallets", loc), size=8.2, color=INK_MUTED)
+    else:
+        px0, px1 = pr.x0 + 10.0, pr.x1 - 10.0
+        pw, bnds, cur = px1 - px0, [], px0
+        for i, p in enumerate((16.0, 12.0, 18.0, 22.0, 32.0)):
+            nxt = px1 if i == 4 else cur + pw * (p / 100.0)
+            bnds.append((cur, nxt)); cur = nxt
+        py, rh = pr.y0 + 26.0, 17.0
+        sh_t = page.new_shape()
+        draw_rounded_box(sh_t, fitz.Rect(px0, py, px1, py + 18.0), 3.0, fill=TBL_HDR_BG)
+        for idx in range(min(24, len(model.pallets))):
+            ry = py + 18.0 + idx * rh
+            sh_t.draw_rect(fitz.Rect(px0, ry, px1, ry + rh))
+            sh_t.finish(color=None, fill=CARD_BG if idx % 2 == 0 else CANVAS_BG)
+            sh_t.draw_line((px0, ry + rh), (px1, ry + rh))
+            sh_t.finish(color=BORDER_SUBTLE, width=0.45)
+        sh_t.commit()
+        for (bx0, bx1), k, al in zip(bnds, ("col_pallet", "col_qty", "col_twt", "col_pos", "col_skus"),
+                                     ("left", "right", "right", "center", "left")):
+            cv.text_in_rect(fitz.Rect(bx0, py, bx1, py + 18.0), tr(k, loc), size=7.4, color=INK_HEADER, bold=True, align=al)
+        for idx, plt in enumerate(model.pallets[:24]):
+            ry = py + 18.0 + idx * rh
+            cv.text_in_rect(fitz.Rect(bnds[0][0], ry, bnds[0][1], ry + rh), plt.pallet_id, size=7.4, color=ACCENT_DEEP, bold=True)
+            cv.text_in_rect(fitz.Rect(bnds[1][0], ry, bnds[1][1], ry + rh), f"{plt.box_count:,}", size=7.4, color=INK_HEADING, bold=True, align="right")
+            cv.text_in_rect(fitz.Rect(bnds[2][0], ry, bnds[2][1], ry + rh), fmt_weight(plt.total_weight_kg, unit), size=7.4, color=INK_BODY, align="right")
+            cv.text_in_rect(fitz.Rect(bnds[3][0], ry, bnds[3][1], ry + rh), f"({plt.x_mm/1000:.2f}, {plt.y_mm/1000:.2f})", size=7.2, color=INK_MUTED, align="center")
+            cv.text_in_rect(fitz.Rect(bnds[4][0], ry, bnds[4][1], ry + rh), ", ".join(plt.skus), size=7.2, color=INK_BODY)
+    return tr("appendix_breadcrumb", loc, label=cntr_row.cntr_label)
+
+
+def stamp_footers(doc: fitz.Document, breadcrumbs: List[str], locale: str, remark: str = "") -> None:
+    """两阶段收尾回填：按 doc[idx] 安全访问每页，统一写入页码、面包屑与底部备注。"""
+    total = len(doc)
+    left_txt = f"{tr('remark', locale)}: {remark}" if remark else "3D-AICIVS · Vector Work Order"
+    for idx in range(total):
+        page = doc[idx]
+        crumb = breadcrumbs[idx] if idx < len(breadcrumbs) else ""
+        cv = VectorCanvas(page, init_bg=False, register_font=False)
+        sh = page.new_shape()
+        sh.draw_line((MARGIN, PAGE_H - 22.0), (PAGE_W - MARGIN, PAGE_H - 22.0))
+        sh.finish(color=BORDER_SUBTLE, width=0.5)
+        sh.commit()
+        cv.text(MARGIN, PAGE_H - 10.0, left_txt, size=7.2, color=INK_MUTED, max_w=CONTENT_W * 0.55)
+        cv.text(PAGE_W - MARGIN, PAGE_H - 10.0, f"{tr('page_footer', locale, page=idx + 1, total=total)} · {crumb}", size=7.2, color=INK_MUTED, align="right")
