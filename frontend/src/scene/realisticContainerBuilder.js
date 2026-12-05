@@ -48,96 +48,104 @@
     return geo;
   }
 
-  /** 高清 Canvas 集装箱侧壁工业贴图（银灰金属拉丝 + 401/AICIVS Corporate + ISO 6346/黄黑标贴） */
+  /** 2048×768 超清集装箱侧壁工业贴图（波谷 AO 立体阴影渐变 + 精细金属拉丝噪点 + 401/AICIVS Corporate + ISO 6346 丝印） */
   function createContainerSideTexture(spec, options, THREE) {
-    const T = resolveThree(THREE);
-    const opts = options || {};
+    const T = resolveThree(THREE), opts = options || {};
     const doc = opts.document || (root && root.document);
     if (!doc || typeof doc.createElement !== 'function') return null;
-
-    const canvas = doc.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 384;
+    const W = 2048, H = 768, canvas = doc.createElement('canvas');
+    canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
 
-    const baseColor = opts.baseColor || DEFAULT_PALETTE.panelHex;
-    const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    grad.addColorStop(0, '#b5bdc7');
-    grad.addColorStop(0.18, baseColor);
-    grad.addColorStop(0.82, '#99a1ac');
-    grad.addColorStop(1, '#7f8792');
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#bcc4ce');
+    grad.addColorStop(0.16, opts.baseColor || DEFAULT_PALETTE.panelHex);
+    grad.addColorStop(0.84, '#979faa');
+    grad.addColorStop(1, '#7d8590');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, W, H);
 
-    for (let i = 0; i < 160; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(20,26,34,0.03)';
-      ctx.fillRect(0, (i * 2.4) % canvas.height, canvas.width, 1);
+    // 与梯形深波纹 UV 相位严格对齐的波谷 AO 立体阴影与波峰折光高光
+    const waves = Math.max(2, Math.round(opts.numWaves || (((spec && spec.extL) || 12.192) * 3.0)));
+    const wPx = W / waves;
+    for (let w = 0; w < waves; w++) {
+      const x0 = w * wPx, wg = ctx.createLinearGradient(x0, 0, x0 + wPx, 0);
+      [
+        [0.00, 'rgba(15,21,30,0.14)'], [0.17, 'rgba(12,18,26,0.21)'], [0.30, 'rgba(255,255,255,0.08)'],
+        [0.69, 'rgba(255,255,255,0.06)'], [0.83, 'rgba(12,18,26,0.21)'], [1.00, 'rgba(15,21,30,0.14)']
+      ].forEach(([p, c]) => wg.addColorStop(p, c));
+      ctx.fillStyle = wg;
+      ctx.fillRect(x0, 0, wPx + 0.6, H);
     }
-    const drawAO = (y0, y1, a0, a1, rectY, rectH) => {
+
+    // 确定性精细金属拉丝纹与微颗粒噪点
+    let seed = 0x41494356;
+    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let i = 0; i < 320; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.028)' : 'rgba(18,24,32,0.026)';
+      ctx.fillRect(0, Math.floor(rnd() * H), W, 1 + (i % 3 === 0 ? 1 : 0));
+    }
+    for (let j = 0; j < 1600; j++) {
+      ctx.fillStyle = j % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(16,22,30,0.035)';
+      ctx.fillRect(Math.floor(rnd() * W), Math.floor(rnd() * H), 3 + (j % 7), 1);
+    }
+    const drawAO = (y0, y1, a0, a1, ry, rh) => {
       const g = ctx.createLinearGradient(0, y0, 0, y1);
-      g.addColorStop(0, `rgba(20,26,34,${a0})`);
-      g.addColorStop(1, `rgba(20,26,34,${a1})`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, rectY, canvas.width, rectH);
+      g.addColorStop(0, `rgba(16,22,30,${a0})`); g.addColorStop(1, `rgba(16,22,30,${a1})`);
+      ctx.fillStyle = g; ctx.fillRect(0, ry, W, rh);
     };
-    drawAO(0, 26, 0.22, 0, 0, 26);
-    drawAO(canvas.height - 28, canvas.height, 0, 0.26, canvas.height - 28, 28);
+    drawAO(0, 52, 0.25, 0, 0, 52);
+    drawAO(H - 56, H, 0, 0.28, H - 56, 56);
 
     const tractorOnRight = Boolean(opts.tractorOnRight);
-    const badgeX = tractorOnRight ? 730 : 54;
-    const isoX = tractorOnRight ? 46 : 864;
+    const badgeX = tractorOnRight ? 1428 : 108, isoX = tractorOnRight ? 92 : 1696;
 
-    // 前上方深灰底反白 `401` + `AICIVS Corporate`
-    ctx.fillStyle = '#3c434d';
-    ctx.fillRect(badgeX, 54, 92, 46);
-    ctx.fillStyle = '#eef2f6';
-    ctx.font = '700 32px Arial, Helvetica, sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('401', badgeX + 16, 78);
-    ctx.fillStyle = '#333a44';
-    ctx.font = '700 22px Arial, Helvetica, sans-serif';
-    ctx.fillText('AICIVS', badgeX + 104, 68);
-    ctx.fillStyle = '#4c5460';
-    ctx.font = '600 15px Arial, Helvetica, sans-serif';
-    ctx.fillText('Corporate', badgeX + 104, 90);
+    // 前上方深炭灰底反白 `401 | AICIVS Corporate` 超清丝印标识
+    ctx.fillStyle = '#303741'; ctx.fillRect(badgeX, 106, 184, 92);
+    ctx.strokeStyle = 'rgba(236,241,247,0.55)'; ctx.lineWidth = 2.5;
+    ctx.strokeRect(badgeX + 1.5, 107.5, 181, 89);
+    ctx.fillStyle = '#f4f7fb'; ctx.textBaseline = 'middle';
+    ctx.font = '700 64px Inter, "Helvetica Neue", Arial, sans-serif';
+    ctx.fillText('401', badgeX + 32, 154);
+    ctx.fillStyle = '#47505e'; ctx.fillRect(badgeX + 202, 112, 4, 80);
+    ctx.fillStyle = '#252c35'; ctx.font = '700 46px Inter, "Helvetica Neue", Arial, sans-serif';
+    ctx.fillText('AICIVS', badgeX + 220, 134);
+    ctx.fillStyle = '#434b57'; ctx.font = '600 30px Inter, "Helvetica Neue", Arial, sans-serif';
+    ctx.fillText('Corporate', badgeX + 222, 178);
 
-    // 后侧 ISO 6346 参数铭牌 + 黄黑高柜警示标贴
-    const isHighCube = Boolean(spec && (spec.extH || 2.59) > 2.7);
-    const sizeCode = isHighCube ? '45G1' : ((spec && spec.extL < 8) ? '22G1' : '42G1');
-    const maxKg = spec && spec.maxPayloadTons ? Math.round((spec.maxPayloadTons + 3.85) * 1000) : 30480;
-    ctx.fillStyle = '#2a3038';
-    ctx.font = '700 15px "Courier New", monospace';
-    ctx.fillText('AICU 401829 [7]', isoX, 64);
-    ctx.font = '700 13px "Courier New", monospace';
-    ctx.fillText(sizeCode, isoX, 84);
-    ctx.fillStyle = '#343b45';
-    ctx.font = '600 11px "Courier New", monospace';
-    ctx.fillText(`MAX GR ${maxKg.toLocaleString()} KG`, isoX, 114);
-    ctx.fillText('TARE    3,850 KG', isoX, 130);
-    ctx.fillText(`NET   ${Math.max(18000, maxKg - 3850).toLocaleString()} KG`, isoX, 146);
-    ctx.fillText(`CU.CAP ${spec && spec.nominalVol ? spec.nominalVol.toFixed(1) : '76.4'} M3`, isoX, 162);
+    // 后侧 ISO 6346 标准箱号（带校验位方框）、铭牌矩阵与高柜黄黑警示标贴
+    const extL = (spec && spec.extL) || 12.192, isHighCube = Boolean(spec && (spec.extH || 2.59) > 2.7);
+    const sizeCode = extL > 13.0 ? 'L5G1' : (isHighCube ? '45G1' : (extL < 8.0 ? '22G1' : '42G1'));
+    const maxKg = spec && spec.maxPayloadTons ? Math.round((spec.maxPayloadTons + 3.85) * 1000) : 32500;
+    ctx.fillStyle = '#232931'; ctx.font = '700 30px "SF Mono", "Courier New", monospace';
+    ctx.fillText('AICU 401829', isoX, 128);
+    ctx.strokeStyle = '#232931'; ctx.lineWidth = 3;
+    ctx.strokeRect(isoX + 214, 108, 34, 38); ctx.fillText('7', isoX + 222, 128);
+    ctx.font = '700 26px "SF Mono", "Courier New", monospace'; ctx.fillText(sizeCode, isoX, 168);
+    ctx.fillStyle = '#2f3640'; ctx.font = '600 21px "SF Mono", "Courier New", monospace';
+    ctx.fillText(`MAX GROSS ${maxKg.toLocaleString()} KG`, isoX, 224);
+    ctx.fillText('TARE       3,850 KG', isoX, 256);
+    ctx.fillText(`NET       ${Math.max(18000, maxKg - 3850).toLocaleString()} KG`, isoX, 288);
+    ctx.fillText(`CU.CAP      ${spec && spec.nominalVol ? spec.nominalVol.toFixed(1) : '76.4'} M3`, isoX, 320);
 
-    const warnY = 236;
-    ctx.fillStyle = '#f5c518';
-    ctx.fillRect(isoX, warnY, 96, 44);
-    ctx.fillStyle = '#181c22';
-    for (let sx = 0; sx < 96; sx += 16) {
-      ctx.fillRect(isoX + sx, warnY, 8, 8);
-      ctx.fillRect(isoX + sx + 8, warnY + 36, 8, 8);
+    const warnY = 468;
+    ctx.fillStyle = '#f4c215'; ctx.fillRect(isoX, warnY, 196, 88);
+    ctx.fillStyle = '#161a20';
+    for (let sx = 0; sx < 196; sx += 32) {
+      ctx.fillRect(isoX + sx, warnY, 16, 16); ctx.fillRect(isoX + sx + 16, warnY + 72, 16, 16);
     }
-    ctx.font = '700 13px Arial, sans-serif';
-    ctx.fillText(isHighCube ? "2.9m / 9'6\"" : "2.6m / 8'6\"", isoX + 12, warnY + 23);
-    ctx.fillStyle = '#2d333b';
-    ctx.fillRect(isoX, 304, 62, 24);
-    ctx.fillStyle = '#dce2e8';
-    ctx.font = '700 10px monospace';
-    ctx.fillText('ISO 6346', isoX + 6, 317);
+    ctx.font = '700 26px Inter, Arial, sans-serif';
+    ctx.fillText(isHighCube ? "2.9m / 9'6\"" : "2.6m / 8'6\"", isoX + 22, warnY + 46);
+    ctx.fillStyle = '#293038'; ctx.fillRect(isoX, 604, 132, 46);
+    ctx.fillStyle = '#e6ecf2'; ctx.font = '700 20px "SF Mono", monospace';
+    ctx.fillText('ISO 6346', isoX + 16, 628);
 
     const tex = new T.CanvasTexture(canvas);
     if (T.sRGBEncoding) tex.encoding = T.sRGBEncoding;
-    tex.anisotropy = 4;
-    tex.needsUpdate = true;
+    if (T.LinearMipmapLinearFilter) tex.minFilter = T.LinearMipmapLinearFilter;
+    if (T.LinearFilter) tex.magFilter = T.LinearFilter;
+    tex.anisotropy = 16; tex.needsUpdate = true;
     return tex;
   }
 
@@ -275,9 +283,9 @@
     const panelSpanW = W - postW * 2 + 0.02;
     const numWavesLong = Math.round(L * 3.0);
 
-    const sideTexFront = createContainerSideTexture(currentSpec, { baseColor: renderConfig.backColor, tractorOnRight: true }, T);
-    const sideTexBack = createContainerSideTexture(currentSpec, { baseColor: renderConfig.backColor, tractorOnRight: false }, T);
-    const makeSideMat = (tex) => new T.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: 0.44, metalness: 0.36, envMapIntensity: 0.45, side: T.FrontSide });
+    const sideTexFront = createContainerSideTexture(currentSpec, { baseColor: renderConfig.backColor, tractorOnRight: true, numWaves: numWavesLong }, T);
+    const sideTexBack = createContainerSideTexture(currentSpec, { baseColor: renderConfig.backColor, tractorOnRight: false, numWaves: numWavesLong }, T);
+    const makeSideMat = (tex) => new T.MeshStandardMaterial({ color: 0xffffff, map: tex, roughness: 0.40, metalness: 0.42, envMapIntensity: 0.56, side: T.FrontSide });
     const interiorLiningMat = new T.MeshStandardMaterial({ color: 0xb0b7c0, roughness: 0.52, metalness: 0.28, envMapIntensity: 0.36, side: T.BackSide });
     const sideMatFront = sideTexFront ? makeSideMat(sideTexFront) : solidBackMat;
     const sideMatBack = sideTexBack ? makeSideMat(sideTexBack) : solidBackMat;

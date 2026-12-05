@@ -219,13 +219,10 @@
     }
 
     function mountHQModel(ctrl) {
-      hq = ctrl;
-      clearProcedural();
-      group.add(hq.cabMesh);
-      group.add(hq.chassisMesh);
-      if (hq.shellMesh) group.add(hq.shellMesh);
-      hq.align(currentDims);
-      setMode(mode);
+      hq = ctrl; clearProcedural();
+      const front = hq.frontMesh || hq.cabMesh, rear = hq.rearMesh || hq.chassisMesh;
+      [front, rear, hq.spineGroup, hq.shellMesh].forEach((n) => { if (n) group.add(n); });
+      hq.align(currentDims); setMode(mode);
     }
 
     function cycleTruckVisibility() {
@@ -337,10 +334,10 @@
     if (opts.dims) rebuild(opts.dims);
     return {
       group, rebuild, setMode, getMode: () => mode, cycleTruckVisibility,
-      mountHQModel, setShowHQShell, isHQMounted: () => Boolean(hq),
-      isShowingHQShell: () => Boolean(hq && hq.shellMesh && hq.shellMesh.visible),
+      mountHQModel, setShowHQShell, isHQMounted: () => Boolean(hq), getHQController: () => hq,
+      hasHQShell: () => Boolean(hq && hq.shellMesh), isShowingHQShell: () => Boolean(hq && hq.shellMesh && hq.shellMesh.visible),
       playIntroAnimation, replayIntro: () => playIntroAnimation(lastIntroOpts || {}),
-      stopIntro, dispose, getMeshCount: () => (hq ? 3 : meshes.length), getAxleCount: () => (hq ? 5 : wheelRotors.length)
+      stopIntro, dispose, getMeshCount: () => (hq ? (2 + (hq.spineMeshCount || 0)) : meshes.length), getAxleCount: () => (hq ? 5 : wheelRotors.length)
     };
   }
 

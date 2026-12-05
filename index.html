@@ -3682,9 +3682,9 @@
       foregroundOpacity: 0.06,
       glassColor: '#cfe3f7',
       frameColor: '#6e7682',
-      frameMetal: 0.62,
-      frameRough: 0.44,
-      bump: 0.45,
+      frameMetal: 0.88,
+      frameRough: 0.58,
+      bump: 0.60,
       backColor: '#a4acb6',
       exposure: 0.85,
       sunIntensity: 2.5,
@@ -4981,6 +4981,7 @@
       if (window.SemiTruckRig && typeof window.SemiTruckRig.createRig === 'function') {
         if (!semiTruckRig) {
           semiTruckRig = window.SemiTruckRig.createRig({ THREE, dims: { L, W, H, bedY: CHASSIS_BED_H } });
+          semiTruckRig.group.receiveShadow = true;
           scene.add(semiTruckRig.group);
           window.semiTruckRig = semiTruckRig;
           if (window.HQTruckGltfLoader && typeof window.HQTruckGltfLoader.attachToRig === 'function') {
@@ -4988,6 +4989,7 @@
               THREE,
               rig: semiTruckRig,
               ghostOpacity: 0.16,
+              maxAnisotropy: Math.min(16, getMaxTextureAnisotropy()),
               onLoaded: () => {
                 playSemiTruckIntro();
               }
@@ -8449,12 +8451,13 @@
     function syncHQContainerShellVisibility(forceDuringIntro) {
       if (!semiTruckRig || typeof semiTruckRig.setShowHQShell !== 'function' || !containerGroup) return;
       const hasCargo = Boolean(boxMeshes && boxMeshes.length > 0);
-      if (forceDuringIntro) {
+      const hasShell = Boolean(semiTruckRig.hasHQShell && semiTruckRig.hasHQShell());
+      if (forceDuringIntro && hasShell) {
         containerGroup.visible = hasCargo;
         return;
       }
       const wantHQShell = Boolean(
-        semiTruckRig.isHQMounted && semiTruckRig.isHQMounted() &&
+        hasShell && semiTruckRig.isHQMounted && semiTruckRig.isHQMounted() &&
         semiTruckRig.getMode() === 'solid' && !hasCargo && !isDoorOpen
       );
       semiTruckRig.setShowHQShell(wantHQShell);
