@@ -115,3 +115,115 @@ def test_runtime_geometry_container_and_truck_intro():
     res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True, timeout=20)
     assert res.returncode == 0, f"Node 契约测试失败:\n{res.stderr}\n{res.stdout}"
     assert "TRUCK_3D_CONTRACT_OK" in res.stdout
+
+
+def test_hq_two_part_uniform_scale_and_telescopic_spine():
+    """验证 HQ 两部件(FrontTractor + RearBogie)严格 1:1:1 等比缩放、伸缩车架与 2048 丝印贴图契约。"""
+    hq_js = ROOT / "frontend" / "src" / "scene" / "hqTruckGltfLoader.js"
+    repair_py = ROOT / "scripts" / "repair_hq_truck_glb.py"
+    assert hq_js.exists() and repair_py.exists()
+    assert len(hq_js.read_text(encoding="utf-8").splitlines()) <= 220
+    assert len(repair_py.read_text(encoding="utf-8").splitlines()) <= 500
+    assert "semiTruckRig.hasHQShell" in INDEX.read_text(encoding="utf-8")
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node 不可用")
+    chk = subprocess.run([node, "--check", str(hq_js)], capture_output=True, text=True, timeout=15)
+    assert chk.returncode == 0, f"hqTruckGltfLoader.js 语法错误:\n{chk.stderr}"
+
+    script = r"""
+    const assert = require('assert');
+    class Vec3 { constructor(x=0,y=0,z=0){this.x=x;this.y=y;this.z=z;} set(x,y,z){this.x=x;this.y=y;this.z=z;} }
+    class Obj3D {
+      constructor(){ this.children=[]; this.position=new Vec3(); this.rotation=new Vec3(); this.scale=new Vec3(1,1,1); this.userData={}; this.visible=true; }
+      add(c){ this.children.push(c); } remove(c){ const i=this.children.indexOf(c); if(i>=0) this.children.splice(i,1); }
+      traverse(fn){ fn(this); this.children.forEach(c => c.traverse && c.traverse(fn)); }
+    }
+    class Geo { dispose(){this.disposed=true;} }
+    class Mat { constructor(p){Object.assign(this,p||{});} dispose(){this.disposed=true;} }
+    const THREE = {
+      DoubleSide: 2, FrontSide: 0, BackSide: 1, sRGBEncoding: 3001,
+      LinearFilter: 1006, LinearMipmapLinearFilter: 1008,
+      Color: class { constructor(v){this.v=v;} clone(){return new this.constructor(this.v);} },
+      Vector3: Vec3, Group: Obj3D,
+      Mesh: class extends Obj3D { constructor(g,m){super();this.geometry=g;this.material=m;this.isMesh=true;} },
+      BoxGeometry: Geo, CylinderGeometry: Geo,
+      MeshStandardMaterial: Mat, MeshPhysicalMaterial: Mat,
+      CanvasTexture: class { constructor(c){this.image=c;} }
+    };
+    const loader = require('./frontend/src/scene/hqTruckGltfLoader.js');
+    const truck = require('./frontend/src/scene/semiTruckRig.js');
+    const builder = require('./frontend/src/scene/realisticContainerBuilder.js');
+
+    const baseTex = {}, mrTex = {};
+    const srcMat = { map: baseTex, roughnessMap: mrTex, metalnessMap: mrTex, normalMap: { bad: true } };
+    const scene = new Obj3D();
+    const fNode = new THREE.Mesh(new Geo(), srcMat); fNode.name = 'FrontTractor'; fNode.userData = { cutX: -3.0659 };
+    const rNode = new THREE.Mesh(new Geo(), srcMat); rNode.name = 'RearBogie'; rNode.userData = { cutX: 2.8846 };
+    scene.add(fNode); scene.add(rNode);
+
+    const ctrl = loader.createHQController(THREE, { scene }, { ghostOpacity: 0.16, maxAnisotropy: 16 });
+    assert(ctrl && !ctrl.hasShell && ctrl.shellMesh === null);
+    assert.strictEqual(baseTex.anisotropy, 16);
+    assert.strictEqual(mrTex.anisotropy, 16);
+    assert.strictEqual(ctrl.mats.solidTruckMat.normalMap, null);
+    assert.strictEqual(ctrl.mats.solidTruckMat.clearcoatMap, mrTex);
+
+    const rig = truck.createRig({ THREE, dims: { L: 12.192, W: 2.438, H: 2.896, bedY: 1.22 } });
+    rig.mountHQModel(ctrl);
+    assert.strictEqual(rig.hasHQShell(), false);
+
+    const lengths = [6.058, 12.192, 13.716]; // 20GP, 40GP/40HQ, 45HQ
+    let prevDist = 0;
+    for (const L of lengths) {
+      rig.rebuild({ L, W: 2.438, H: 2.896, bedY: 1.22 });
+      const fs = ctrl.frontMesh.scale, rs = ctrl.rearMesh.scale;
+      assert(Math.abs(fs.x - fs.y) < 1e-9 && Math.abs(fs.y - fs.z) < 1e-9, '车头必须严格 1:1:1 等比缩放');
+      assert(Math.abs(rs.x - rs.y) < 1e-9 && Math.abs(rs.y - rs.z) < 1e-9, '后车架必须严格 1:1:1 等比缩放');
+      assert(Math.abs(fs.x - 1.0) < 1e-9 && Math.abs(rs.x - 1.0) < 1e-9, '切换柜型不得改变车头/后轮组尺寸');
+      const st = ctrl.getState();
+      assert(st.spineGap >= 0.08, '前后车架净距不得穿模');
+      const dist = ctrl.frontMesh.position.x - ctrl.rearMesh.position.x;
+      assert(dist > prevDist, '柜长增加时前后总成间距应递增');
+      prevDist = dist;
+    }
+
+    // 验证 2048x768 丝印贴图生成
+    const mockCtx = {
+      createLinearGradient: () => ({ addColorStop() {} }),
+      fillRect() {}, strokeRect() {}, fillText() {}
+    };
+    const mockDoc = { createElement: () => ({ width: 0, height: 0, getContext: () => mockCtx }) };
+    const sideTex = builder.createContainerSideTexture({ extL: 12.192, extH: 2.896 }, { document: mockDoc, tractorOnRight: true }, THREE);
+    assert.strictEqual(sideTex.image.width, 2048);
+    assert.strictEqual(sideTex.image.height, 768);
+    assert.strictEqual(sideTex.anisotropy, 16);
+    console.log('HQ_TWO_PART_OK');
+    """
+    res = subprocess.run([node, "-e", script], cwd=str(ROOT), capture_output=True, text=True, timeout=15)
+    assert res.returncode == 0, f"HQ 两部件测试失败:\n{res.stderr}\n{res.stdout}"
+    assert "HQ_TWO_PART_OK" in res.stdout
+
+
+def test_compiled_hq_glb_asset_contract():
+    """若工作区存在已编译的 scania_truck_hq.glb，校验其包含无锯齿两部件且已剔除伪影法线贴图与 AI 外壳。"""
+    import json
+    import struct
+
+    glb_path = ROOT / "frontend" / "assets" / "models" / "scania_truck_hq.glb"
+    if not glb_path.exists():
+        pytest.skip("scania_truck_hq.glb 在 .gitignore 中，CI 环境未生成时跳过")
+    with glb_path.open("rb") as f:
+        header = f.read(20)
+        magic, version, _ = struct.unpack("<III", header[:12])
+        jlen, jtype = struct.unpack("<II", header[12:20])
+        assert magic == 0x46546C67 and version == 2 and jtype == 0x4E4F534A
+        gltf = json.loads(f.read(jlen))
+    node_names = {n["name"] for n in gltf.get("nodes", [])}
+    assert node_names == {"FrontTractor", "RearBogie"}
+    mat = gltf["materials"][0]
+    assert "normalTexture" not in mat
+    mimes = {im["mimeType"] for im in gltf.get("images", [])}
+    assert mimes == {"image/png"}
+
