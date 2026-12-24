@@ -54,13 +54,25 @@ def _slice_fill_ratio(state: "PlacementState", x_lo: float, x_hi: float, target_
 
 def _clipped_slice_ems(
     state: "PlacementState", x_lo: float, x_hi: float, target_lz: float,
-    min_dim: float, *, z_min: float = 0.0,
+    min_dim: float, *, z_min: float = 0.0, pocket_back_x: Optional[float] = None,
 ) -> List[EMS]:
-    """将全局 EMS 硬裁剪到当前横墙切片 `[x_lo, x_hi] × [0, Ly] × [z_min, target_lz]`。"""
+    """将全局 EMS 裁剪到当前横墙切片；对跨越 x_lo 的开放底面凹槽允许回退至 pocket_back_x 顺延贴合。"""
     md = max(min_dim, 0.04) - _EPS
+    back_lim = x_lo if pocket_back_x is None else min(x_lo, max(0.0, float(pocket_back_x)))
+    min_recess_dy = max(md, float(state.container.Ly) * 0.22)
     out, seen = [], set()
     for sp in state.ems.spaces:
-        cx0, cx1 = max(sp.x0, x_lo), min(sp.x1, x_hi)
+        # 仅对跨过当前墙前沿 x_lo 且宽度足够的开放底面/大凹槽保留其真实起点 sp.x0（下限 back_lim），
+        # 防止新墙硬从 x_lo 起墙把异深伴侣后方浅口袋永久封死，同时避免零碎小缝跨墙拉散同类 X 跨度
+        can_nest = (
+            back_lim < x_lo - 1e-4
+            and sp.z0 <= 1e-3
+            and sp.dy >= min_recess_dy
+            and sp.x0 < x_lo - 0.03
+            and sp.x1 > x_lo + 0.05
+        )
+        eff_x0 = max(sp.x0, back_lim) if can_nest else max(sp.x0, x_lo)
+        cx0, cx1 = eff_x0, min(sp.x1, x_hi)
         cz0, cz1 = max(sp.z0, z_min), min(sp.z1, target_lz)
         if cx1 - cx0 < md or sp.dy < md or cz1 - cz0 < md:
             continue
@@ -74,12 +86,12 @@ def _clipped_slice_ems(
 
 def _slice_support_anchors(
     state: "PlacementState", x_lo: float, x_hi: float, target_lz: float,
-    min_dim: float, *, z_min: float = 1e-3,
+    min_dim: float, *, z_min: float = 1e-3, pocket_back_x: Optional[float] = None,
 ) -> List[EMS]:
     """在指定 X 区间内提取实底箱顶锚点，确保高空封顶不发生悬空拒放。"""
     md = max(min_dim, 0.04) - _EPS
     anchors, seen = [], set()
-    for sp in _clipped_slice_ems(state, x_lo, x_hi, target_lz, min_dim, z_min=z_min)[:18]:
+    for sp in _clipped_slice_ems(state, x_lo, x_hi, target_lz, min_dim, z_min=z_min, pocket_back_x=pocket_back_x)[:18]:
         xs, ys = set(), set()
         for idx in state._query(sp.x0, sp.x1):
             m = state.metas[idx]
@@ -104,6 +116,7 @@ def _fill_slice_with_sku_subset(
     target_lz: float, *, allow_elastic: bool, strict_tipping: bool,
     hard_deadline: Optional[float], exec_budget: Optional[ExecutionBudget],
     max_commits: int = 28, z_min: float = 0.0, allow_single_fallback: bool = False,
+    pocket_back_x: Optional[float] = None,
 ) -> int:
     """在硬切片 `[x_lo, x_hi] × [z_min, target_lz]` 内用指定 SKU 子集执行满宽横排与实底补缝。"""
     placed_n, dead = 0, set()
@@ -117,7 +130,7 @@ def _fill_slice_with_sku_subset(
             break
         md = min(min(state.sku_map[s].box.x, state.sku_map[s].box.y, state.sku_map[s].box.z) for s in sub_rem)
         committed = False
-        for sp in _clipped_slice_ems(state, x_lo, x_hi, target_lz, md, z_min=z_min):
+        for sp in _clipped_slice_ems(state, x_lo, x_hi, target_lz, md, z_min=z_min, pocket_back_x=pocket_back_x):
             if sp in dead:
                 continue
             if exec_budget is not None and exec_budget.exhausted:
@@ -159,7 +172,7 @@ def _fill_slice_with_sku_subset(
                     break
             dead.add(sp)
         if not committed:
-            for sub in _slice_support_anchors(state, x_lo, x_hi, target_lz, md, z_min=max(1e-3, z_min)):
+            for sub in _slice_support_anchors(state, x_lo, x_hi, target_lz, md, z_min=max(1e-3, z_min), pocket_back_x=pocket_back_x):
                 if exec_budget is not None and exec_budget.exhausted:
                     break
                 blks = gen_blocks(
@@ -278,7 +291,7 @@ def _build_single_wall_plan(
         container, sku_map, init_rem,
         door_open_stability=door_open_stability, door_seal_confine=door_seal_confine,
     )
-    cur_x, queue, full_lx = 0.0, list(order), float(container.Lx)
+    cur_x, prev_wall_x, queue, full_lx = 0.0, 0.0, list(order), float(container.Lx)
     elastic_unlocked = not st.has_rigid_remaining()
 
     for _wall_idx in range(64):
@@ -330,6 +343,11 @@ def _build_single_wall_plan(
 
         x_lo, x_hi = cur_x, min(sku_x_lim, cur_x + wall_dx)
         before_n, lead_before = len(st.placements), st.remaining[lead_sid]
+        # 允许新墙主力与补宽件顺延贴合上一墙后方宽敞底面凹槽（最多回退 0.45m 且不跨门封带），
+        # 既消除异深伴侣后方浅口袋封死，又不增加额外步数消耗或打散同类 X 跨度
+        pocket_back_x = max(prev_wall_x, x_lo - 0.45)
+        if st.has_door_skus and door_seal_confine and is_confined_door_sku(sku_map[lead_sid], door_seal_confine):
+            pocket_back_x = max(pocket_back_x, st.door_band_start)
 
         allow_s = len(queue) >= 12
         _fill_slice_with_sku_subset(
@@ -346,7 +364,7 @@ def _build_single_wall_plan(
                 st, width_cands, x_lo, comp_x_hi, target_lz,
                 allow_elastic=allow_el, strict_tipping=True,
                 hard_deadline=hard_deadline, exec_budget=exec_budget, max_commits=14,
-                allow_single_fallback=allow_s,
+                allow_single_fallback=allow_s, pocket_back_x=pocket_back_x,
             )
         if cap_cands:
             _fill_slice_with_sku_subset(
@@ -364,6 +382,7 @@ def _build_single_wall_plan(
                     allow_elastic=allow_el, strict_tipping=True,
                     hard_deadline=hard_deadline, exec_budget=exec_budget,
                     max_commits=22 if len(queue) >= 12 else 12, z_min=0.0, allow_single_fallback=True,
+                    pocket_back_x=pocket_back_x,
                 )
 
         if st.remaining.get(lead_sid, 0) == lead_before:
@@ -386,6 +405,7 @@ def _build_single_wall_plan(
                     continue
                 break
 
+        prev_wall_x = x_lo
         cur_x = max(cur_x + 0.05, max(p.max_x for p in st.placements[before_n:]))
 
     _sweep_upper_and_tail_pockets(
