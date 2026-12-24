@@ -60,10 +60,13 @@ def test_ems_place_bitwise_parity():
         py = EMSSet(5.9, 2.35, 2.39, spaces=[EMS(*s) for s in spaces], max_spaces=24)
         rust = EMSSet(5.9, 2.35, 2.39, spaces=[EMS(*s) for s in spaces], max_spaces=24)
         for box in boxes:
-            py._place_py(EMS(*box))
-            rust.spaces = [EMS(*t) for t in backend.ems_place(
-                [tuple(s) for s in rust.spaces], tuple(box), 1e-3, 0.0, 24)]
+            py._place_py(EMS(*box), min_dim=0.25)
+            new_spaces, pruned_delta = backend.ems_place(
+                [tuple(s) for s in rust.spaces], tuple(box), 0.25, 0.0, 24)
+            rust.spaces = [EMS(*t) for t in new_spaces]
+            rust.pruned_dead_vol += float(pruned_delta)
         assert [tuple(s) for s in py.spaces] == [tuple(s) for s in rust.spaces]
+        assert py.pruned_dead_vol == pytest.approx(rust.pruned_dead_vol, abs=1e-9)
 
 
 def _solve_digest() -> str:
@@ -187,7 +190,7 @@ def test_full_solve_digest_identical_for_each_niche(niche):
 
 
 def test_ems_place_truncation_parity_with_python_rounding():
-    """max_spaces 截断排序必须与 Python round(x,2) 的 half-even 语义一致（0.625 案例）。"""
+    """max_spaces 均衡截断（半最大体积+半靠内靠底）与 pruned_dead_vol 必须与 Python 逐位一致。"""
     backend = get_backend()
     if backend is None:
         pytest.skip("aicivs_core 未编译：跳过")
@@ -206,7 +209,29 @@ def test_ems_place_truncation_parity_with_python_rounding():
                   round(rng.uniform(0, 1.2), 3), round(rng.uniform(0, 1.2), 3))
         px = EMSSet(6.0, 2.4, 2.4, spaces=list(spaces), max_spaces=6)
         pr = EMSSet(6.0, 2.4, 2.4, spaces=list(spaces), max_spaces=6)
-        px._place_py(box)
-        pr.spaces = [EMS(*t) for t in backend.ems_place(
-            [tuple(s) for s in pr.spaces], tuple(box), 1e-3, 0.0, 6)]
+        px._place_py(box, min_dim=0.2)
+        new_spaces, pruned_delta = backend.ems_place(
+            [tuple(s) for s in pr.spaces], tuple(box), 0.2, 0.0, 6)
+        pr.spaces = [EMS(*t) for t in new_spaces]
+        pr.pruned_dead_vol += float(pruned_delta)
         assert [tuple(s) for s in px.spaces] == [tuple(s) for s in pr.spaces]
+        assert px.pruned_dead_vol == pytest.approx(pr.pruned_dead_vol, abs=1e-9)
+
+
+def test_ems_place_accel_pruned_dead_vol_wiring(monkeypatch):
+    """无 Rust 工具链时亦校验 EMSSet.place 正确累加加速核返回的 pruned_dead_vol 增量。"""
+    class _FakeAccel:
+        @staticmethod
+        def ems_place(spaces, box6, min_dim=1e-3, min_vol=0.0, max_spaces=0):
+            ref = EMSSet(6.0, 2.4, 2.4, spaces=[EMS(*s) for s in spaces], max_spaces=max_spaces or 360)
+            ref._place_py(EMS(*box6), min_dim=min_dim, min_vol=min_vol)
+            return [tuple(s) for s in ref.spaces], ref.pruned_dead_vol
+
+    monkeypatch.setattr("backend.solver_v2.engine.ems.get_backend", lambda: _FakeAccel)
+    es = EMSSet(5.9, 2.35, 2.39, max_spaces=24)
+    es.place(EMS(0.25, 0.0, 0.0, 1.25, 1.0, 1.0), min_dim=0.5)
+    ref = EMSSet(5.9, 2.35, 2.39, max_spaces=24)
+    ref._place_py(EMS(0.25, 0.0, 0.0, 1.25, 1.0, 1.0), min_dim=0.5)
+    assert es.spaces == ref.spaces
+    assert es.pruned_dead_vol == pytest.approx(ref.pruned_dead_vol, abs=1e-12)
+    assert es.pruned_dead_vol > 0.0

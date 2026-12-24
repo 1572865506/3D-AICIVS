@@ -134,7 +134,7 @@ class EMSSet:
         """
         accel = get_backend()
         if accel is not None:
-            new_spaces = accel.ems_place(
+            new_spaces, pruned_delta = accel.ems_place(
                 [tuple(s) for s in self.spaces],
                 tuple(box),
                 float(min_dim),
@@ -142,6 +142,7 @@ class EMSSet:
                 int(self.max_spaces),
             )
             self.spaces = [EMS(*t) for t in new_spaces]
+            self.pruned_dead_vol += float(pruned_delta)
             return
         self._place_py(box, min_dim, min_vol)
 

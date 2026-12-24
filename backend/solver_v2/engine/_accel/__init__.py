@@ -34,12 +34,20 @@ def _load() -> None:
 
         if not hasattr(aicivs_core, "ems_place"):
             raise ImportError("aicivs_core 缺少 ems_place 接口")
-        # 冒烟自检：跑一次最小切分，确认扩展 ABI 与签名都对得上
+        # 冒烟自检：跑一次最小切分，确认扩展 ABI（(new_spaces, pruned_vol_delta)）与签名一致
         probe = aicivs_core.ems_place(
             [(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)], (0.0, 0.0, 0.0, 0.5, 1.0, 1.0), 1e-3, 0.0, 16
         )
-        if not isinstance(probe, list) or len(probe) == 0:
-            raise ImportError(f"aicivs_core.ems_place 自检返回异常: {probe!r}")
+        if not (
+            isinstance(probe, tuple)
+            and len(probe) == 2
+            and isinstance(probe[0], list)
+            and len(probe[0]) > 0
+            and isinstance(probe[1], (int, float))
+        ):
+            raise ImportError(
+                f"aicivs_core.ems_place ABI 已更新需重新编译（期望 (list, float)）: {probe!r}"
+            )
         _backend = aicivs_core
         _backend_name = f"rust(aicivs_core {getattr(aicivs_core, 'version', lambda: '?')()})"
         _import_error = ""
