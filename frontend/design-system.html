@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D-AICIVS 基础设施与组件库预览</title>
+  <script src="./src/core/viewportScale.js"></script>
+  <link rel="stylesheet" href="./src/design/tokens.css">
+  <link rel="stylesheet" href="./src/design/base.css">
+  <link rel="stylesheet" href="./src/design/components.css">
+  <link rel="stylesheet" href="./src/design/overlays.css">
+  <script src="./src/core/modalKit.js"></script>
+  <script src="./src/design/icons.js"></script>
+  <script src="./src/design/uiKit.js"></script>
+  <style>
+    body { margin: 0; min-height: 100vh; background-color: var(--ui-bg-canvas); }
+    .ds-topbar {
+      position: sticky; top: 0; z-index: var(--z-dock);
+      display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-3);
+      padding: var(--ui-space-3) var(--ui-space-5);
+      background: var(--ui-bg-surface-alpha);
+      border-bottom: 1px solid var(--ui-border-default);
+      box-shadow: var(--ui-shadow-sm);
+    }
+    .ds-brand { display: flex; align-items: center; gap: var(--ui-space-3); min-width: 0; }
+    .ds-logo {
+      width: 2rem; height: 2rem; border-radius: var(--ui-radius-md);
+      background: linear-gradient(135deg, var(--ui-accent), var(--ui-accent-hover));
+      color: var(--ui-text-inverse); display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: var(--ui-text-sm); flex-shrink: 0;
+    }
+    .ds-title { font-size: var(--ui-text-base); font-weight: 800; color: var(--ui-text-primary); }
+    .ds-sub { font-size: var(--ui-text-xs); color: var(--ui-text-muted); }
+    .ds-toolbar-right { display: flex; align-items: center; gap: var(--ui-space-3); flex-wrap: wrap; }
+    .ds-meter {
+      display: inline-flex; align-items: center; gap: var(--ui-space-2);
+      padding: 0.25rem 0.625rem; border-radius: var(--ui-radius-md);
+      background: var(--ui-bg-subtle); border: 1px solid var(--ui-border-subtle);
+      font-size: var(--ui-text-xs); color: var(--ui-text-secondary);
+    }
+    .ds-layout {
+      max-width: 82rem; margin: 0 auto; padding: var(--ui-space-5);
+      display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: var(--ui-space-5);
+      align-items: start;
+    }
+    .ds-nav {
+      position: sticky; top: 4.75rem; padding: var(--ui-space-3);
+      background: var(--ui-bg-surface-alpha); border: 1px solid var(--ui-border-subtle);
+      border-radius: var(--ui-radius-lg); box-shadow: var(--ui-shadow-sm);
+      display: flex; flex-direction: column; gap: var(--ui-space-1);
+    }
+    .ds-nav-title { font-size: var(--ui-text-xs); font-weight: 800; color: var(--ui-text-muted); padding: var(--ui-space-1) var(--ui-space-2); text-transform: uppercase; }
+    .ds-nav a {
+      display: flex; align-items: center; padding: 0.4375rem 0.625rem; border-radius: var(--ui-radius-sm);
+      color: var(--ui-text-secondary); text-decoration: none; font-size: var(--ui-text-sm); font-weight: 700;
+    }
+    .ds-nav a:hover { background: var(--ui-accent-subtle); color: var(--ui-accent-hover); }
+    .ds-main { display: flex; flex-direction: column; gap: var(--ui-space-5); min-width: 0; }
+    .ds-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ui-space-2); margin-bottom: var(--ui-space-3); }
+    .ds-section-head h2 { font-size: var(--ui-text-lg); font-weight: 800; color: var(--ui-text-primary); }
+    .ds-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ui-space-4); }
+    .ds-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ui-space-3); }
+    .ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); }
+    .ds-col { display: flex; flex-direction: column; gap: var(--ui-space-3); }
+    .ds-swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: var(--ui-space-2); }
+    .ds-swatch {
+      display: flex; align-items: center; gap: var(--ui-space-2); padding: var(--ui-space-2);
+      border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-md); background: var(--ui-bg-surface);
+    }
+    .ds-swatch-chip { width: 2rem; height: 2rem; border-radius: var(--ui-radius-sm); border: 1px solid var(--ui-border-subtle); flex-shrink: 0; }
+    .ds-ruler-row { display: flex; align-items: center; gap: var(--ui-space-3); margin-bottom: var(--ui-space-2); }
+    .ds-ruler-bar { height: 0.75rem; border-radius: var(--ui-radius-pill); background: linear-gradient(90deg, var(--ui-accent), #38bdf8); }
+    .ds-stage {
+      position: relative; height: 24rem; border-radius: var(--ui-radius-xl); overflow: hidden;
+      border: 1px solid var(--ui-border-default);
+      background: radial-gradient(circle at 50% 45%, #e2e8f0 0%, #cbd5e1 100%);
+      padding: var(--ui-space-3); display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .ds-stage-hdr {
+      display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2);
+      padding: var(--ui-space-2) var(--ui-space-3); border-radius: var(--ui-radius-md);
+      background: var(--ui-bg-surface-alpha); border: 1px solid var(--ui-border-subtle); box-shadow: var(--ui-shadow-sm);
+    }
+    .ds-stage-body { flex: 1; display: flex; justify-content: space-between; gap: var(--ui-space-3); padding: var(--ui-space-3) 0; min-height: 0; }
+    .ds-stage-drawer {
+      width: 14rem; padding: var(--ui-space-3); border-radius: var(--ui-radius-lg);
+      background: var(--ui-bg-surface-alpha); border: 1px solid var(--ui-border-subtle); box-shadow: var(--ui-shadow-md);
+      display: flex; flex-direction: column; gap: var(--ui-space-2);
+    }
+    .ds-stage-inspector {
+      width: 13rem; padding: var(--ui-space-3); border-radius: var(--ui-radius-lg);
+      background: var(--ui-bg-surface-alpha); border: 1px solid var(--ui-border-subtle); box-shadow: var(--ui-shadow-md);
+      display: flex; flex-direction: column; gap: var(--ui-space-2);
+    }
+    .ds-stage-dock {
+      align-self: center; display: inline-flex; align-items: center; gap: var(--ui-space-2);
+      padding: var(--ui-space-1) var(--ui-space-3); border-radius: var(--ui-radius-md);
+      background: var(--ui-bg-surface-alpha); border: 1px solid var(--ui-border-subtle); box-shadow: var(--ui-shadow-sm);
+    }
+    .ds-banner-host { position: fixed; top: 4.5rem; left: 50%; transform: translateX(-50%); z-index: var(--z-popover); }
+    .ds-banner-host[hidden] { display: none; }
+    .ds-tooltip-demo { position: relative; display: inline-flex; }
+    .ds-tooltip-demo .ui-tooltip { position: absolute; bottom: calc(100% + 0.5rem); left: 50%; transform: translateX(-50%); white-space: nowrap; display: none; }
+    .ds-tooltip-demo:hover .ui-tooltip, .ds-tooltip-demo:focus-within .ui-tooltip { display: block; }
+    .ds-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: var(--ui-space-2); }
+    .ds-icon-card {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ui-space-2);
+      padding: var(--ui-space-3); border: 1px solid var(--ui-border-subtle); border-radius: var(--ui-radius-md);
+      background: var(--ui-bg-surface); color: var(--ui-text-secondary); cursor: pointer;
+    }
+    .ds-icon-card:hover { background: var(--ui-accent-subtle); border-color: var(--ui-accent-border); color: var(--ui-accent-hover); }
+    @media (max-width: 960px) {
+      .ds-layout { grid-template-columns: 1fr; }
+      .ds-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+      .ds-grid-2, .ds-grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="ds-topbar">
+    <div class="ds-brand">
+      <div class="ds-logo">UI</div>
+      <div>
+        <div class="ds-title">3D-AICIVS 基础设施与组件库</div>
+        <div class="ds-sub">1920×1080 基准 (1rem = 16px) · 多分辨率缩放实时验收台</div>
+      </div>
+    </div>
+    <div class="ds-toolbar-right">
+      <div class="ds-meter ui-mono" id="ds-scale-meter">视口: — · 倍率: — · 1rem = —</div>
+      <div id="ds-scale-switcher-slot"></div>
+      <a class="ui-btn ui-btn--secondary ui-btn--sm" href="/">返回工作台</a>
+      <a class="ui-btn ui-btn--ghost ui-btn--sm" href="/admin.html">运营后台</a>
+    </div>
+  </header>
+
+  <div class="ds-layout">
+    <nav class="ds-nav" aria-label="组件库目录">
+      <div class="ds-nav-title">目录导航</div>
+      <a href="#sec-scale">01 · 分辨率缩放引擎</a>
+      <a href="#sec-tokens">02 · Design Tokens</a>
+      <a href="#sec-buttons">03 · 按钮原语</a>
+      <a href="#sec-forms">04 · 表单控件</a>
+      <a href="#sec-data">05 · 徽章 / 表格 / KPI</a>
+      <a href="#sec-nav">06 · 导航与容器</a>
+      <a href="#sec-overlays">07 · 浮层与 HUD</a>
+      <a href="#sec-workbench">08 · 工作台仿真视图</a>
+      <a href="#sec-icons">09 · SVG 图标库</a>
+    </nav>
+
+    <main class="ds-main">
+      <!-- 01 分辨率缩放引擎 -->
+      <section id="sec-scale" class="ui-card">
+        <div class="ui-card-head">
+          <span class="ui-card-title">01 · 1920×1080 基准缩放标尺与多分辨率档位矩阵</span>
+          <span class="ui-badge ui-badge--primary" id="ds-tier-badge">当前档位: 1x</span>
+        </div>
+        <div class="ui-card-body ds-col">
+          <p class="ui-hint">使用顶部「自动 / 0.85x / 1x / 1.5x / 2x / 3x / 4x」即时切换整页 UI 比例；3D 画布保持原生逻辑像素不参与缩放，保障拾取与清晰度。</p>
+          <div class="ds-table-wrap">
+            <table class="ui-table" id="ds-tier-table">
+              <thead><tr><th>档位</th><th>目标设备</th><th>Ratio 区间</th><th>应用倍率</th><th>1rem 实际像素</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="ui-section">
+            <div class="ui-label" style="margin-bottom:0.5rem;">Rem 标尺实时换算对照</div>
+            <div id="ds-rem-ruler"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 Design Tokens -->
+      <section id="sec-tokens" class="ui-card">
+        <div class="ui-card-head"><span class="ui-card-title">02 · Design Tokens（色彩 / 字阶 / 圆角 / 层级）</span></div>
+        <div class="ui-card-body ds-col">
+          <div id="ds-swatch-host" class="ds-swatch-grid"></div>
+          <div class="ds-grid-2">
+            <div class="ui-section" id="ds-type-scale"></div>
+            <div class="ui-section" id="ds-radius-z-scale"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03 按钮 -->
+      <section id="sec-buttons" class="ui-card">
+        <div class="ui-card-head"><span class="ui-card-title">03 · 按钮原语 (.ui-btn)</span></div>
+        <div class="ui-card-body ds-col">
+          <div class="ds-row">
+            <button type="button" class="ui-btn ui-btn--primary">Primary 主操作</button>
+            <button type="button" class="ui-btn ui-btn--secondary">Secondary 次按钮</button>
+            <button type="button" class="ui-btn ui-btn--subtle">Subtle 柔底</button>
+            <button type="button" class="ui-btn ui-btn--ghost">Ghost 幽灵</button>
+            <button type="button" class="ui-btn ui-btn--danger">Danger 危险</button>
+            <button type="button" class="ui-btn ui-btn--danger-subtle">Danger Subtle</button>
+            <button type="button" class="ui-btn ui-btn--dark">Dark 深色</button>
+            <button type="button" class="ui-btn ui-btn--secondary is-selected">Selected 选中</button>
+            <button type="button" class="ui-btn ui-btn--primary" disabled>Disabled 禁用</button>
+          </div>
+          <div class="ds-row">
+            <button type="button" class="ui-btn ui-btn--primary ui-btn--sm">SM 小号</button>
+            <button type="button" class="ui-btn ui-btn--primary ui-btn--md">MD 默认</button>
+            <button type="button" class="ui-btn ui-btn--primary ui-btn--lg">LG 大号</button>
+            <button type="button" class="ui-btn ui-btn--secondary ui-btn--sm ui-btn--icon" title="刷新"><span data-ui-icon="refresh"></span></button>
+            <button type="button" class="ui-btn ui-btn--secondary ui-btn--md ui-btn--icon" title="设置"><span data-ui-icon="settings"></span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 表单 -->
+      <section id="sec-forms" class="ui-card">
+        <div class="ui-card-head"><span class="ui-card-title">04 · 表单与输入原语</span></div>
+        <div class="ui-card-body ds-grid-3">
+          <div class="ui-field">
+            <label class="ui-label" for="ds-input-sku">SKU 编码</label>
+            <input class="ui-input" id="ds-input-sku" value="SKU-40HQ-001" />
+          </div>
+          <div class="ui-field">
+            <label class="ui-label" for="ds-select-box">货柜型号</label>
+            <select class="ui-select" id="ds-select-box">
+              <option>ISO 40HQ 超高柜</option>
+              <option>ISO 40GP 标准柜</option>
+              <option>ISO 20GP 小柜</option>
+            </select>
+          </div>
+          <div class="ui-field">
+            <label class="ui-label" for="ds-input-err">校验错误态</label>
+            <input class="ui-input is-error" id="ds-input-err" value="超重 32,400 kg" />
+          </div>
+          <div class="ui-field">
+            <label class="ui-label" for="ds-range">透明透视调节</label>
+            <input class="ui-range" id="ds-range" type="range" min="0" max="100" value="72" />
+          </div>
+          <label class="ui-switch">
+            <input type="checkbox" checked />
+            <span class="ui-switch-track"></span>
+            <span>开启重货底置约束</span>
+          </label>
+          <label class="ui-checkbox">
+            <input type="checkbox" checked />
+            <span>启用门区安全门禁</span>
+          </label>
+        </div>
+      </section>
+
+      <!-- 05 徽章 / 进度 / 表格 / KV / 空状态 -->
+      <section id="sec-data" class="ui-card">
+        <div class="ui-card-head"><span class="ui-card-title">05 · 徽章、进度条、KPI 与高密度表格</span></div>
+        <div class="ui-card-body ds-col">
+          <div class="ds-row">
+            <span class="ui-badge">中性 Neutral</span>
+            <span class="ui-badge ui-badge--primary">Primary 40HQ</span>
+            <span class="ui-badge ui-badge--success">PASS · 可安全发运</span>
+            <span class="ui-badge ui-badge--warning">WARN · 轻度偏载</span>
+            <span class="ui-badge ui-badge--danger">REJECT · 存在碰撞</span>
+            <span class="ui-badge ui-badge--info">INFO · 缓存命中</span>
+          </div>
+          <div class="ds-row" style="justify-content:space-between;">
+            <div class="ui-kpi-bar">
+              <div class="ui-kpi-item"><span class="ui-kpi-label">空间利用</span><span class="ui-kpi-val">88.4%</span></div>
+              <div class="ui-kpi-item"><span class="ui-kpi-label">装入件数</span><span class="ui-kpi-val">2,092</span></div>
+              <div class="ui-kpi-item"><span class="ui-kpi-label">总重</span><span class="ui-kpi-val">21.4 t</span></div>
+            </div>
+            <div style="flex:1;min-width:14rem;" class="ds-col">
+              <div class="ds-row" style="justify-content:space-between;">
+                <span class="ui-label">装载率动态模拟</span>
+                <span class="ui-mono ui-hint" id="ds-prog-val">84%</span>
+              </div>
+              <div id="ds-prog-host"></div>
+              <input class="ui-range" id="ds-prog-slider" type="range" min="0" max="100" value="84" />
+            </div>
+          </div>
+          <div class="ds-grid-2">
+            <div class="ui-table-wrap">
+              <table class="ui-table">
+                <thead><tr><th>SKU</th><th>规格 (cm)</th><th class="is-num">数量</th><th class="is-num">履行率</th></tr></thead>
+                <tbody>
+                  <tr><td class="ui-mono">CARTON-A12</td><td class="ui-mono">60×40×35</td><td class="is-num">480</td><td class="is-num">100.0%</td></tr>
+                  <tr><td class="ui-mono">PALLET-B04</td><td class="ui-mono">120×100×80</td><td class="is-num">36</td><td class="is-num">100.0%</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="ds-empty-host"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 06 导航与容器 -->
+      <section id="sec-nav" class="ui-card">
+        <div class="ui-card-head"><span class="ui-card-title">06 · Tabs、分段控制器与折叠区</span></div>
+        <div class="ui-card-body ds-col">
+          <div class="ds-grid-2">
+            <div class="ds-col">
+              <div class="ui-tabs" id="ds-tabs-demo">
+                <button type="button" class="ui-tab is-active" data-tab="manifest">1. 货单清单</button>
+                <button type="button" class="ui-tab" data-tab="container">2. 柜型规则</button>
+                <button type="button" class="ui-tab" data-tab="delivery">3. 交付体检</button>
+              </div>
+              <div class="ui-section ui-hint" id="ds-tab-panel">当前激活页签：1. 货单清单</div>
+            </div>
+            <div class="ds-col">
+              <div class="ui-segmented" id="ds-seg-demo">
+                <button type="button" class="ui-seg-btn is-active" data-seg="solid">实体视图</button>
+                <button type="button" class="ui-seg-btn" data-seg="xray">透视视图</button>
+                <button type="button" class="ui-seg-btn" data-seg="slice">剖面切片</button>
+              </div>
+              <details class="ui-details" open>
+                <summary>高级物理约束设置 <span>▾</span></summary>
+                <div class="ui-hint" style="margin-top:0.5rem;">包含紧密度、公差留缝与同品聚集度调节项。</div>
+              </details>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 07 浮层与 HUD -->
+      <section id="sec-overlays" class="ui-card">
+        <div class="ui-card-head"><span class="ui-card-title">07 · 浮层、弹窗、Toast 与深色 HUD 实战</span></div>
+        <div class="ui-card-body ds-row">
+          <button type="button" class="ui-btn ui-btn--primary" data-ds-modal="sm">打开 SM 弹窗</button>
+          <button type="button" class="ui-btn ui-btn--secondary" data-ds-modal="md">打开 MD 弹窗</button>
+          <button type="button" class="ui-btn ui-btn--secondary" data-ds-modal="lg">打开 LG 弹窗</button>
+          <button type="button" class="ui-btn ui-btn--secondary" data-ds-toast="success">Success Toast</button>
+          <button type="button" class="ui-btn ui-btn--secondary" data-ds-toast="warning">Warning Toast</button>
+          <button type="button" class="ui-btn ui-btn--danger" data-ds-toast="danger">Danger Toast</button>
+          <button type="button" class="ui-btn ui-btn--dark" id="ds-toggle-banner">切换顶部 HUD 胶囊</button>
+          <div class="ui-dropdown" id="ds-dropdown">
+            <button type="button" class="ui-btn ui-btn--secondary" id="ds-dropdown-btn">导出下拉菜单 ▾</button>
+            <div class="ui-menu" id="ds-dropdown-menu" role="menu">
+              <button type="button" class="ui-menu-item"><span data-ui-icon="excel"></span><span>Excel 装柜指导书</span></button>
+              <button type="button" class="ui-menu-item"><span data-ui-icon="pdf"></span><span>PDF 工程图纸</span></button>
+            </div>
+          </div>
+          <div class="ds-tooltip-demo">
+            <button type="button" class="ui-btn ui-btn--ghost">悬停查看 Tooltip</button>
+            <div class="ui-tooltip ui-mono">SKU-01 · 60×40×35 cm · 18.5 kg</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 08 工作台仿真视图 -->
+      <section id="sec-workbench" class="ui-card">
+        <div class="ui-card-head"><span class="ui-card-title">08 · 3D 工作台仿真布局比例预览（切换顶部倍率实时检验）</span></div>
+        <div class="ui-card-body">
+          <div class="ds-stage">
+            <div class="ds-stage-hdr">
+              <div class="ds-row">
+                <span class="ui-badge ui-badge--primary">3D-AICIVS</span>
+                <span class="ui-badge">ISO 40HQ</span>
+              </div>
+              <div class="ui-kpi-bar">
+                <div class="ui-kpi-item"><span class="ui-kpi-label">利用</span><span class="ui-kpi-val">88.4%</span></div>
+                <div class="ui-kpi-item"><span class="ui-kpi-label">件数</span><span class="ui-kpi-val">2,092</span></div>
+              </div>
+              <button type="button" class="ui-btn ui-btn--primary ui-btn--sm">导出交付</button>
+            </div>
+            <div class="ds-stage-body">
+              <aside class="ds-stage-drawer">
+                <div class="ui-label">货单配置抽屉</div>
+                <div class="ui-kv"><div class="ui-kv-cell"><div class="ui-kv-k">SKU</div><div class="ui-kv-v">14</div></div><div class="ui-kv-cell"><div class="ui-kv-k">状态</div><div class="ui-kv-v">就绪</div></div></div>
+                <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" style="margin-top:auto;">开始智能算柜</button>
+              </aside>
+              <aside class="ds-stage-inspector">
+                <div class="ui-badge ui-badge--success">✓ 可安全发运</div>
+                <div class="ui-hint">右侧检查器与左侧抽屉严格避让中央 3D 视口安全区。</div>
+              </aside>
+            </div>
+            <div class="ds-stage-dock">
+              <button type="button" class="ui-btn ui-btn--primary ui-btn--sm">实体</button>
+              <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm">透视</button>
+              <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm">剖面切片</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 09 SVG 图标库 -->
+      <section id="sec-icons" class="ui-card">
+        <div class="ui-card-head">
+          <span class="ui-card-title">09 · SVG 线性图标库（UIIcons · 16px / 20px 双档）</span>
+          <div class="ui-segmented" id="ds-icon-size-seg">
+            <button type="button" class="ui-seg-btn is-active" data-icon-size="sm">16px 控件档 (sm)</button>
+            <button type="button" class="ui-seg-btn" data-icon-size="md">20px 工具栏档 (md)</button>
+          </div>
+        </div>
+        <div class="ui-card-body ds-col">
+          <p class="ui-hint">点击任意图标卡片可复制名称，统一替代业务界面中的 emoji 图标。</p>
+          <div class="ds-icon-grid" id="ds-icons-grid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="ds-banner-host" id="ds-banner-host" hidden>
+    <div class="ui-banner">
+      <span>剖面切片模式 · 仅渲染截面前货箱</span>
+      <button type="button" class="ui-btn ui-btn--primary ui-btn--sm" id="ds-close-banner">退出</button>
+    </div>
+  </div>
+  <div class="ui-toast-stack" id="ds-toast-stack" aria-live="polite"></div>
+
+  <div class="ui-modal-backdrop" id="ds-modal" aria-hidden="true">
+    <div class="ui-modal" data-modal-dialog>
+      <div class="ui-modal-head">
+        <h3 class="ui-modal-title" id="ds-modal-title">模态框预览</h3>
+        <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" id="ds-modal-x">✕</button>
+      </div>
+      <div class="ui-modal-body" id="ds-modal-body">由 ModalKit 管理焦点捕获、Escape 关闭与遮罩点击关闭，尺寸随 --ui-scale 等比缩放。</div>
+      <div class="ui-modal-foot">
+        <button type="button" class="ui-btn ui-btn--secondary" id="ds-modal-cancel">取消</button>
+        <button type="button" class="ui-btn ui-btn--primary" id="ds-modal-ok">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./src/design/playground.js"></script>
+</body>
+</html>

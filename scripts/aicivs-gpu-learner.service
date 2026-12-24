@@ -1,0 +1,29 @@
+# 3D-AICIVS GPU 常驻训练器（Actor-Learner 的 Learner 侧）
+# 安装：
+#   sudo cp scripts/aicivs-gpu-learner.service /etc/systemd/system/
+#   sudo sed -i "s|__USER__|$USER|g; s|__HOME__|$HOME|g" /etc/systemd/system/aicivs-gpu-learner.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now aicivs-gpu-learner
+[Unit]
+Description=3D-AICIVS GPU Learner (Actor-Learner)
+After=network.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__HOME__/aicivs
+Environment=PYTHONPATH=__HOME__/aicivs
+# 轮询间隔 / 触发阈值（新分片数）/ 训练超参 / 回放窗口
+Environment=RSI_GPU_LEARNER_INTERVAL=30
+Environment=RSI_GPU_LEARNER_SHARDS=8
+Environment=RSI_GPU_LEARNER_EPOCHS=100
+Environment=RSI_GPU_LEARNER_BATCH=512
+Environment=RSI_PV_MODEL_TYPE=pv_net_v4
+Environment=RSI_PV_REPLAY_SHARDS=100
+ExecStart=__HOME__/aicivs/.venv/bin/python __HOME__/aicivs/scripts/rsi_gpu_learner.py
+Restart=always
+RestartSec=30
+Nice=5
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

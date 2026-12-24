@@ -1,0 +1,5 @@
+# 3D-AICIVS 生产环境锁定依赖（Python 3.11+）
+openpyxl==3.1.5
+Pillow==12.2.0
+numpy==2.4.6
+PyMuPDF==1.27.2.3

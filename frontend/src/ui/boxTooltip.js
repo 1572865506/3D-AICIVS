@@ -11,13 +11,13 @@
 
   const STYLE_ID = 'ux-box-tooltip-style', SHOW_DEBOUNCE_MS = 150, ORBIT_COOLDOWN_MS = 300;
   const CSS = `
-    #box-tooltip.bt-minimal{position:fixed;top:0;left:0;right:auto;bottom:auto;width:auto;min-width:168px;max-width:260px;padding:7px 10px;border-radius:9px;background:rgba(15,23,42,0.92);color:#f8fafc;border:1px solid rgba(148,163,184,0.28);box-shadow:0 10px 24px rgba(15,23,42,0.34);backdrop-filter:blur(10px);pointer-events:none;z-index:var(--z-popover,300);will-change:transform;display:none;}
+    #box-tooltip.bt-minimal{position:fixed;top:0;left:0;right:auto;bottom:auto;width:auto;min-width:10.5rem;max-width:16.25rem;padding:var(--ui-space-2) var(--ui-space-3);border-radius:var(--ui-radius-md);background:var(--ui-hud-bg);backdrop-filter:var(--ui-blur-hud);-webkit-backdrop-filter:var(--ui-blur-hud);color:var(--ui-hud-text);border:1px solid var(--ui-hud-border);box-shadow:var(--ui-shadow-hud);pointer-events:none;z-index:var(--z-tooltip);will-change:transform;display:none;}
     #box-tooltip.bt-minimal.visible{display:block;opacity:1;}
-    .bt-row1{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-    .bt-dot{width:8px;height:8px;border-radius:50%;flex:0 0 8px;}
-    .bt-sku{color:#7dd3fc;font-family:'JetBrains Mono',monospace;font-size:11.5px;}
-    .bt-name{color:#f1f5f9;font-weight:600;overflow:hidden;text-overflow:ellipsis;}
-    .bt-row2{margin-top:3px;font-size:11px;color:#cbd5e1;font-family:'JetBrains Mono',monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .bt-row1{display:flex;align-items:center;gap:var(--ui-space-1);font-size:var(--ui-text-sm);font-weight:var(--ui-weight-semibold);line-height:var(--ui-leading-tight);color:var(--ui-hud-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .bt-dot{width:0.5rem;height:0.5rem;border-radius:50%;flex:0 0 0.5rem;}
+    .bt-sku{color:var(--ui-hud-accent);font-family:var(--ui-font-mono);font-size:var(--ui-text-xs);}
+    .bt-name{color:var(--ui-hud-text);font-weight:var(--ui-weight-semibold);overflow:hidden;text-overflow:ellipsis;}
+    .bt-row2{margin-top:var(--ui-space-1);font-size:var(--ui-text-xs);color:var(--ui-hud-muted);font-family:var(--ui-font-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   `;
 
   function isTouchDevice(win) {

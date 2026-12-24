@@ -226,7 +226,8 @@ def heal_and_build_manifest(
             if MIN_REASONABLE_DENSITY_KG_M3 <= dens <= MAX_REASONABLE_DENSITY_KG_M3:
                 valid_densities.append(dens)
 
-    fallback_density = round(statistics.median(valid_densities), 1) if valid_densities else DEFAULT_CARDBOARD_DENSITY_KG_M3
+    has_weight_baseline = bool(valid_densities)
+    fallback_density = round(statistics.median(valid_densities), 1) if has_weight_baseline else DEFAULT_CARDBOARD_DENSITY_KG_M3
 
     # 第二遍：逐行解析、纠偏、生成三态记录
     last_valid_name: str = ""
@@ -294,7 +295,17 @@ def heal_and_build_manifest(
             else:
                 raw_name = raw_sku or f"货物-{len(items) + 1}"
 
-        req_info = normalize_placement_rules(cell_val(row, "requirement"), context_text or raw_name)
+        explicit_cols: Dict[str, Any] = {}
+        for rf in ("allowed_orientation", "must_be_on_floor", "allow_stacking_on_top", "is_elastic", "fragile"):
+            rv = cell_val(row, rf)
+            if rv is not None and not is_placeholder(rv):
+                explicit_cols[rf] = rv
+        for nf in ("max_stack_layers", "max_bearing_kg", "max_pressure_kg_m2", "unload_stop"):
+            nval, _ = parse_number_with_unit(cell_val(row, nf))
+            if nval is not None and nval > 0:
+                explicit_cols[nf] = nval
+
+        req_info = normalize_placement_rules(cell_val(row, "requirement"), context_text or raw_name, explicit_cols or None)
 
         # 箱数解析、样品空行跳过与小数取整
         if qty_raw is None or qty_raw <= 0:
@@ -428,11 +439,16 @@ def heal_and_build_manifest(
         if unit_wt is None or unit_wt <= 0:
             est_wt = round(max(0.2, box_vol * fallback_density), 2) if box_vol > 0 else 5.0
             unit_wt = est_wt
+            wt_msg = (
+                f"缺失单箱重量，已按货单中位密度({fallback_density}kg/m³)估算为 {est_wt}kg（未填0）"
+                if has_weight_baseline
+                else f"货单无有效单重基准，已按行业通用密度({fallback_density}kg/m³)兜底估算为 {est_wt}kg（请复核）"
+            )
             row_issues.append({
                 "code": "ESTIMATED_WEIGHT",
                 "level": "NEED_CONFIRM",
                 "field": "weight",
-                "message": f"缺失单箱重量，已按货单中位密度({fallback_density}kg/m³)估算为 {est_wt}kg（未填0）",
+                "message": wt_msg,
             })
 
         levels = [x["level"] for x in row_issues]
@@ -445,26 +461,58 @@ def heal_and_build_manifest(
         else:
             status = "OK"
 
-        items.append({
+        pr = req_info["placement_rules"]
+        item_obj: Dict[str, Any] = {
             "excel_row": excel_row,
             "sku": sku_id,
             "name": raw_name,
-            "w": round(healed_w, 4),
-            "d": round(healed_l, 4),
+            "w": round(healed_l, 4),
+            "d": round(healed_w, 4),
             "h": round(healed_h, 4),
             "l": round(healed_l, 4),
+            "length": round(healed_l, 4),
+            "width": round(healed_w, 4),
+            "height": round(healed_h, 4),
             "weight": round(unit_wt, 3),
             "quantity": cartons,
             "inferred_dimensions": inferred_from_vol,
             "requirement": req_info["requirement"],
             "logistics_note": req_info.get("logistics_note", ""),
             "rule_tags": req_info["rule_tags"],
-            "placement_rules": req_info["placement_rules"],
+            "placement_rules": pr,
+            "isElastic": bool(pr.get("is_elastic", False)),
+            "mustBeOnFloor": bool(pr.get("must_be_on_floor", False)),
+            "allowStackingOnTop": bool(pr.get("allow_stacking_on_top", True)),
             "orig_cbm": round(orig_cbm, 6) if orig_cbm is not None else None,
             "calc_cbm": round(calc_cbm, 6),
             "status": status,
             "issues": row_issues,
-        })
+        }
+        if pr.get("allowed_orientation"):
+            ori_val = pr["allowed_orientation"]
+            item_obj["allowedOrientation"] = ori_val
+            item_obj["allowFlat"] = ori_val in ("allow_flat", "any", "flat_only")
+            item_obj["allowSide"] = ori_val in ("allow_side", "any")
+            item_obj["allowUpright"] = (ori_val != "flat_only")
+            item_obj["keepUpright"] = (ori_val == "upright")
+        if pr.get("max_stack_layers") is not None:
+            item_obj["maxStackLayers"] = int(pr["max_stack_layers"])
+        if pr.get("max_bearing_kg") is not None:
+            item_obj["maxBearingKg"] = float(pr["max_bearing_kg"])
+        if pr.get("max_pressure_kg_m2") is not None:
+            item_obj["maxPressureKgM2"] = float(pr["max_pressure_kg_m2"])
+        if pr.get("unload_stop") is not None:
+            item_obj["unloadStop"] = int(pr["unload_stop"])
+        if pr.get("fragile") is not None:
+            item_obj["fragile"] = bool(pr["fragile"])
+        if pr.get("allow_stacking_on_top") is False:
+            max_l = pr.get("max_stack_layers")
+            item_obj["topStackPermission"] = "SELF_ONLY" if (max_l and int(max_l) > 1) else "FORBIDDEN"
+            item_obj["stackOnSelf"] = bool(max_l and int(max_l) > 1)
+        else:
+            item_obj["topStackPermission"] = "ALLOW_ALL"
+            item_obj["stackOnSelf"] = True
+        items.append(item_obj)
 
     cont_vol = container_dims[0] * container_dims[1] * container_dims[2]
     total_cartons = sum(it["quantity"] for it in items)

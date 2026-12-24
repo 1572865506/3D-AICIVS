@@ -239,6 +239,82 @@ class TestPublishedModel:
         assert res["source"] == "fallback"
         assert res["policy"] == res["scenarioPolicy"]
 
+    def test_elastic_only_door_cargo_still_confines_to_door_zone(self):
+        from backend.solver_v2.domain.models import BoxDim, CargoSKU, PackingRole, QuantityPlan, ZoneType
+        elastic_door = CargoSKU(
+            sku_id="EL-DOOR",
+            name="弹性封门件",
+            box=BoxDim(0.5, 0.3, 0.4),
+            weight_kg=8.0,
+            quantity=QuantityPlan(required=20, is_elastic=True),
+            target_zone=ZoneType.DOOR,
+            packing_roles=(PackingRole.DOOR_SEAL,),
+        )
+        opts_safe = build_product_options([elastic_door], policy="SAFETY_FIRST")
+        opts_bal = build_product_options([elastic_door], policy="BALANCED")
+        opts_vol = build_product_options([elastic_door], policy="VOLUME_FIRST")
+        assert opts_safe["door_seal_confine"] is True
+        assert opts_bal["door_seal_confine"] is True
+        assert opts_vol["door_seal_confine"] is False
+
+    def test_rank_plans_blocks_dominated_volume_first_without_load_gain(self):
+        from backend.solver_v2.evaluation.evaluate import rank_plans
+        entries = [
+            {
+                "key": "main",
+                "label": "安全优先",
+                "evaluation": {
+                    "score": 64.6,
+                    "policy": "BALANCED",
+                    "hard_fail": False,
+                    "tiers": {"T1": {"passed": False}},
+                    "metrics": {"placed_count": 60, "rigid_ratio": 1.0, "utilization_pct": 8.01, "door_min_sf": 0.49},
+                },
+            },
+            {
+                "key": "alt-0",
+                "label": "装载率优先",
+                "evaluation": {
+                    "score": 69.6,
+                    "policy": "VOLUME_FIRST",
+                    "hard_fail": False,
+                    "tiers": {"T1": {"passed": True}},
+                    "metrics": {"placed_count": 60, "rigid_ratio": 1.0, "utilization_pct": 8.01, "door_min_sf": None},
+                },
+            },
+        ]
+        res = rank_plans(entries)
+        assert res["recommended_key"] == "main"
+
+    def test_rank_plans_blocks_volume_first_that_drops_rigid_for_elastic_count(self):
+        from backend.solver_v2.evaluation.evaluate import rank_plans
+        entries = [
+            {
+                "key": "alt-1",
+                "label": "均衡",
+                "evaluation": {
+                    "score": 74.1,
+                    "policy": "BALANCED",
+                    "hard_fail": False,
+                    "tiers": {"T1": {"passed": False}},
+                    "metrics": {"placed_count": 1610, "rigid_ratio": 0.9959, "utilization_pct": 85.8, "door_min_sf": 0.445},
+                },
+            },
+            {
+                "key": "alt-0",
+                "label": "装载率优先",
+                "evaluation": {
+                    "score": 76.2,
+                    "policy": "VOLUME_FIRST",
+                    "hard_fail": False,
+                    "tiers": {"T1": {"passed": False}},
+                    "metrics": {"placed_count": 1783, "rigid_ratio": 0.9633, "utilization_pct": 87.35, "door_min_sf": 0.06},
+                },
+            },
+        ]
+        res = rank_plans(entries)
+        assert res["recommended_key"] == "alt-1"
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

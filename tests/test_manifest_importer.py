@@ -77,8 +77,8 @@ def test_dirty_manifest_healing_and_blocking():
     assert it0["placement_rules"]["upright_only"] is True
     assert it0["placement_rules"]["max_stack_layers"] == 3
 
-    # 行级 cm 漂移自动纠偏 + 670g 自动折算为 0.67kg + 最后放
-    assert it1["d"] == 0.56 and it1["w"] == 0.28 and it1["h"] == 0.36
+    # 行级 cm 漂移自动纠偏 + 670g 自动折算为 0.67kg + 最后放（前端统一口径 w=长, d=宽, h=高）
+    assert it1["w"] == 0.56 and it1["d"] == 0.28 and it1["l"] == 0.56 and it1["h"] == 0.36
     assert abs(it1["weight"] - 0.67) < 1e-3
     assert it1["placement_rules"]["is_door_stopper"] is True
     assert it1["status"] in ("AUTO_FIXED", "NEED_CONFIRM")
@@ -105,10 +105,10 @@ def test_compound_dims_and_total_weight_csv():
     assert res["summary"]["total_cartons"] == 30
     assert res["summary"]["can_submit"] is True
     it0, it1 = res["items"]
-    assert (it0["d"], it0["w"], it0["h"]) == (0.56, 0.28, 0.36)
+    assert (it0["w"], it0["d"], it0["h"]) == (0.56, 0.28, 0.36)
     assert abs(it0["weight"] - 15.0) < 1e-3
     assert it0["placement_rules"]["is_door_stopper"] is True
-    assert (it1["d"], it1["w"], it1["h"]) == (0.4, 0.3, 0.2)
+    assert (it1["w"], it1["d"], it1["h"]) == (0.4, 0.3, 0.2)
     assert abs(it1["weight"] - 5.0) < 1e-3
     assert it1["placement_rules"]["allow_stacking_on_top"] is False
 
@@ -167,4 +167,161 @@ def test_real_singpc_raw_dirty_csv_manifest_parse():
     assert row8_item["rule_tags"] == []
     assert row8_item["placement_rules"]["is_door_stopper"] is False
     assert row8_item["placement_rules"]["must_be_on_floor"] is False
+
+
+def test_imported_rules_immediately_applied_to_solver_adapter():
+    """导入货单中的封柜门、弹性、朝向、限层、落地与显式规则列无需二次保存即可直达求解适配器。"""
+    from backend.solver_v2.api.adapter import InputAdapter
+    from backend.solver_v2.domain.models import PackingRole, ZoneType
+
+    raw = _make_xlsx_bytes({
+        "货单": [
+            ["品名", "长(m)", "宽(m)", "高(m)", "单箱重(kg)", "箱数", "摆放要求", "摆放朝向", "最大堆叠层数", "卸货站序"],
+            ["WIFI模块", 0.5, 0.5, 0.5, 5.0, 1, "放柜子最里面", "", "", 3],
+            ["21.5寸显示器", 0.553, 0.08, 0.355, 8.4, 50, "封柜门", "", "", 1],
+            ["19寸显示器", 0.488, 0.08, 0.336, 2.15, 100, "封柜门; 可以减少点", "", "", 1],
+            ["普通纸箱", 0.5, 0.4, 0.3, 10.0, 20, "放中间", "允许平放", 4, 2],
+            ["重型底座", 0.6, 0.5, 0.4, 30.0, 8, "放底层; 不可压", "upright", 1, 3],
+        ],
+    })
+    res = parse_manifest_bytes(raw, "rules_direct.xlsx", container_type="40HQ")
+    items = res["items"]
+    assert len(items) == 5
+
+    # 验证 封柜门 / 弹性 / 朝向 / 限层 / 站序 在导入结果上即刻生效
+    assert items[1]["placement_rules"]["is_door_stopper"] is True
+    assert items[1]["placement_rules"]["zone_preference"] == "DOOR"
+    assert items[2]["placement_rules"]["is_door_stopper"] is True
+    assert items[2]["placement_rules"]["is_elastic"] is True
+    assert items[2]["isElastic"] is True
+    assert items[3]["allowedOrientation"] == "allow_flat"
+    assert items[3]["maxStackLayers"] == 4
+    assert items[4]["mustBeOnFloor"] is True
+    assert items[4]["allowStackingOnTop"] is False
+
+    skus = InputAdapter.parse_cargo_list(items)
+    assert skus[0].target_zone == ZoneType.REAR
+    assert skus[0].unload_stop == 3
+    assert PackingRole.DOOR_SEAL in skus[1].packing_roles
+    assert skus[1].target_zone == ZoneType.DOOR
+    assert skus[1].orientation_policy.allow_flat is False  # 显示器保持立放保护
+    assert PackingRole.DOOR_SEAL in skus[2].packing_roles
+    assert skus[2].quantity.is_elastic is True
+    assert skus[3].orientation_policy.allow_flat is True
+    assert skus[3].stacking_policy.max_stack_layers == 4
+    assert skus[3].unload_stop == 2
+    assert skus[4].stacking_policy.must_be_on_floor is True
+    assert skus[4].stacking_policy.allow_stacking_on_top is False
+
+
+def test_unannotated_import_defaults_to_any_zone_while_explicit_middle_stays_middle():
+    """未写区域指令或只写工艺约束的货单默认随意放置（ZoneType.ANY），显式放中间保留 MIDDLE。"""
+    from backend.solver_v2.api.adapter import InputAdapter
+    from backend.solver_v2.domain.models import ZoneType
+
+    raw = _make_xlsx_bytes({
+        "Sheet1": [
+            ["SKU", "品名", "长(m)", "宽(m)", "高(m)", "单重(kg)", "数量", "装载要求"],
+            ["SKU-UN", "普通纸箱A", 0.5, 0.4, 0.3, 10.0, 20, ""],
+            ["SKU-CON", "易碎面板B", 0.5, 0.4, 0.3, 8.0, 15, "不可压; 最多叠2层"],
+            ["SKU-MID", "指定中段C", 0.5, 0.4, 0.3, 10.0, 15, "放中间"],
+        ]
+    })
+
+    res = parse_manifest_bytes(raw, "zone_defaults.xlsx", container_type="40HQ")
+    assert res["status"] == "ok"
+    items = res["items"]
+    assert items[0]["requirement"] == "随意放置"
+    assert items[0]["placement_rules"]["zone_preference"] == "ANY"
+    assert items[1]["requirement"] == "随意放置"
+    assert items[1]["placement_rules"]["zone_preference"] == "ANY"
+    assert items[1]["allowStackingOnTop"] is False
+    assert items[1]["maxStackLayers"] == 2
+    assert items[2]["requirement"] == "放中间"
+    assert items[2]["placement_rules"]["zone_preference"] == "MIDDLE"
+
+    skus = InputAdapter.parse_cargo_list(items)
+    assert skus[0].target_zone == ZoneType.ANY
+    assert skus[1].target_zone == ZoneType.ANY
+    assert skus[2].target_zone == ZoneType.MIDDLE
+
+
+def test_structured_rule_columns_and_colloquial_phrases_compile_directly():
+    """带修饰后缀的结构化规则列名与口语化装柜要求导入后免弹窗直接生效。"""
+    from backend.solver_v2.api.adapter import InputAdapter
+    from backend.solver_v2.domain.models import CargoClass, PackingRole, ZoneType
+
+    raw = _make_xlsx_bytes({
+        "Sheet1": [
+            ["SKU", "品名", "长(m)", "宽(m)", "高(m)", "单重(kg)", "数量",
+             "摆放要求", "是否允许平放", "最大堆叠层数(层)", "是否必须落地", "可否压顶", "是否易碎"],
+            ["SKU-A", "普通组件A", 0.5, 0.4, 0.3, 10.0, 20, "最后装", "是", 3, "否", "是", "否"],
+            ["SKU-B", "重底座B", 0.8, 0.6, 0.5, 40.0, 8, "底置; 不能平放", "", 2, "是", "否", "否"],
+            ["SKU-C", "精密零件C", 0.4, 0.3, 0.3, 4.0, 12, "", "否", 1, "否", "否", "是"],
+        ]
+    })
+
+    res = parse_manifest_bytes(raw, "structured_cols.xlsx", container_type="40HQ")
+    assert res["status"] == "ok"
+    skus = InputAdapter.parse_cargo_list(res["items"])
+
+    assert skus[0].target_zone == ZoneType.DOOR
+    assert PackingRole.DOOR_SEAL in skus[0].packing_roles
+    assert skus[0].orientation_policy.allow_flat is True
+    assert skus[0].stacking_policy.max_stack_layers == 3
+
+    assert skus[1].stacking_policy.must_be_on_floor is True
+    assert skus[1].orientation_policy.allow_flat is False
+    assert skus[1].stacking_policy.allow_stacking_on_top is False
+    assert skus[1].stacking_policy.stack_on_self is True
+    assert skus[1].stacking_policy.max_stack_layers == 2
+
+    assert skus[2].cargo_class == CargoClass.FRAGILE
+    assert skus[2].stacking_policy.allow_stacking_on_top is False
+    assert skus[2].stacking_policy.stack_on_self is False
+
+
+def test_fragile_keyword_in_name_uses_bearing_protection_without_locking_single_layer():
+    """品名含玻璃/易碎关键词且未声明不可压时，不锁死为 FORBIDDEN+1层，而走分级承重保护。"""
+    from backend.solver_v2.api.adapter import InputAdapter
+    from backend.solver_v2.domain.models import CargoClass
+
+    raw = _make_xlsx_bytes({
+        "Sheet1": [
+            ["SKU", "品名", "长(m)", "宽(m)", "高(m)", "单重(kg)", "数量", "摆放要求"],
+            ["SKU-GLASS", "23.8寸液晶玻璃", 0.6, 0.2, 0.4, 8.0, 50, ""],
+        ]
+    })
+    res = parse_manifest_bytes(raw, "glass_name.xlsx", container_type="40HQ")
+    it = res["items"][0]
+    assert it["fragile"] is True
+    assert it["allowStackingOnTop"] is True
+    assert it["topStackPermission"] == "ALLOW_ALL"
+    assert "易碎防压" in it["rule_tags"]
+
+    sku = InputAdapter.parse_cargo_list([it])[0]
+    assert sku.cargo_class == CargoClass.FRAGILE
+    assert sku.stacking_policy.allow_stacking_on_top is True
+    assert (sku.stacking_policy.max_bearing_kg or 0.0) >= 16.0
+    assert CargoClass.HEAVY in sku.stacking_policy.forbidden_above_categories
+
+
+def test_placeholder_weight_column_preserves_mapping_and_transparent_fallback_message():
+    """表头精确匹配但全列为占位符时，保留列映射并明确说明通用密度兜底估算。"""
+    raw = _make_xlsx_bytes({
+        "Sheet1": [
+            ["SKU", "品名", "长(m)", "宽(m)", "高(m)", "单件毛重(KG)", "箱数", "摆放要求"],
+            ["SKU-1", "常规纸箱", 0.5, 0.4, 0.3, "—", 20, "封柜门; 优先右侧防晃"],
+        ]
+    })
+    res = parse_manifest_bytes(raw, "placeholder_weight.xlsx", container_type="40HQ")
+    assert res["mapping"]["unit_weight"]["source_col"] == "单件毛重(KG)"
+    it = res["items"][0]
+    assert it["placement_rules"]["is_door_stopper"] is True
+    assert it["logistics_note"] == "封柜门; 优先右侧防晃"
+    wt_issues = [iss for iss in it["issues"] if iss["code"] == "ESTIMATED_WEIGHT"]
+    assert wt_issues
+    assert "行业通用密度" in wt_issues[0]["message"]
+    assert "货单中位密度" not in wt_issues[0]["message"]
+
 

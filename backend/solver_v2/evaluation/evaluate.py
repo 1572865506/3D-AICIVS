@@ -74,6 +74,12 @@ def evaluate_plan(
         from backend.solver_v2.diagnostics.geometry_qa import compute_geometry_qa
         cavity = getattr(getattr(sol, "telemetry", None), "cavity_diagnostics", None) or []
         qa = compute_geometry_qa(container, placements, cavity)
+    telemetry = getattr(sol, "telemetry", None)
+    if telemetry is not None and getattr(telemetry, "geometry_qa", None) is None and qa is not None:
+        try:
+            telemetry.geometry_qa = qa
+        except AttributeError:
+            pass
 
     if gate is None:
         from backend.solver_v2.validation.delivery_gate import evaluate_delivery
@@ -132,7 +138,17 @@ def rank_plans(entries: List[Dict[str, Any]]) -> Dict[str, Any]:
     best_rigid = max(float(m.get("rigid_ratio", 1.0) or 0.0) for m in safe_metrics)
     best_placed = max(int(m.get("placed_count", 0) or 0) for m in safe_metrics)
 
+    compliant_metrics = [
+        (e["evaluation"].get("metrics") or {})
+        for e in usable
+        if not (e["evaluation"].get("hard_fail"))
+        and get_policy(e["evaluation"].get("policy")).key != "VOLUME_FIRST"
+    ]
+    best_comp_rigid = max((float(m.get("rigid_ratio", 0.0) or 0.0) for m in compliant_metrics), default=0.0)
+    best_comp_util = max((float(m.get("utilization_pct", 0.0) or 0.0) for m in compliant_metrics), default=0.0)
+
     eligible: List[Dict[str, Any]] = []
+    dominated_keys: set[str] = set()
     notes: List[str] = []
     for entry in usable:
         ev = entry["evaluation"]
@@ -140,6 +156,14 @@ def rank_plans(entries: List[Dict[str, Any]]) -> Dict[str, Any]:
         reasons: List[str] = []
         if ev.get("hard_fail"):
             reasons.append("未通过 T0 硬约束")
+        if compliant_metrics and get_policy(ev.get("policy")).key == "VOLUME_FIRST":
+            v_rigid = float(m.get("rigid_ratio", 0.0) or 0.0)
+            v_util = float(m.get("utilization_pct", 0.0) or 0.0)
+            gains_rigid = v_rigid > best_comp_rigid + 1e-4
+            gains_util = (v_rigid >= best_comp_rigid - 1e-4) and (v_util > best_comp_util + 0.25)
+            if not (gains_rigid or gains_util):
+                dominated_keys.add(str(entry.get("key")))
+                reasons.append("装载率优先模式放松了门区/安全约束，但未在保刚性前提下提升有效装载率")
         if not _safety_ok(ev):
             reasons.append(
                 f"未达安全底线（门面 SF {m.get('door_min_sf')} / 失稳占比 "
@@ -158,7 +182,9 @@ def rank_plans(entries: List[Dict[str, Any]]) -> Dict[str, Any]:
         else:
             eligible.append(entry)
 
-    pool = eligible or [e for e in usable if not e["evaluation"].get("hard_fail")] or usable
+    non_hard = [e for e in usable if not e["evaluation"].get("hard_fail")]
+    non_dom = [e for e in non_hard if str(e.get("key")) not in dominated_keys]
+    pool = eligible or non_dom or non_hard or usable
     if not eligible:
         notes.append("没有方案同时满足安全底线与业务约束，退回按总分选择（结果需人工确认）")
 

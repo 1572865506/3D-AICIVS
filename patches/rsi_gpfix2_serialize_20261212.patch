@@ -1,0 +1,34 @@
+--- a/backend/solver_v2/rsi/sandbox_worker.py
++++ b/backend/solver_v2/rsi/sandbox_worker.py
+@@ -65,7 +65,11 @@
+             for c in cases
+         ]
+         suite_results[sname] = compute_suite_fitness(records).to_dict()
+-        suite_records[sname] = records
++        # 逐题记录要跨进程 JSON 回传，必须剥掉 Placement 等非标量对象；
++        # 门禁只用到 case_id/utilization_pct/gap_to_ub_pct/rigid_fulfillment_pct 等标量
++        suite_records[sname] = [
++            {k: v for k, v in r.items() if k != "placements"} for r in records
++        ]
+     return {"ok": True, "suites": suite_results, "records": suite_records}
+ 
+ 
+--- a/tests/test_rsi_constitution_and_sandbox.py
++++ b/tests/test_rsi_constitution_and_sandbox.py
+@@ -1,5 +1,6 @@
+ """RSI 不可变宪法锁、AST 安全沙盒、确定性步数预算与快照回滚测试。"""
+ from pathlib import Path
++import json
+ import time
+ 
+ import pytest
+@@ -93,6 +94,9 @@
+     })
+     assert res["ok"] is True
+     assert "dev" in res["suites"] and len(res["records"]["dev"]) == 1
++    # 必须能跨进程回传：沙盒结果要 json.dumps 落盘，Placement 等对象会让整条 GP 链路静默失效
++    json.dumps(res, ensure_ascii=False)
++    assert "placements" not in res["records"]["dev"][0]
+ 
+ 
+ def test_sandbox_worker_timeout_protects_main_process(tmp_path: Path):

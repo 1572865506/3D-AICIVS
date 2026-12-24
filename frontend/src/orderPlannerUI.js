@@ -49,15 +49,15 @@
             <div class="op-title" id="op-title"></div>
             <div class="op-subtitle" id="op-subtitle"></div>
           </div>
-          <button class="op-close" id="op-close" type="button">✕</button>
+          <button class="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon" id="op-close" type="button">✕</button>
         </div>
         <div class="op-body">
           <div class="op-section">
-            <div class="op-section-title"><span data-op-label="manifest"></span><span id="op-manifest-meta" style="font-weight:600;color:#94a3b8;"></span></div>
+            <div class="op-section-title"><span data-op-label="manifest"></span><span id="op-manifest-meta" class="op-meta-muted"></span></div>
             <div class="op-cards" id="op-summary"></div>
           </div>
           <div class="op-section">
-            <div class="op-section-title"><span data-op-label="types"></span><span style="font-weight:600;color:#94a3b8;">USD</span></div>
+            <div class="op-section-title"><span data-op-label="types"></span><span class="op-meta-muted">USD</span></div>
             <div id="op-types"></div>
             <div class="op-hint" data-op-label="costNote"></div>
             <div class="op-row">
@@ -67,11 +67,19 @@
               <label class="op-field"><span data-op-label="maxContainers"></span>
                 <input id="op-max" type="number" min="1" max="20" value="10">
               </label>
+              <label class="op-field dev-only" id="op-algo-wrap"><span data-op-label="algorithmMode"></span>
+                <select id="op-algo-mode">
+                  <option value="rsi" selected>RSI 自进化引擎（生产默认）</option>
+                  <option value="v2">V2 EMS+Block+LNS</option>
+                  <option value="unified">UnifiedSolver（冻结兜底）</option>
+                  <option value="auto">Auto 自适应路由</option>
+                </select>
+              </label>
             </div>
             <div class="op-hint" data-op-label="runningHint"></div>
             <div class="op-actions">
-              <button class="op-btn" id="op-start" type="button"></button>
-              <button class="op-btn secondary" id="op-cancel" type="button" disabled></button>
+              <button class="ui-btn ui-btn--primary" id="op-start" type="button"></button>
+              <button class="ui-btn ui-btn--secondary" id="op-cancel" type="button" disabled></button>
             </div>
           </div>
           <div class="op-section" id="op-progress" hidden>
@@ -93,6 +101,8 @@
       types: document.getElementById('op-types'),
       objective: document.getElementById('op-objective'),
       max: document.getElementById('op-max'),
+      algoWrap: document.getElementById('op-algo-wrap'),
+      algoMode: document.getElementById('op-algo-mode'),
       start: document.getElementById('op-start'),
       cancel: document.getElementById('op-cancel'),
       progress: document.getElementById('op-progress'),
@@ -221,11 +231,16 @@
         currency: 'USD'
       };
     });
+    const isDev = Boolean(document.body && document.body.classList.contains('dev-mode'));
+    const allowedModes = ['rsi', 'v2', 'unified', 'auto'];
+    const rawMode = (els.algoMode && els.algoMode.value) || 'rsi';
+    const algorithmMode = (isDev && allowedModes.includes(rawMode)) ? rawMode : 'rsi';
     return {
       manifest: lastManifest.map(item => Object.assign({}, item)),
       containerTypes: types,
       objective: els.objective.value || 'MIN_COST',
       maxContainers: Math.max(1, Math.min(20, R.num(els.max.value) || 10)),
+      algorithmMode,
       timeBudgetSec: 120,
       perContainerTimeBudgetSec: 8,
       finalTimeBudgetSec: 0,

@@ -1,0 +1,61 @@
+# 3D-AICIVS 离线练功房 7×24 守护单元（systemd 模板）
+# 安装：
+#   sudo cp scripts/aicivs-rsi.service /etc/systemd/system/
+#   sudo sed -i "s|__USER__|$USER|g; s|__HOME__|$HOME|g" /etc/systemd/system/aicivs-rsi.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now aicivs-rsi
+[Unit]
+Description=3D-AICIVS Offline RSI Daemon (7x24)
+After=network.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__HOME__/aicivs
+Environment=PYTHONPATH=__HOME__/aicivs
+# i7-8700K = 6 物理核 12 线程：按物理核对齐，避免 10 进程争抢 12MB L3 缓存
+Environment=RSI_OFFLINE_WORKERS=10
+Environment=RSI_DAEMON_GP_WORKERS=10
+Environment=RSI_OFFLINE_DETERMINISTIC=1
+Environment=RSI_OFFLINE_MAX_RSS_GB=24
+Environment=RSI_OFFLINE_GPU=1
+Environment=RSI_OFFLINE_MAX_STEPS=6000
+# 评测步数下限（历史写死 48000 太贵；24000 步足够收敛，先用 1~2 周期实测装柜率影响）
+Environment=RSI_EVAL_STEP_FLOOR=24000
+# 单周期规模：CMA-ES 6 个体（扁平任务派发，减少 25% 总评测量）；GP 6 个体 1 波填满 6 核
+Environment=RSI_DAEMON_MINE_COUNT=1
+Environment=RSI_DAEMON_CMAES_POP=4
+Environment=RSI_DAEMON_GP_POP=6
+# P0：确定性基线缓存 + 初筛 12 题、决赛 top2 补考（门禁仍跑完整 dev/val/frozen_v2）
+Environment=RSI_EVAL_CACHE=1
+Environment=RSI_CMAES_SCREEN_LIMIT=12
+Environment=RSI_CMAES_FINALISTS=2
+# P2：pv_net_v4（74 维 Niche One-Hot）+ 样本池 / 自博弈采样规模
+Environment=RSI_PV_MODEL_TYPE=pv_net_v4
+Environment=RSI_PV_REPLAY_SHARDS=500
+Environment=RSI_DAEMON_SELFPLAY_CASES=8
+Environment=RSI_DAEMON_ASYNC_TRAIN=1
+# W6.1：默认白名单为空 = 只采样不训练；样本门槛 20000
+Environment=RSI_SELFPLAY_NICHES=
+Environment=RSI_PV_MIN_SAMPLES=20000
+# W0→W3：新统计门禁已上线，解冻晋升（保留环境变量便于随时回冻）
+Environment=RSI_ROUTING_MODE=global
+Environment=RSI_PROMOTION_FREEZE=0
+# 串行训练：每 5 个周期用累积样本训一次（batch 256、20 epoch）
+Environment=RSI_TRAIN_EVERY_N_CYCLES=5
+Environment=RSI_TRAIN_BATCH=256
+Environment=RSI_TRAIN_EPOCHS=20
+Environment=RSI_TRAIN_PATIENCE=4
+# 异步训练（Actor-Learner）启用方法：
+#   1) 将下方 RSI_DAEMON_ASYNC_TRAIN 改为 1 并 systemctl daemon-reload；
+#   2) 另起常驻 GPU learner：python scripts/rsi_gpu_learner.py（或 systemd 单独托管）；
+#      两者共享 data/rsi/pending_models/ 队列，daemon 周期末尾自动走三道门禁验收。
+ExecStart=__HOME__/aicivs/.venv/bin/python __HOME__/aicivs/scripts/rsi_offline_cli.py daemon start --cycles 0 --sleep 5
+Restart=always
+RestartSec=20
+Nice=10
+LimitNOFILE=65535
+KillSignal=SIGTERM
+TimeoutStopSec=600
+
+[Install]
+WantedBy=multi-user.target

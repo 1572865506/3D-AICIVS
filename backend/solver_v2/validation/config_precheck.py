@@ -209,6 +209,46 @@ def precheck_manifest(cargo_list: List[Any], container: Any,
 
         per_sku.append(entry)
 
+    # 整单「必须落地(FLOOR_ONLY)」所需最小地板占底面积校核（防超底面积无声丢箱）
+    floor_skus = [
+        s for s in cargo_list
+        if getattr(s, "target_zone", None) == ZoneType.FLOOR_ONLY
+        or bool(getattr(getattr(s, "stacking_policy", None), "must_be_on_floor", False))
+    ]
+    if floor_skus and container is not None:
+        floor_area_req = 0.0
+        c_lx = float(getattr(container, "Lx", 12.032) or 12.032)
+        c_ly = float(getattr(container, "Ly", 2.352) or 2.352)
+        c_lz = max(0.1, float(getattr(container, "Lz", 2.698) or 2.698) - float(getattr(container, "top_forklift_clearance_m", 0.0) or 0.0))
+        for s in floor_skus:
+            box = getattr(s, "box", None)
+            qty_obj = getattr(s, "quantity", None)
+            stk = getattr(s, "stacking_policy", None)
+            req_q = int(getattr(qty_obj, "required", 0) or 0)
+            if box is None or req_q <= 0:
+                continue
+            allow_top = bool(getattr(stk, "allow_stacking_on_top", True)) if stk else True
+            stack_self = bool(getattr(stk, "stack_on_self", True)) if stk else True
+            max_l = getattr(stk, "max_stack_layers", None) if stk else None
+            if not allow_top and not stack_self:
+                eff_layers = 1
+            else:
+                eff_layers = max(1, int((c_lz + 1e-4) // max(float(box.z), 0.04)))
+                if max_l is not None:
+                    eff_layers = min(eff_layers, max(1, int(max_l)))
+            if getattr(s, "quantity", None) and not s.quantity.is_elastic:
+                cols_needed = (req_q + eff_layers - 1) // eff_layers
+                floor_area_req += cols_needed * float(box.x) * float(box.y)
+        cont_area = c_lx * c_ly
+        if cont_area > 0 and floor_area_req > cont_area * 1.05:
+            warnings.append({
+                "code": "FLOOR_ONLY_FOOTPRINT_EXCEEDED",
+                "severity": "WARN",
+                "sku": ",".join(s.sku_id for s in floor_skus[:4]),
+                "message": f"必须落地(FLOOR_ONLY)刚性货物最少需占地板 {floor_area_req:.2f}㎡，超过柜底总面积 {cont_area:.2f}㎡，部分箱将无法装入。",
+                "hint": "建议核对 mustBeOnFloor / maxStackLayers 或调整配载方案（多柜拆分）。",
+            })
+
     return {
         "ok": not errors,
         "errors": errors,

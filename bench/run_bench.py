@@ -208,7 +208,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         choices=("dev", "val", "frozen", "frozen_v2"),
         default="dev",
     )
-    parser.add_argument("--engine", choices=("legacy", "v2", "auto"), default="legacy")
+    parser.add_argument("--engine", choices=("legacy", "v2", "auto", "rsi"), default="legacy")
     parser.add_argument("--budget", type=float, default=5.0, help="单实例时间预算（秒）")
     parser.add_argument("--limit", type=int, default=None, help="仅运行前 N 个实例")
     parser.add_argument("--seed", type=int, default=42, help="求解随机种子")

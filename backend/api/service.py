@@ -151,6 +151,11 @@ def build_loading_result(job_id,container,cargo,placements,plan,repair_result=No
     return result
 
 
+def _default_provenance(solution):
+    from backend.api.solver_dispatch import build_algorithm_provenance
+    return build_algorithm_provenance(solution=solution, extra={"profile": "STRICT_A"})
+
+
 class LoadingAPIService:
     def __init__(self,store=None):
         self.store=store or LoadingJobStore()
@@ -166,7 +171,8 @@ class LoadingAPIService:
                                plan_score=None,plans=None,recommended_plan=None,
                                plan_group_id=None,learning_suggestion=None,
                                store_result: bool = True,sequence_report=None,
-                               algorithm_provenance=None,palletization=None):
+                               algorithm_provenance=None,palletization=None,
+                               delivery_gate=None):
         from backend.solver_v2.loading.planner import LoadingStep, LoadingPlan, LoadingDependencyGraph
         if sequence_report is None:
             # 物理可执行装载顺序（拓扑排序）：替换此前"按 placements 枚举下标"的假顺序
@@ -209,8 +215,9 @@ class LoadingAPIService:
         repair = None
         recomposition = (solution.telemetry.wall_plan_search_metrics or {}).get("cargo_recomposition")
         braking = (solution.telemetry.wall_plan_search_metrics or {}).get("braking_stability")
-        from backend.solver_v2.validation.delivery_gate import evaluate_delivery
-        delivery_gate = evaluate_delivery(solution, cargo, container, sequence_report=seq_report)
+        if delivery_gate is None:
+            from backend.solver_v2.validation.delivery_gate import evaluate_delivery
+            delivery_gate = evaluate_delivery(solution, cargo, container, sequence_report=seq_report)
         result = build_loading_result(
             job_id, container, cargo, solution.placements, plan, repair,
             {"utilization_pct": solution.volume_utilization_pct, "total_weight_kg": solution.total_weight_kg,
@@ -231,8 +238,7 @@ class LoadingAPIService:
             "delivery_gate": delivery_gate,
             "sku_diagnostics": _sku_diagnostics(solution, cargo),
             "solver_profile": "STRICT_A",
-            "algorithm_provenance": algorithm_provenance or {
-                "solver": "UnifiedSolver", "profile": "STRICT_A"}},
+            "algorithm_provenance": algorithm_provenance or _default_provenance(solution)},
             recomposition,
             palletization=palletization,
         )
@@ -295,19 +301,44 @@ class LoadingAPIService:
                 self._progress.pop(oldest, None)
 
     @staticmethod
-    def _compact_progress_item(cand: dict) -> dict:
-        step = int(cand.get("step", 0))
-        sku = str(cand.get("sku_id") or "")
+    def _compact_progress_item(cand: Any, default_step: int = 0) -> dict:
+        """兼容 dict 与 Placement 领域对象，压缩为渐进式推演前端帧。"""
+        if isinstance(cand, dict):
+            step = int(cand.get("step", cand.get("step_index", default_step)))
+            sku = str(cand.get("sku_id") or cand.get("sku") or "")
+            x = float(cand.get("x", 0.0))
+            y = float(cand.get("y", 0.0))
+            z = float(cand.get("z", 0.0))
+            dx = float(cand.get("dx", 0.0))
+            dy = float(cand.get("dy", 0.0))
+            dz = float(cand.get("dz", 0.0))
+            orientation = str(cand.get("orientation") or "")
+            context = str(cand.get("context") or "")
+        else:
+            step = int(getattr(cand, "step_index", default_step) or default_step)
+            sku = str(getattr(cand, "sku_id", "") or "")
+            pos = getattr(cand, "position", None)
+            ori = getattr(cand, "orientation", None)
+            ctx = getattr(cand, "context", "")
+            x = float(getattr(pos, "x", 0.0))
+            y = float(getattr(pos, "y", 0.0))
+            z = float(getattr(pos, "z", 0.0))
+            dx = float(getattr(ori, "dx", 0.0))
+            dy = float(getattr(ori, "dy", 0.0))
+            dz = float(getattr(ori, "dz", 0.0))
+            orientation = str(getattr(ori, "name", "") or "")
+            context = str(getattr(ctx, "value", ctx) or "")
         return {
-            "id": f"plc_{step}_{sku}", "sku": sku,
-            "x": round(float(cand.get("x", 0.0)), 4),
-            "y": round(float(cand.get("y", 0.0)), 4),
-            "z": round(float(cand.get("z", 0.0)), 4),
-            "dx": round(float(cand.get("dx", 0.0)), 4),
-            "dy": round(float(cand.get("dy", 0.0)), 4),
-            "dz": round(float(cand.get("dz", 0.0)), 4),
-            "orientation": str(cand.get("orientation") or ""),
-            "context": str(cand.get("context") or ""),
+            "id": f"plc_{step}_{sku}",
+            "sku": sku,
+            "x": round(x, 4),
+            "y": round(y, 4),
+            "z": round(z, 4),
+            "dx": round(dx, 4),
+            "dy": round(dy, 4),
+            "dz": round(dz, 4),
+            "orientation": orientation,
+            "context": context,
         }
 
     def apply_progress_event(self, job_id: str, event: dict) -> None:
@@ -333,31 +364,20 @@ class LoadingAPIService:
             rec["status"] = "RUNNING"
             rec["trial"] = int(event.get("trial", 0))
 
-    def push_progress(self, job_id: str, cand: dict) -> None:
+    def push_progress(self, job_id: str, cand: Any) -> None:
         with self._progress_lock:
             rec = self._progress.get(job_id)
             if rec is None or rec["status"] != "RUNNING":
                 return
-            step = int(cand.get("step", len(rec["items"])))
-            sku = str(cand.get("sku_id") or "")
+            item = self._compact_progress_item(cand, default_step=len(rec["items"]))
+            step = int(cand.get("step", len(rec["items"]))) if isinstance(cand, dict) else int(getattr(cand, "step_index", len(rec["items"])) or len(rec["items"]))
             # 内部重试/新 trial 会重置 step；清空上一轮，避免把已丢弃 placement 叠加进进度。
             if step < rec.get("last_step", -1):
                 rec["items"] = []
                 rec["cursor"] = 0
                 rec["generation"] = rec.get("generation", 0) + 1
             rec["last_step"] = max(step, rec.get("last_step", -1))
-            rec["items"].append({
-                "id": f"plc_{step}_{sku}",
-                "sku": sku,
-                "x": round(float(cand.get("x", 0.0)), 4),
-                "y": round(float(cand.get("y", 0.0)), 4),
-                "z": round(float(cand.get("z", 0.0)), 4),
-                "dx": round(float(cand.get("dx", 0.0)), 4),
-                "dy": round(float(cand.get("dy", 0.0)), 4),
-                "dz": round(float(cand.get("dz", 0.0)), 4),
-                "orientation": str(cand.get("orientation") or ""),
-                "context": str(cand.get("context") or ""),
-            })
+            rec["items"].append(item)
             rec["cursor"] = len(rec["items"])
 
     def finish_progress(self, job_id: str, error: str = "") -> None:

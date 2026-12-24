@@ -105,6 +105,14 @@
       saas.openBillingModal(msg);
       return;
     }
+    if (root.ToastManager && typeof root.ToastManager.warning === 'function') {
+      root.ToastManager.warning(fullMsg, '导出受限');
+      return;
+    }
+    if (typeof root.showToast === 'function') {
+      root.showToast(fullMsg, 'warning', '导出受限');
+      return;
+    }
     if (typeof root.alert === 'function') {
       root.alert(fullMsg);
     }

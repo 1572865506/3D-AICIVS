@@ -15,7 +15,8 @@
   const ErrorType = Object.freeze({
     NETWORK_ERROR: 'NETWORK_ERROR', TIMEOUT: 'TIMEOUT', SERVER_ERROR: 'SERVER_ERROR',
     INVALID_RESULT: 'INVALID_RESULT', SCHEMA_ERROR: 'SCHEMA_ERROR',
-    INPUT_CONSTRAINT: 'INPUT_CONSTRAINT'
+    INPUT_CONSTRAINT: 'INPUT_CONSTRAINT',
+    AUTH_REQUIRED: 'AUTH_REQUIRED'
   });
 
   class BackendError extends Error {
@@ -82,7 +83,16 @@
       fetchInit.signal = controller.signal;
       // 部署层或 SaaS 登录态注入 Bearer Token：优先读取 window.__AICIVS_JWT__，
       // 其次回退 window.__AICIVS_API_TOKEN__；默认不注入，保持本机同源无认证。
-      const apiToken = root.__AICIVS_JWT__ || root.__AICIVS_API_TOKEN__;
+      // 兜底：登录态可能只存在 localStorage（页面分包/加载顺序不同会导致全局未设置），
+      // 否则 POST /loading/jobs 会因缺 Authorization 被服务端判 401。
+      let apiToken = root.__AICIVS_JWT__ || root.__AICIVS_API_TOKEN__;
+      if (!apiToken) {
+        try {
+          apiToken = (root.localStorage && (root.localStorage.getItem('aicivs_jwt')
+            || root.localStorage.getItem('aicivs_api_token'))) || '';
+          if (apiToken) root.__AICIVS_JWT__ = apiToken;
+        } catch (_) { apiToken = ''; }
+      }
       if (apiToken) {
         const existingHeaders = fetchInit.headers || {};
         if (!existingHeaders.Authorization && !existingHeaders.authorization) {
@@ -108,6 +118,16 @@
         if ((response.status === 402 || response.status === 403) && root.SaasClient && typeof root.SaasClient.handleQuotaExceeded === 'function') {
           root.SaasClient.handleQuotaExceeded(response.status, details);
         }
+        if (response.status === 401) {
+          // 未登录/登录态过期：不能笼统报"算柜失败"，必须明确提示并引导登录
+          if (root.SaasClient && typeof root.SaasClient.openAuthModal === 'function'
+              && !root.__AICIVS_AUTH_PROMPTED__) {
+            root.__AICIVS_AUTH_PROMPTED__ = true;
+            try { root.SaasClient.openAuthModal('login'); } catch (_) {}
+            setTimeout(function () { root.__AICIVS_AUTH_PROMPTED__ = false; }, 3000);
+          }
+          throw new BackendError(ErrorType.AUTH_REQUIRED, '请先登录后再算柜（登录态缺失或已过期）', 401, details);
+        }
         const type = response.status === 422 || (details && details.category === 'INPUT_CONSTRAINT')
           ? ErrorType.INPUT_CONSTRAINT : ErrorType.SERVER_ERROR;
         throw new BackendError(type, message, response.status, details);
@@ -132,8 +152,10 @@
   }
 
   async function createJob(payload, options = {}) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (options.idempotencyKey) headers['Idempotency-Key'] = String(options.idempotencyKey);
     const result = await requestJson('/loading/jobs', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      method: 'POST', headers, body: JSON.stringify(payload),
       signal: options.signal
     }, LOADING_JOB_TIMEOUT_MS);
     if (!result || typeof result.job_id !== 'string') throw new BackendError(ErrorType.INVALID_RESULT, 'Create-job response has no job_id');

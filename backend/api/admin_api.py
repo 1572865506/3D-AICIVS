@@ -77,6 +77,10 @@ def handle_admin_request(handler, method: str, path_only: str,
     parts = [p for p in path_only.split("/") if p]  # api / v1 / admin / ...
     tail = parts[3:]
     try:
+        if tail and tail[0] == "rsi":
+            from backend.api.rsi_admin_api import handle_rsi_admin
+            if handle_rsi_admin(handler, method, tail[1:], query, store, admin, locale):
+                return True
         if method == "GET":
             _handle_get(handler, tail, query, store, admin, locale)
         elif method == "PATCH":

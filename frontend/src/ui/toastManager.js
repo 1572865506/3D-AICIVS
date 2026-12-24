@@ -15,21 +15,21 @@
   const STYLE_ID = 'ux-toast-manager-style', S1_ID = 'ux-slot-s1-capsule', S2_ID = 'global-toast-container';
   const MAX_S2_VISIBLE = 2, DEDUP_WINDOW_MS = 1500, T1_DURATION_MS = 1800;
   const CSS = `
-    .tm-capsule{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:rgba(15,23,42,0.92);color:#f8fafc;border:1px solid rgba(148,163,184,0.32);box-shadow:0 10px 24px rgba(15,23,42,0.28);backdrop-filter:blur(10px);font-size:12px;font-weight:700;line-height:1.3;max-width:520px;animation:tmIn .18s ease;}
-    .tm-capsule-dot{width:7px;height:7px;border-radius:50%;background:#38bdf8;flex:0 0 7px;}
-    .tm-card{width:100%;box-sizing:border-box;background:rgba(15,23,42,0.93);backdrop-filter:blur(18px);color:#f8fafc;border:1px solid rgba(255,255,255,0.14);border-radius:12px;padding:11px 13px;box-shadow:0 14px 32px -8px rgba(15,23,42,0.48);display:flex;align-items:flex-start;gap:10px;font-size:12px;line-height:1.45;animation:tmIn .2s ease;}
-    .tm-card.success{border-left:3.5px solid #10b981;} .tm-card.warning{border-left:3.5px solid #f59e0b;}
-    .tm-card.info{border-left:3.5px solid #38bdf8;} .tm-card.error,.tm-card.danger{border-left:3.5px solid #ef4444;}
-    .tm-icon{width:22px;height:22px;border-radius:7px;display:flex;align-items:center;justify-content:center;flex:0 0 22px;font-size:12px;font-weight:800;}
-    .tm-card.success .tm-icon{background:rgba(16,185,129,0.2);color:#34d399;} .tm-card.warning .tm-icon{background:rgba(245,158,11,0.2);color:#fbbf24;}
-    .tm-card.info .tm-icon{background:rgba(56,189,248,0.2);color:#38bdf8;} .tm-card.error .tm-icon,.tm-card.danger .tm-icon{background:rgba(239,68,68,0.22);color:#f87171;}
-    .tm-body-wrap{flex:1;min-width:0;} .tm-head{display:flex;align-items:center;gap:6px;margin-bottom:2px;}
-    .tm-title{font-weight:800;font-size:12.5px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-    .tm-badge{display:inline-flex;align-items:center;padding:0 6px;height:17px;border-radius:999px;background:rgba(56,189,248,0.22);color:#7dd3fc;font-size:10px;font-weight:800;flex:0 0 auto;}
-    .tm-msg{font-size:11.5px;color:#cbd5e1;word-break:break-word;} .tm-actions{display:flex;align-items:center;gap:6px;margin-top:7px;}
-    .tm-btn{border:1px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:#f1f5f9;border-radius:6px;padding:3px 8px;font-size:10.5px;font-weight:700;cursor:pointer;}
-    .tm-btn:hover{background:rgba(255,255,255,0.18);} .tm-close{color:#94a3b8;background:transparent;border:none;font-size:14px;cursor:pointer;padding:0 2px;line-height:1;}
-    .tm-close:hover{color:#fff;} @keyframes tmIn{from{opacity:0;transform:translateY(-6px) scale(.97);}to{opacity:1;transform:none;}}
+    .tm-capsule{display:inline-flex;align-items:center;gap:var(--ui-space-2);padding:var(--ui-space-2) var(--ui-space-3);border-radius:var(--ui-radius-pill);background:var(--ui-hud-bg);backdrop-filter:var(--ui-blur-hud);-webkit-backdrop-filter:var(--ui-blur-hud);color:var(--ui-hud-text);border:1px solid var(--ui-hud-border);box-shadow:var(--ui-shadow-hud);font-size:var(--ui-text-sm);font-weight:var(--ui-weight-semibold);line-height:var(--ui-leading-tight);max-width:32.5rem;animation:tmIn var(--ui-duration-fast) var(--ui-ease);}
+    .tm-capsule-dot{width:0.4375rem;height:0.4375rem;border-radius:50%;background:var(--ui-hud-accent);flex:0 0 0.4375rem;}
+    .tm-card{width:min(21rem,100%);max-width:100%;box-sizing:border-box;background:var(--ui-hud-bg);backdrop-filter:var(--ui-blur-hud);-webkit-backdrop-filter:var(--ui-blur-hud);color:var(--ui-hud-text);border:1px solid var(--ui-hud-border);border-radius:var(--ui-radius-md);padding:var(--ui-space-3);box-shadow:var(--ui-shadow-hud);display:flex;align-items:flex-start;gap:var(--ui-space-2);font-size:var(--ui-text-sm);line-height:var(--ui-leading-normal);animation:tmIn var(--ui-duration-base) var(--ui-ease);}
+    .tm-card.success{border-left:var(--ui-space-1) solid var(--ui-success);} .tm-card.warning{border-left:var(--ui-space-1) solid var(--ui-warning);}
+    .tm-card.info{border-left:var(--ui-space-1) solid var(--ui-hud-accent);} .tm-card.error,.tm-card.danger{border-left:var(--ui-space-1) solid var(--ui-danger);}
+    .tm-icon{width:1.375rem;height:1.375rem;border-radius:var(--ui-radius-control);display:flex;align-items:center;justify-content:center;flex:0 0 1.375rem;font-size:var(--ui-text-sm);font-weight:var(--ui-weight-semibold);}
+    .tm-card.success .tm-icon{background:color-mix(in srgb,var(--ui-success) 20%,transparent);color:var(--ui-success);} .tm-card.warning .tm-icon{background:color-mix(in srgb,var(--ui-warning) 20%,transparent);color:var(--ui-warning);}
+    .tm-card.info .tm-icon{background:var(--ui-hud-accent-bg);color:var(--ui-hud-accent);} .tm-card.error .tm-icon,.tm-card.danger .tm-icon{background:color-mix(in srgb,var(--ui-danger) 22%,transparent);color:var(--ui-danger);}
+    .tm-body-wrap{flex:1;min-width:0;} .tm-head{display:flex;align-items:center;gap:var(--ui-space-1);margin-bottom:2px;}
+    .tm-title{font-weight:var(--ui-weight-semibold);font-size:var(--ui-text-sm);color:var(--ui-hud-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .tm-badge{display:inline-flex;align-items:center;padding:0 var(--ui-space-1);height:1.0625rem;border-radius:var(--ui-radius-pill);background:var(--ui-hud-accent-bg);color:var(--ui-hud-accent);font-size:var(--ui-text-xs);font-weight:var(--ui-weight-semibold);flex:0 0 auto;}
+    .tm-msg{font-size:var(--ui-text-xs);color:var(--ui-hud-muted);word-break:break-word;} .tm-actions{display:flex;align-items:center;gap:var(--ui-space-1);margin-top:var(--ui-space-2);}
+    .tm-btn{border:1px solid var(--ui-hud-border);background:color-mix(in srgb,var(--ui-bg-surface) 8%,transparent);color:var(--ui-hud-text);border-radius:var(--ui-radius-control);padding:var(--ui-space-1) var(--ui-pad-x-sm);font-size:var(--ui-text-xs);font-weight:var(--ui-weight-semibold);cursor:pointer;}
+    .tm-btn:hover{background:color-mix(in srgb,var(--ui-bg-surface) 18%,transparent);} .tm-close{color:var(--ui-text-subtle);background:transparent;border:none;font-size:var(--ui-text-md);cursor:pointer;padding:0 2px;line-height:1;}
+    .tm-close:hover{color:var(--ui-hud-text);} @keyframes tmIn{from{opacity:0;transform:translateY(-0.375rem) scale(.97);}to{opacity:1;transform:none;}}
   `;
 
   const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

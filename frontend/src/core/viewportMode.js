@@ -24,21 +24,24 @@
   const BANNER_ID = 'viewport-mode-banner';
   const BANNER_STYLE = [
     'position: fixed',
-    'top: var(--header-bottom, 66px)',
-    'left: var(--canvas-left, 20px)',
-    'right: var(--canvas-right, 20px)',
+    'top: var(--header-bottom, 4.125rem)',
+    'left: var(--canvas-left, 1.25rem)',
+    'right: var(--canvas-right, 1.25rem)',
     'margin: 0 auto',
     'width: fit-content',
     'z-index: var(--z-popover, 300)',
     'display: flex',
     'align-items: center',
-    'gap: 10px',
-    'padding: 8px 14px',
+    'gap: 0.625rem',
+    'padding: 0.5rem 0.875rem',
     'border-radius: 999px',
-    'background: rgba(15, 23, 42, 0.92)',
-    'color: #f8fafc',
-    'font-size: 13px',
-    'box-shadow: 0 8px 24px rgba(15, 23, 42, 0.24)',
+    'background: var(--ui-hud-bg, rgba(10, 14, 22, 0.74))',
+    'backdrop-filter: var(--ui-blur-hud, blur(1.125rem) saturate(170%))',
+    '-webkit-backdrop-filter: var(--ui-blur-hud, blur(1.125rem) saturate(170%))',
+    'color: var(--ui-hud-text, #f8fafc)',
+    'border: 1px solid var(--ui-hud-border, rgba(255, 255, 255, 0.16))',
+    'font-size: var(--ui-text-md, 0.8125rem)',
+    'box-shadow: var(--ui-shadow-hud, 0 0.75rem 2rem -0.375rem rgba(2, 6, 23, 0.48))',
   ].join('; ');
 
   function createViewportMode(win, doc) {
@@ -70,7 +73,7 @@
       btn.type = 'button';
       btn.textContent = text;
       if (btn.style) {
-        btn.style.cssText = 'border:none;border-radius:999px;padding:4px 10px;cursor:pointer;font-size:12px;color:#fff;background:' + bg;
+        btn.style.cssText = 'border:none;border-radius:999px;padding:0.25rem 0.625rem;cursor:pointer;font-size:var(--ui-text-sm,0.75rem);font-weight:700;color:#fff;background:' + bg;
       }
       if (typeof btn.addEventListener === 'function') btn.addEventListener('click', onClick);
       return btn;
@@ -94,17 +97,17 @@
       if (typeof state.onReset === 'function') {
         banner.appendChild(makeBtn('重置', function () {
           try { state.onReset(); } catch (_) { /* 忽略回调异常 */ }
-        }, '#475569'));
+        }, 'var(--ui-slate-600, #475569)'));
       }
       if (typeof state.onPrimary === 'function') {
         banner.appendChild(makeBtn('完成', function () {
           try { state.onPrimary(); } catch (_) { /* 忽略回调异常 */ }
           exit('primary');
-        }, '#2563eb'));
+        }, 'var(--ui-accent, #2563eb)'));
       }
       banner.appendChild(makeBtn(typeof state.onPrimary === 'function' ? '退出' : '退出 / 完成', function () {
         exit('banner');
-      }, '#dc2626'));
+      }, 'var(--ui-danger, #dc2626)'));
 
       d.body.appendChild(banner);
       return banner;

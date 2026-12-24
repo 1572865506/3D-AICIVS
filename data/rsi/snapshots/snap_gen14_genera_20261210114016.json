@@ -1,0 +1,373 @@
+{
+  "active_snapshot_id": "snap_gen14_genera_20261210114016",
+  "generation_num": 14,
+  "trigger_niche": "general_standard",
+  "summary": "Gen-14 [general_standard] CMA-ES gen1 个体7 dev 87.22%->87.49%",
+  "updated_at": "2026-12-10T11:40:16Z",
+  "elites": {
+    "multistop_lifo": {
+      "genome": {
+        "genome_id": "multisto_cma_g11_5642",
+        "niche": "multistop_lifo",
+        "generation": 13,
+        "parent_id": "multisto_code_g10",
+        "weights": {
+          "volume_weight": 111.6366,
+          "rigid_volume_bonus": 20.3085,
+          "elastic_inversion_penalty": 0.0,
+          "dead_cavity_penalty": 6.448,
+          "height_variance_penalty": 0.5408,
+          "sku_clustering_bonus": 14.969,
+          "support_contact_bonus": 2.6493,
+          "wall_compactness_bonus": 3.3112,
+          "top_cap_floor_penalty": 0.6485,
+          "top_cap_elevated_bonus": 300.0,
+          "starvation_penalty": 12.2938
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 1,
+          "branch_k": 3,
+          "rollout_max_steps": 120,
+          "lns_iters": 12,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": true,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "lns_multis_g10",
+          "value_pruner_id": null,
+          "policy_id": "pv_net_v3_last"
+        },
+        "notes": "CMA-ES 采样"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 87.962,
+        "avg_utilization_pct": 79.4112,
+        "p10_utilization_pct": 77.8117,
+        "avg_gap_to_ub_pct": 18.1559,
+        "worst_gap_to_ub_pct": 20.3682,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": 0.0,
+      "updated_at": "2026-12-10T11:27:31Z"
+    },
+    "door_thin_seal": {
+      "genome": {
+        "genome_id": "door_thi_cma_g12_7110",
+        "niche": "door_thin_seal",
+        "generation": 12,
+        "parent_id": "door_thi_cma_g9_4565",
+        "weights": {
+          "volume_weight": 300.0,
+          "rigid_volume_bonus": 25.21,
+          "elastic_inversion_penalty": 6.6361,
+          "dead_cavity_penalty": 5.8457,
+          "height_variance_penalty": 0.0,
+          "sku_clustering_bonus": 6.9212,
+          "support_contact_bonus": 43.1976,
+          "wall_compactness_bonus": 30.5226,
+          "top_cap_floor_penalty": 7.9327,
+          "top_cap_elevated_bonus": 81.0057,
+          "starvation_penalty": 5.073
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 5,
+          "branch_k": 5,
+          "rollout_max_steps": 170,
+          "lns_iters": 12,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": true,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "seed_lns_v1",
+          "value_pruner_id": null,
+          "policy_id": "pv_net_v3_last"
+        },
+        "notes": "CMA-ES 采样"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 79.1272,
+        "avg_utilization_pct": 76.5336,
+        "p10_utilization_pct": 67.2807,
+        "avg_gap_to_ub_pct": 23.4663,
+        "worst_gap_to_ub_pct": 33.5232,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": 53.4841,
+      "updated_at": "2026-12-10T11:19:47Z"
+    },
+    "fragile_top_cap": {
+      "genome": {
+        "genome_id": "fragile__cma_g4_0054",
+        "niche": "fragile_top_cap",
+        "generation": 6,
+        "parent_id": "fragile__code_g1",
+        "weights": {
+          "volume_weight": 300.0,
+          "rigid_volume_bonus": 36.4555,
+          "elastic_inversion_penalty": 0.0704,
+          "dead_cavity_penalty": 5.5488,
+          "height_variance_penalty": 0.0,
+          "sku_clustering_bonus": 3.6025,
+          "support_contact_bonus": 7.3557,
+          "wall_compactness_bonus": 9.5995,
+          "top_cap_floor_penalty": 50.6138,
+          "top_cap_elevated_bonus": 0.7223,
+          "starvation_penalty": 43.0309
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 3,
+          "branch_k": 3,
+          "rollout_max_steps": 315,
+          "lns_iters": 11,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": true,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "lns_fragil_g1",
+          "value_pruner_id": null,
+          "policy_id": null
+        },
+        "notes": "CMA-ES 采样"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 79.4528,
+        "avg_utilization_pct": 85.1842,
+        "p10_utilization_pct": 77.4604,
+        "avg_gap_to_ub_pct": 14.8158,
+        "worst_gap_to_ub_pct": 25.2014,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": 69.0554,
+      "updated_at": "2026-12-09T13:39:14Z"
+    },
+    "dense_thin_panel": {
+      "genome": {
+        "genome_id": "dense_th_cma_g1_3678",
+        "niche": "dense_thin_panel",
+        "generation": 2,
+        "parent_id": "seed_dense_thin_g0",
+        "weights": {
+          "volume_weight": 249.8623,
+          "rigid_volume_bonus": 67.8773,
+          "elastic_inversion_penalty": 1.8569,
+          "dead_cavity_penalty": 10.98,
+          "height_variance_penalty": 1.8873,
+          "sku_clustering_bonus": 0.8636,
+          "support_contact_bonus": 0.8066,
+          "wall_compactness_bonus": 3.6822,
+          "top_cap_floor_penalty": 6.7279,
+          "top_cap_elevated_bonus": 15.4999,
+          "starvation_penalty": 49.8354
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 2,
+          "branch_k": 4,
+          "rollout_max_steps": 171,
+          "lns_iters": 10,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": false,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "seed_lns_v1",
+          "value_pruner_id": null,
+          "policy_id": null
+        },
+        "notes": "CMA-ES 采样"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 2,
+        "valid_cases": 2,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 57.0549,
+        "avg_utilization_pct": 96.4574,
+        "p10_utilization_pct": 95.8273,
+        "avg_gap_to_ub_pct": 3.5426,
+        "worst_gap_to_ub_pct": 4.3303,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": null,
+      "updated_at": "2026-12-09T10:53:01Z"
+    },
+    "high_hetero_mixed": {
+      "genome": {
+        "genome_id": "high_het_code_g1",
+        "niche": "high_hetero_mixed",
+        "generation": 5,
+        "parent_id": "seed_high_hetero_g0",
+        "weights": {
+          "volume_weight": 125.0,
+          "rigid_volume_bonus": 60.0,
+          "elastic_inversion_penalty": 0.0,
+          "dead_cavity_penalty": 14.0,
+          "height_variance_penalty": 2.5,
+          "sku_clustering_bonus": 2.0,
+          "support_contact_bonus": 4.0,
+          "wall_compactness_bonus": 6.0,
+          "top_cap_floor_penalty": 16.0,
+          "top_cap_elevated_bonus": 12.0,
+          "starvation_penalty": 25.0
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2
+          ],
+          "beam_depth": 2,
+          "branch_k": 2,
+          "rollout_max_steps": 175,
+          "lns_iters": 4,
+          "enable_composite": false,
+          "enable_gap_fill": true,
+          "enable_floor_first": false,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "lns_high_h_g1",
+          "value_pruner_id": null
+        },
+        "notes": "Phase2 弹性腾挪+Z/X多切点+双原点扫缝LNS"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 3,
+        "valid_cases": 3,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 89.8831,
+        "avg_utilization_pct": 88.0845,
+        "p10_utilization_pct": 85.245,
+        "avg_gap_to_ub_pct": 11.9155,
+        "worst_gap_to_ub_pct": 15.8468,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": 52.6993,
+      "updated_at": "2026-12-09T12:41:10Z"
+    },
+    "general_standard": {
+      "genome": {
+        "genome_id": "general__cma_g2_8498",
+        "niche": "general_standard",
+        "generation": 14,
+        "parent_id": "general__cma_g1_6893",
+        "weights": {
+          "volume_weight": 292.9058,
+          "rigid_volume_bonus": 58.0419,
+          "elastic_inversion_penalty": 0.4946,
+          "dead_cavity_penalty": 8.0333,
+          "height_variance_penalty": 9.1842,
+          "sku_clustering_bonus": 10.6123,
+          "support_contact_bonus": 24.0449,
+          "wall_compactness_bonus": 0.0,
+          "top_cap_floor_penalty": 3.3128,
+          "top_cap_elevated_bonus": 51.5137,
+          "starvation_penalty": 300.0
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 4,
+          "branch_k": 4,
+          "rollout_max_steps": 207,
+          "lns_iters": 6,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": true,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "seed_lns_v1",
+          "value_pruner_id": null,
+          "policy_id": null
+        },
+        "notes": "CMA-ES 采样"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 70.0097,
+        "avg_utilization_pct": 87.4896,
+        "p10_utilization_pct": 83.1835,
+        "avg_gap_to_ub_pct": 12.5105,
+        "worst_gap_to_ub_pct": 17.0207,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": null,
+      "updated_at": "2026-12-10T11:40:16Z"
+    }
+  }
+}

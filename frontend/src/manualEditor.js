@@ -460,13 +460,13 @@
     const box = root.document && root.document.getElementById('manual-edit-suggestions');
     if (!box) return;
     if (!state.suggestions || !state.suggestions.length) {
-      box.innerHTML = '<span style="color:#94a3b8;">暂无建议（先选中箱子并点“建议”）</span>';
+      box.innerHTML = '<span class="me-muted">暂无建议（先选中箱子并点“建议”）</span>';
       return;
     }
     box.innerHTML = state.suggestions.map((s, i) => {
       const p = s.pose || {};
       const label = String(s.label || s.action || '');
-      return `<button class="btn-chip" data-sug="${i}" style="margin:2px;">${label}</button>`;
+      return `<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm me-sug-btn" data-sug="${i}">${label}</button>`;
     }).join('');
     box.querySelectorAll('[data-sug]').forEach(btn => {
       btn.onclick = () => {
@@ -489,13 +489,13 @@
     const info = p.querySelector('#manual-edit-info');
     if (info) {
       if (!state.selected && state.deleteInfo) {
-        info.innerHTML = '<span style="color:#b91c1c;">已移除：' +
+        info.innerHTML = '<span class="me-danger">已移除：' +
           (state.deleteInfo.mesh.userData.sku || '') + '</span><br>点击“保存并校验”确认删除';
       } else if (!state.selected) {
         info.textContent = '点击 3D 箱体选择一个货物';
       } else {
         const pose = poseOf(state.selected);
-        const swap = state.swapInfo ? '<br><span style="color:#0f766e;">已交换：' +
+        const swap = state.swapInfo ? '<br><span class="me-success">已交换：' +
           (state.swapInfo.target.userData.sku || '') + '</span>' : '';
         info.innerHTML = `<strong>${pose.orientation}</strong><br>` +
           `X ${pose.x.toFixed(3)} · Y ${pose.y.toFixed(3)} · Z ${pose.z.toFixed(3)}<br>` +

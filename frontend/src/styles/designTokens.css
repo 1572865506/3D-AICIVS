@@ -1,41 +1,15 @@
-/* designTokens.css — Opus 5.5 统一设计令牌、激活对比度与 1280px+ 单行防撞规范 */
-:root {
-  --c-accent: #2563eb;
-  --c-accent-subtle: #eff6ff;
-  --c-border: #d0d5dd;
-  --c-text: #1d2939;
-  --c-text-muted: #667085;
-  --c-danger: #d92d20;
-  --c-success: #079455;
-  --c-warning: #dc6803;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --h-sm: 28px;
-  --h-md: 32px;
-  --h-lg: 36px;
-}
+/* designTokens.css — 3D-AICIVS 顶栏/底栏单行防撞覆盖层
+ * 令牌一律来自 design/tokens.css（唯一真相源）；--c-* / --radius-* / --h-* 旧别名也定义在 tokens.css §13，
+ * 本文件不再重复声明令牌，避免两处取值漂移。P4 迁移完成后本文件整体并入组件样式并删除。 */
 
-/* 1. 激活态对比度统一修复（杜绝深色字配深蓝底） */
-.btn-action-pill.active,
-.btn-action-pill.secondary.active,
-.btn-action-pill.primary,
-.btn-chip.active,
-.btn-island-action.primary,
-.btn-island-action.active,
-.seg-btn.active {
-  background: var(--c-accent);
-  color: #ffffff !important;
-  border-color: var(--c-accent);
-}
-.btn-action-pill.primary:hover,
-.btn-island-action.primary:hover { background: #1d4ed8; color: #ffffff !important; }
+/* 1. 激活态对比度统一修复（导出按钮态保留，控件激活态已由 design/legacy-bridge.css 接管） */
 .ux-export-trigger.primary.is-disabled {
-  background: var(--c-accent) !important; color: #ffffff !important;
+  background: var(--c-accent) !important; color: var(--ui-text-inverse, var(--ui-text-inverse)) !important;
   border-color: var(--c-accent) !important; opacity: 0.62; filter: none;
 }
 .ux-export-trigger.primary.is-ready {
-  background: var(--c-accent) !important; color: #ffffff !important;
-  border-color: var(--c-accent) !important; box-shadow: 0 3px 10px rgba(37, 99, 235, 0.28);
+  background: var(--c-accent) !important; color: var(--ui-text-inverse, var(--ui-text-inverse)) !important;
+  border-color: var(--c-accent) !important; box-shadow: 0 0.1875rem 0.625rem var(--ui-accent-glow);
 }
 
 /* 2. 顶栏与底栏所有按钮强制单行不折行 */
@@ -43,68 +17,69 @@ header.top-header button,
 header.top-header a,
 .bottom-island button { white-space: nowrap; flex-shrink: 0; }
 
-/* 3. 顶栏单行瘦身约束（1280px+ 绝不折行、绝不横向溢出 100vw） */
-.ui-layer { padding: 8px 12px; }
+/* 3. 顶栏单行瘦身约束（按 rem 随 --ui-scale 等比缩放） */
+.ui-layer { padding: 0.5rem 0.75rem; }
 header.top-header {
   position: relative; z-index: var(--z-popover, 300);
-  width: 100%; max-width: 100vw; height: auto; min-height: 48px; max-height: 58px;
-  flex-wrap: nowrap; padding: 6px 12px; gap: 8px; border-radius: var(--radius-md);
+  width: 100%; max-width: 100vw; height: auto; min-height: 3rem; max-height: 3.625rem;
+  flex-wrap: nowrap; padding: 0.375rem 0.75rem; gap: 0.5rem; border-radius: var(--radius-md);
 }
-.header-left-group { gap: 6px; min-width: 0; flex-shrink: 1; flex-wrap: nowrap; }
-.header-left-group .brand-box { padding: 4px 9px; gap: 7px; border-radius: var(--radius-md); }
-.header-left-group .brand-logo { width: 26px; height: 26px; border-radius: var(--radius-sm); }
-.header-left-group .brand-text { display: flex; align-items: center; gap: 6px; }
-.header-left-group .brand-text h1 { font-size: 12.5px; color: var(--c-text); line-height: 1; }
-.header-left-group .brand-badge { margin-top: 0; cursor: pointer; font-size: 10px; padding: 2px 6px; }
-.header-left-group .kpi-hud-bar { padding: 2px 6px; gap: 2px; border-radius: var(--radius-md); }
-.header-left-group .kpi-item { padding: 2px 7px; flex-direction: row; align-items: baseline; gap: 4px; }
-.header-left-group .kpi-label { font-size: 10px; color: var(--c-text-muted); }
-.header-left-group .kpi-val { font-size: 12.5px; color: var(--c-text); }
-.header-actions { gap: 6px; flex-shrink: 0; flex-wrap: nowrap; }
-header.top-header .btn-action-pill { height: var(--h-md); padding: 0 10px; border-radius: var(--radius-md); font-size: 12px; }
+.header-left-group { gap: 0.375rem; min-width: 0; flex-shrink: 1; flex-wrap: nowrap; }
+.header-left-group .brand-box { padding: 0.25rem 0.5625rem; gap: 0.4375rem; border-radius: var(--radius-md); }
+.header-left-group .brand-logo { width: 1.625rem; height: 1.625rem; border-radius: var(--radius-sm); }
+.header-left-group .brand-text { display: flex; align-items: center; gap: 0.375rem; }
+.header-left-group .brand-text h1 { font-size: var(--ui-text-md, 0.8125rem); color: var(--c-text); line-height: 1; }
+.header-left-group .brand-badge { margin-top: 0; cursor: pointer; font-size: var(--ui-text-2xs); padding: 0.125rem 0.375rem; }
+.header-left-group .kpi-hud-bar { padding: 0.125rem 0.375rem; gap: 0.125rem; border-radius: var(--radius-md); }
+.header-left-group .kpi-item { padding: 0.125rem 0.4375rem; flex-direction: row; align-items: baseline; gap: 0.25rem; }
+.header-left-group .kpi-label { font-size: var(--ui-text-2xs); color: var(--c-text-muted); }
+.header-left-group .kpi-val { font-size: var(--ui-text-md, 0.8125rem); color: var(--c-text); }
+.header-actions { gap: 0.375rem; flex-shrink: 0; flex-wrap: nowrap; }
 
-/* 偏好下拉菜单（收纳语言与单位） */
+/* 偏好下拉菜单（收纳语言、单位与界面缩放倍率，面板外框由 overlay-bridge.css 统一） */
 .ux-prefs-dropdown { position: relative; display: inline-flex; align-items: center; }
-.ux-prefs-menu {
-  position: absolute; top: calc(100% + 6px); right: 0; min-width: 170px;
-  padding: 6px; border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.98); border: 1px solid var(--c-border);
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16); z-index: var(--z-popover, 300);
-  display: none; flex-direction: column; gap: 4px;
+.ux-prefs-menu .btn-action-pill { width: 100%; justify-content: flex-start; }
+.ux-prefs-scale-box {
+  display: flex; flex-direction: column; gap: 0.25rem;
+  padding-top: 0.375rem; border-top: 1px solid var(--ui-border-subtle, var(--ui-border-subtle));
 }
-.ux-prefs-menu.open { display: flex; }
-.ux-prefs-menu .btn-action-pill { width: 100%; justify-content: flex-start; height: var(--h-sm); font-size: 11.5px; box-shadow: none; }
+.ux-prefs-scale-title { font-size: 0.75rem; font-weight: 800; color: var(--c-text-muted); }
 
-/* 4. 工作流 Stepper 在 <1440px 隐藏非当前步文字标签，只留圆圈序号与当前步名称 */
-#ux-workflow-stepper { flex-shrink: 1; min-width: 0; padding: 3px 6px; gap: 2px; border-radius: var(--radius-md); }
-@media (max-width: 1440px) {
-  #ux-workflow-stepper .ux-step-btn:not(.is-active) > span:not(.ux-step-icon) { display: none; }
-  #ux-workflow-stepper .ux-step-btn { padding: 4px 6px; font-size: 11px; }
-  #ux-workflow-stepper .ux-step-sep { font-size: 9px; }
-}
+/* 4. 工作流 Stepper 在窄视口隐藏非当前步文字标签，只留圆圈序号与当前步名称 */
+#ux-workflow-stepper { flex-shrink: 1; min-width: 0; padding: 0.1875rem 0.375rem; gap: 0.125rem; border-radius: var(--radius-md); }
+:root[data-layout="narrow"] #ux-workflow-stepper .ux-step-btn:not(.is-active) > span:not(.ux-step-icon),
+:root[data-layout="mini"] #ux-workflow-stepper .ux-step-btn:not(.is-active) > span:not(.ux-step-icon) { display: none; }
+:root[data-layout="narrow"] #ux-workflow-stepper .ux-step-btn,
+:root[data-layout="mini"] #ux-workflow-stepper .ux-step-btn { padding: 0.25rem 0.375rem; font-size: var(--ui-text-xs, 0.6875rem); }
+:root[data-layout="narrow"] #ux-workflow-stepper .ux-step-sep,
+:root[data-layout="mini"] #ux-workflow-stepper .ux-step-sep { font-size: var(--ui-text-2xs); }
 
 /* 5. 底栏 Dock 单行防撞 + 切片条默认隐藏 + 左侧抽屉安全让位 */
 #slicing-timeline-dock { display: none; }
 body.slicer-timeline-visible:not(.packing-animation-active) #slicing-timeline-dock { display: flex; }
 .bottom-island {
-  white-space: nowrap; gap: 4px; padding: 5px 8px; height: auto; max-height: 44px;
-  flex-wrap: nowrap; max-width: calc(100vw - 24px); border-radius: var(--radius-md);
+  white-space: nowrap; gap: 0.25rem; padding: 0.3125rem 0.5rem; height: auto; max-height: 2.75rem;
+  flex-wrap: nowrap; max-width: calc(100vw - 1.5rem); border-radius: var(--radius-md);
 }
-.bottom-island .btn-island-action,
-.bottom-island .seg-btn { height: var(--h-sm); padding: 0 8px; font-size: 11.5px; border-radius: var(--radius-sm); }
-.bottom-island .island-divider { width: 1px; height: 18px; background: var(--c-border); margin: 0 2px; flex-shrink: 0; }
-.bottom-island .opacity-pill-ctrl { padding: 0 4px; gap: 4px; }
-.bottom-island .opacity-pill-ctrl .range-input-mini { width: 46px; }
+.bottom-island .island-divider { width: 1px; height: 1.125rem; background: var(--c-border); margin: 0 0.125rem; flex-shrink: 0; }
+.bottom-island .opacity-pill-ctrl { padding: 0 0.25rem; gap: 0.25rem; }
+.bottom-island .opacity-pill-ctrl .range-input-mini { width: 2.875rem; }
 #left-drawer { bottom: var(--dock-clearance); }
-@media (max-width: 1400px) { #left-drawer { width: 360px; } }
+:root[data-layout="narrow"] #left-drawer,
+:root[data-layout="mini"] #left-drawer { width: 22.5rem; }
 #order-planner-slot:empty { display: none; }
 #order-planner-slot #btn-order-planning { width: 100%; justify-content: center; height: var(--h-md); }
-#left-pane-manifest .sku-empty-card { padding: 10px 10px; gap: 4px; }
-#left-pane-manifest .sku-empty-icon { width: 26px; height: 26px; }
+#left-pane-manifest .sku-empty-card { padding: 0.625rem 0.625rem; gap: 0.25rem; }
+#left-pane-manifest .sku-empty-icon { width: 1.625rem; height: 1.625rem; }
 #left-pane-manifest .sku-empty-desc { line-height: 1.25; }
 
-/* 6. GPU/WindowServer 合成层减负：消除 WebGL 画布上方大面积高斯模糊与常驻无限动画 */
-.glass-card, .workbench-drawer, .top-header, .bottom-island, #ux-right-inspector, .ux-prefs-menu, .ux-export-menu {
-  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
-}
+/* 6. 常驻无限动画降耗（毛玻璃模糊由 tokens.css 与 workbench.css 统一控制） */
 .cache-pulse-dot { animation: none !important; }
+
+/* 7. 底栏 narrow/mini 档溢出收纳（SPEC §1，数据状态类驱动） */
+.dock-more-wrap { position: relative; display: none; align-items: center; }
+.dock-more-menu { top: auto; bottom: calc(100% + var(--ui-space-2)); right: 0; min-width: 10.5rem; }
+:root[data-layout="narrow"] .bottom-island [data-overflow-item],
+:root[data-layout="mini"] .bottom-island [data-overflow-item] { display: none; }
+:root[data-layout="narrow"] .dock-more-wrap,
+:root[data-layout="mini"] .dock-more-wrap { display: inline-flex; }

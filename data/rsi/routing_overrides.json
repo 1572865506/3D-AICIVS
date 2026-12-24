@@ -1,0 +1,16 @@
+{
+  "version": "w5.2",
+  "note": "按合并路由组覆盖 <=3 个 SearchHyperParams 关键项（beam_widths / rollout_max_steps / lns_iters）",
+  "groups": {
+    "fragile_door": {
+      "beam_widths": [1, 2, 4],
+      "lns_iters": 12,
+      "rollout_max_steps": 220
+    },
+    "dense_multi": {
+      "beam_widths": [1, 2, 4],
+      "lns_iters": 12,
+      "rollout_max_steps": 220
+    }
+  }
+}

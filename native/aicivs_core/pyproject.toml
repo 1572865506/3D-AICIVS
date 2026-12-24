@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "aicivs_core"
+version = "0.1.0"
+description = "3D-AICIVS 离线 RSI Rust 加速核（EMS 6 面切分 + 去包含剪枝）"
+requires-python = ">=3.9"
+
+[tool.maturin]
+module-name = "aicivs_core"

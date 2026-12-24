@@ -14,7 +14,7 @@
 
   const COPY = {
     'zh-CN': {
-      button: '🚢 多柜',
+      button: '多柜规划',
       title: '订单级多柜规划',
       subtitle: '一票货 → 最少柜 / 最低成本 → 每柜 3D',
       manifest: '货单摘要',
@@ -24,6 +24,7 @@
       stopOrder: '卸货站序',
       types: '可选柜型与运费',
       objective: '优化目标',
+      algorithmMode: '求解引擎',
       minCost: '最低运费',
       minContainers: '最少柜数',
       maxContainers: '最大柜数',
@@ -62,7 +63,7 @@
       noResult: '暂无结果。'
     },
     'en-US': {
-      button: '🚢 Multi',
+      button: 'Multi',
       title: 'Order-Level Multi-Container Planning',
       subtitle: 'One order → fewest containers / lowest cost → 3D per container',
       manifest: 'Manifest Summary',
@@ -72,6 +73,7 @@
       stopOrder: 'Stop Order',
       types: 'Container Types & Freight',
       objective: 'Objective',
+      algorithmMode: 'Solver Engine',
       minCost: 'Lowest Cost',
       minContainers: 'Fewest Containers',
       maxContainers: 'Max Containers',
@@ -320,6 +322,25 @@
     }
   }
 
+  function renderProvenanceBadge(provenance) {
+    if (!provenance || typeof provenance !== 'object') return '';
+    const engineName = provenance.engine || provenance.solver || '—';
+    const algoMode = provenance.algorithmMode || provenance.algorithm_mode || '—';
+    const snapshotId = provenance.snapshotId || provenance.snapshot_id || '—';
+    const genomeId = provenance.genomeId || provenance.genome_id || '—';
+    const policyError = provenance.policyError || provenance.policy_error || '';
+    return `<div class="op-provenance" style="margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--ui-bg-subtle,#f8fafc);border:1px solid var(--ui-border-subtle,#e2e8f0);font-size:12px;">
+      <div style="font-weight:700;color:var(--ui-text-secondary,#475569);margin-bottom:6px;">引擎与快照徽章</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        <span class="op-prov-chip" style="padding:2px 8px;border-radius:999px;background:var(--ui-accent-subtle,#eff6ff);color:var(--ui-accent,#2563eb);font-weight:600;">engine: ${esc(engineName)}</span>
+        <span class="op-prov-chip" style="padding:2px 8px;border-radius:999px;background:var(--ui-bg-surface,#fff);border:1px solid var(--ui-border-default,#cbd5e1);color:var(--ui-text-primary,#1e293b);">mode: ${esc(algoMode)}</span>
+        <span class="op-prov-chip" style="padding:2px 8px;border-radius:999px;background:var(--ui-bg-surface,#fff);border:1px solid var(--ui-border-default,#cbd5e1);color:var(--ui-text-primary,#1e293b);">snapshot: ${esc(snapshotId)}</span>
+        <span class="op-prov-chip" style="padding:2px 8px;border-radius:999px;background:var(--ui-bg-surface,#fff);border:1px solid var(--ui-border-default,#cbd5e1);color:var(--ui-text-primary,#1e293b);">genome: ${esc(genomeId)}</span>
+      </div>
+      ${policyError ? `<div class="op-policy-warn" style="margin-top:6px;padding:4px 8px;border-radius:6px;background:var(--ui-warning-bg,#fef3c7);border:1px solid var(--ui-warning-border,#f59e0b);color:var(--ui-warning-text,#92400e);font-weight:600;">⚠️ 策略降级提示：${esc(policyError)}</div>` : ''}
+    </div>`;
+  }
+
   function renderResult(els, record, callbacks) {
     const cb = callbacks || {};
     els.result.hidden = false;
@@ -339,6 +360,10 @@
     const byType = summary.byType && typeof summary.byType === 'object'
       ? Object.keys(summary.byType).map(code => `${code}×${summary.byType[code]}`).join(' / ') : '';
     const containers = Array.isArray(result.containers) ? result.containers : [];
+    const provenance = result.algorithm_provenance || result.provenance ||
+      record.algorithm_provenance || record.provenance ||
+      (containers[0] && (containers[0].algorithm_provenance || containers[0].provenance)) || null;
+    const provenanceHtml = renderProvenanceBadge(provenance);
     const rows = containers.map(container => {
       const gate = String(container.gateVerdict || 'UNKNOWN').toUpperCase();
       const stops = Array.isArray(container.stopOrder) ? container.stopOrder.join(' → ') : '';
@@ -348,35 +373,36 @@
         <span class="op-container-main">#${esc(container.index)} · ${esc(container.type)} · ${fmtNum(placedCount, 0)} ${esc(t('cartonUnit'))} · ${fmtNum(container.utilizationPct)}%</span>
         <span class="op-gate ${gateClass(gate)}">${esc(gate)}</span>
         <span class="op-container-stops">${esc(t('stopOrder'))}: ${esc(stops || '—')}</span>
-        <button class="op-btn op-btn-sm op-view3d" type="button" data-solution-id="${esc(container.solutionId || '')}" ${container.solutionId ? '' : 'disabled'}>${esc(t('view3d'))}</button>
+        <button class="ui-btn ui-btn--primary ui-btn--sm op-view3d" type="button" data-solution-id="${esc(container.solutionId || '')}" ${container.solutionId ? '' : 'disabled'}>${esc(t('view3d'))}</button>
       </div>`;
     }).join('');
 
     const unplaced = Array.isArray(result.unplaced) ? result.unplaced : [];
     const unplacedHtml = unplaced.length
-      ? `<div class="op-section-title" style="margin-top:12px;">${esc(t('unplaced'))}</div>
+      ? `<div class="op-section-title op-mt-3">${esc(t('unplaced'))}</div>
          <div class="op-chips">${unplaced.map(item => `<span class="op-chip">${esc(item.sku)} × ${esc(item.qty)} · ${esc(item.type)}</span>`).join('')}</div>`
       : '';
     const suggestions = Array.isArray(result.suggestions) ? result.suggestions : [];
     const suggestionsHtml = suggestions.length
-      ? `<div class="op-section-title" style="margin-top:12px;">${esc(t('suggestions'))}</div><ul class="op-list">${suggestions.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`
+      ? `<div class="op-section-title op-mt-3">${esc(t('suggestions'))}</div><ul class="op-list">${suggestions.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`
       : '';
     const warnings = Array.isArray(result.warnings) ? result.warnings : [];
     const warningsHtml = warnings.length
-      ? `<div class="op-section-title" style="margin-top:12px;">${esc(t('warnings'))}</div><ul class="op-list">${warnings.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`
+      ? `<div class="op-section-title op-mt-3">${esc(t('warnings'))}</div><ul class="op-list">${warnings.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`
       : '';
 
     els.result.innerHTML = `
-      <div class="op-section-title"><span>${esc(t('containers'))}</span><span style="font-weight:600;color:#94a3b8;">${esc(record.orderId || '')}</span></div>
+      <div class="op-section-title"><span>${esc(t('containers'))}</span><span class="op-meta-muted">${esc(record.orderId || '')}</span></div>
       <div class="op-cards">
         ${card(t('containers'), `${summary.containerCount || containers.length}${byType ? ' · ' + byType : ''}`)}
         ${card(t('totalCost'), `${summary.currency || 'USD'} ${fmtNum(summary.totalCost, 0)}`)}
         ${card(t('avgUtil'), `${fmtNum(summary.avgUtilizationPct)}%`)}
         ${card(t('rigid'), `${fmtNum(summary.rigidCompletionPct)}%`)}
       </div>
-      <div style="margin-top:12px;">${rows || `<div class="op-empty">${esc(t('noResult'))}</div>`}</div>
+      ${provenanceHtml}
+      <div class="op-mt-3">${rows || `<div class="op-empty">${esc(t('noResult'))}</div>`}</div>
       ${unplacedHtml}${suggestionsHtml}${warningsHtml}
-      <div class="op-actions"><button class="op-btn secondary op-export" type="button">${esc(t('exportJson'))}</button></div>`;
+      <div class="op-actions"><button class="ui-btn ui-btn--secondary op-export" type="button">${esc(t('exportJson'))}</button></div>`;
 
     els.result.querySelectorAll('.op-view3d').forEach(button => {
       button.addEventListener('click', () => {

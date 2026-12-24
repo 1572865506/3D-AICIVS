@@ -87,3 +87,94 @@ test('DOOR-PREFLIGHT explicit CargoProfile overrides contradictory requirement t
   assert.equal(result.valid, false);
   assert.equal(result.code, 'DOOR_PROFILE_CONFLICT');
 });
+
+test('HYDRATE-RULES imported item rules apply immediately without saving SKU modal', () => {
+  const doorElastic = workflow.hydrateSkuRules({
+    sku: 'SKU-14', name: '19寸 显示器 BG', w: 0.488, d: 0.08, h: 0.336, weight: 2.15, quantity: 674,
+    requirement: '封柜门; 可以减少点'
+  });
+  assert.equal(doorElastic.isElastic, true);
+  assert.equal(doorElastic.allowDoorZone, true);
+  assert.equal(doorElastic.placement_rules.is_door_stopper, true);
+  assert.equal(doorElastic.placement_rules.is_elastic, true);
+  assert.equal(doorElastic.cargoProfile, undefined);
+  assert.equal(doorElastic.allowedOrientation, 'upright');
+  assert.equal(doorElastic.keepUpright, true);
+
+  const pallet = workflow.hydrateSkuRules({
+    sku: 'EUR-PLT', name: '欧标托盘货物 (1.2×0.8m)', w: 1.2, d: 0.8, h: 1.3, weight: 420, quantity: 44,
+    requirement: '随意放置'
+  });
+  assert.equal(pallet.allowedOrientation, 'upright');
+  assert.equal(pallet.allowFlat, false);
+  assert.equal(pallet.keepUpright, true);
+
+  const flatMulti = workflow.hydrateSkuRules({
+    sku: 'SKU-20', name: '标准纸箱', w: 0.5, d: 0.4, h: 0.3, weight: 10, quantity: 30,
+    requirement: '允许平放, 最多堆3层, 放底层, 不可压, 第2站'
+  });
+  assert.equal(flatMulti.allowedOrientation, 'allow_flat');
+  assert.equal(flatMulti.allowFlat, true);
+  assert.equal(flatMulti.maxStackLayers, 3);
+  assert.equal(flatMulti.mustBeOnFloor, true);
+  assert.equal(flatMulti.allowStackingOnTop, false);
+  assert.equal(flatMulti.topStackPermission, 'SELF_ONLY');
+  assert.equal(flatMulti.unloadStop, 2);
+});
+
+test('COMMERCIAL-RULES unannotated default ANY, fragile protection, M2/M3 fields & extended conflict checks', () => {
+  const unannotated = workflow.hydrateSkuRules({
+    sku: 'UN-1', name: '普通纸箱', w: 0.5, d: 0.4, h: 0.3, weight: 8, quantity: 10
+  });
+  assert.equal(unannotated.requirement, '随意放置');
+  assert.equal(unannotated.placement_rules.zone_preference, 'ANY');
+
+  const explicitMid = workflow.hydrateSkuRules({
+    sku: 'MID-1', name: '普通纸箱', w: 0.5, d: 0.4, h: 0.3, weight: 8, quantity: 10,
+    requirement: '放中间'
+  });
+  assert.equal(explicitMid.requirement, '放中间');
+  assert.equal(explicitMid.placement_rules.zone_preference, 'MIDDLE');
+
+  const prof = workflow.buildCargoProfile({ sku: 'IND-1' }, {
+    allowedOrientation: 'upright',
+    fragile: true,
+    allowStackingOnTop: true,
+    bulgeXyM: 0.008,
+    maxManualLiftZM: 1.2,
+    kitGroupId: 'KIT-A',
+    kitUnitQty: 2,
+    segregationTag: 'chem',
+    incompatibleTags: 'food, medic',
+    minSeparationM: 0.15
+  });
+  assert.deepEqual(prof.stackPolicy.forbiddenAboveCategories, ['HEAVY']);
+  assert.equal(prof.geometryPolicy.bulgeXyM, 0.008);
+  assert.equal(prof.placementPolicy.kitGroupId, 'KIT-A');
+  assert.equal(prof.placementPolicy.kitUnitQty, 2);
+  assert.equal(prof.handlingPolicy.maxManualLiftZM, 1.2);
+  assert.equal(prof.handlingPolicy.segregationTag, 'CHEM');
+  assert.deepEqual(prof.handlingPolicy.incompatibleTags, ['FOOD', 'MEDIC']);
+  assert.equal(prof.handlingPolicy.minSeparationM, 0.15);
+
+  const conflicts = workflow.inspectSkuRuleConflicts({
+    sku: 'BAD-1', w: 6.5, d: 2.5, h: 2.5, weight: 80,
+    allowedOrientation: 'upright', maxBearingKg: 50, topStackPermission: 'SELF_ONLY',
+    unloadStop: 2, requirement: '封柜门'
+  }, { intL: 5.9, intW: 2.35, intH: 2.39 });
+  const codes = conflicts.map(c => c.code);
+  assert.ok(codes.includes('ERR_DIM_OVERSIZE'));
+  assert.ok(codes.includes('WARN_BEARING_LT_WEIGHT'));
+  assert.ok(codes.includes('WARN_ZONE_STOP_CONFLICT'));
+
+  const colloquial = workflow.hydrateSkuRules({
+    sku: 'COL-1', name: '19寸液晶屏', w: 0.5, d: 0.2, h: 0.4, weight: 8, quantity: 10,
+    requirement: '不能平放; 放最下; 最多叠3层; 最后装'
+  });
+  assert.equal(colloquial.allowDoorZone, true);
+  assert.equal(colloquial.mustBeOnFloor, true);
+  assert.equal(colloquial.allowedOrientation, 'upright');
+  assert.equal(colloquial.maxStackLayers, 3);
+  assert.equal(colloquial.fragile, true);
+  assert.equal(colloquial.placement_rules.fragile, true);
+});

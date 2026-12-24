@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
+import os
 import threading
 import time
 from typing import Any, Dict, Optional, Tuple
@@ -11,7 +12,7 @@ import pytest
 
 from backend import server
 from backend.api.job_queue import (
-    AsyncSolveQueue, QueueFullError, STATUS_COMPLETED, STATUS_QUEUED,
+    AsyncSolveQueue, QueueFullError, STATUS_COMPLETED, STATUS_QUEUED, UnifiedSolveGate,
 )
 
 
@@ -171,3 +172,62 @@ def test_legacy_loading_jobs_and_progressive_concurrent(
     for _, b in prog_res:
         done = _poll_until_done(live_port, b["progress_url"], terminal=("COMPLETE", "FAILED"))
         assert done["status"] == "COMPLETE"
+
+
+def _top_level_pid_task(val: int) -> Tuple[int, int]:
+    return os.getpid(), val * 2
+
+
+def test_process_pool_runs_in_child_and_fallbacks_on_closure(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AICIVS_SOLVE_EXECUTOR", "process")
+    q = AsyncSolveQueue(max_workers=2, max_queue_size=16)
+    try:
+        rec = q.submit_and_wait(_top_level_pid_task, 21, timeout=15.0)
+        pid, out = rec.result
+        assert pid != os.getpid() and out == 42
+
+        # 不可 pickle 的闭包自动安全回退到 ThreadPoolExecutor
+        rec_local = q.submit_and_wait(lambda: (os.getpid(), 7), timeout=5.0)
+        assert rec_local.result == (os.getpid(), 7)
+    finally:
+        q.shutdown(wait=True)
+
+    monkeypatch.setenv("AICIVS_SOLVE_EXECUTOR", "thread")
+    qt = AsyncSolveQueue(max_workers=2, max_queue_size=16)
+    try:
+        rec_t = qt.submit_and_wait(_top_level_pid_task, 5, timeout=5.0)
+        assert rec_t.result == (os.getpid(), 10)
+    finally:
+        qt.shutdown(wait=True)
+
+
+def test_unified_solve_gate_shares_slots_with_queue() -> None:
+    q = AsyncSolveQueue(max_workers=2, max_queue_size=8, executor_mode="thread")
+    gate = UnifiedSolveGate(q.slot_pool, max_concurrent=2)
+    entered = threading.Event()
+    release = threading.Event()
+    try:
+        # 1. 占用全部 2 个槽位后，UnifiedSolveGate 应拒绝新请求
+        q.submit(lambda: (entered.set(), release.wait(timeout=5.0)))
+        q.submit(lambda: release.wait(timeout=5.0))
+        assert entered.wait(timeout=2.0) is True
+        deadline = time.time() + 2.0
+        while time.time() < deadline and q.stats()["active_slots"] < 2:
+            time.sleep(0.01)
+        assert q.stats()["active_slots"] == 2
+        assert gate.try_acquire() is False
+    finally:
+        release.set()
+        q.shutdown(wait=True)
+
+    # 2. 闸门持有 1 个槽位时，队列可见 active_slots == 1
+    q2 = AsyncSolveQueue(max_workers=2, max_queue_size=8, executor_mode="thread")
+    gate2 = UnifiedSolveGate(q2.slot_pool, max_concurrent=1)
+    try:
+        assert gate2.try_acquire() is True
+        assert q2.stats()["active_slots"] == 1
+        assert gate2.try_acquire() is False
+        gate2.release()
+        assert q2.stats()["active_slots"] == 0
+    finally:
+        q2.shutdown(wait=True)

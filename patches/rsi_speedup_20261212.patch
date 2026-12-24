@@ -1,0 +1,144 @@
+--- a/backend/solver_v2/rsi/tuner_cmaes.py
++++ b/backend/solver_v2/rsi/tuner_cmaes.py
+@@ -61,8 +61,10 @@
+         history: List[Dict[str, Any]] = []
+         base_stats: Dict[str, SuiteStats] = {}
+         try:
+-            for suite, suite_cases in cases.items():
+-                base_stats[suite] = _stats(evaluator.evaluate_suite(best_genome, suite_cases)[0], suite)
++            # 三套件基线一次派发：evaluate_suite 逐套件调用会各自占一轮调度
++            base_batch = evaluator.evaluate_many([(best_genome, cases[s]) for s in ("dev", "val", "frozen_v2")])
++            for suite, (records, _fit) in zip(("dev", "val", "frozen_v2"), base_batch):
++                base_stats[suite] = _stats(records, suite)
+             best_dev = base_stats["dev"].fitness()
+             if not self.archive.get_elite_record(niche).get("fitness"):
+                 self.archive.update_baseline_metrics(niche, best_dev)
+@@ -104,8 +106,10 @@
+                         })
+                         break
+                     cand_stats = {"dev": cand_dev_stats}
+-                    for suite in ("val", "frozen_v2"):
+-                        cand_stats[suite] = _stats(evaluator.evaluate_suite(cand, cases[suite])[0], suite)
++                    # val 与 frozen 合并成一次批量派发，避免两轮调度之间进程池空转
++                    gate_batch = evaluator.evaluate_many([(cand, cases[s]) for s in ("val", "frozen_v2")])
++                    for suite, (records, _fit) in zip(("val", "frozen_v2"), gate_batch):
++                        cand_stats[suite] = _stats(records, suite)
+                     decision = gate_decision(cand_stats, base_stats)
+                     diff_str = (f"CMA-ES gen{gen} 个体{idx} dev {base_stats['dev'].util:.2f}%->"
+                                 f"{cand_stats['dev'].util:.2f}% rigid {base_stats['dev'].rigid:.1f}%->"
+--- a/backend/solver_v2/rsi/distiller.py
++++ b/backend/solver_v2/rsi/distiller.py
+@@ -184,25 +184,28 @@
+                       for sname, lim in suite_limits}
+             worker_errors: List[str] = []
+             with ParallelEvaluator(registry=self.registry, max_steps=max_steps, seed=42) as evaluator:
+-                rec_base, suites_base["dev"] = evaluator.evaluate_suite(
+-                    parent, all_cases["dev"], max_steps=max_steps, budget_s=budget_s)
+-                rec_cand, suites_cand["dev"] = evaluator.evaluate_suite(
+-                    cand, all_cases["dev"], max_steps=max_steps, budget_s=budget_s)
++                # 父代与候选的 dev 题合并成一次批量派发（原先两轮串行，进程池只半载）
++                dev_batch = evaluator.evaluate_many(
++                    [(parent, all_cases["dev"]), (cand, all_cases["dev"])],
++                    max_steps=max_steps, budget_s=budget_s,
++                )
++                (rec_base, suites_base["dev"]), (rec_cand, suites_cand["dev"]) = dev_batch
+                 stats_base = {"dev": SuiteStats.from_records("dev", rec_base)}
+                 stats_cand = {"dev": SuiteStats.from_records("dev", rec_cand)}
+                 worker_errors = [str(r.get("error")) for r in (list(rec_base) + list(rec_cand)) if r.get("error")]
+                 if worker_errors:
+                     self._watch(f"{niche} 评测异常 {len(worker_errors)} 条: {worker_errors[0]}")
+                 pre_ok, pre_why = dev_gain_ok(stats_cand["dev"], stats_base["dev"])
+-                for sname in ("val", "frozen_v2"):
+-                    if not pre_ok:
+-                        break
+-                    rb, suites_base[sname] = evaluator.evaluate_suite(
+-                        parent, all_cases[sname], max_steps=max_steps, budget_s=budget_s)
+-                    rc, suites_cand[sname] = evaluator.evaluate_suite(
+-                        cand, all_cases[sname], max_steps=max_steps, budget_s=budget_s)
+-                    stats_base[sname] = SuiteStats.from_records(sname, rb)
+-                    stats_cand[sname] = SuiteStats.from_records(sname, rc)
++                if pre_ok:
++                    # val/frozen 的父代与候选四个套件一次派发
++                    gate_pairs = [(g, all_cases[s]) for s in ("val", "frozen_v2") for g in (parent, cand)]
++                    gate_batch = evaluator.evaluate_many(gate_pairs, max_steps=max_steps, budget_s=budget_s)
++                    for sname, (rb, suites_base[sname]), (rc, suites_cand[sname]) in (
++                        ("val", gate_batch[0], gate_batch[1]),
++                        ("frozen_v2", gate_batch[2], gate_batch[3]),
++                    ):
++                        stats_base[sname] = SuiteStats.from_records(sname, rb)
++                        stats_cand[sname] = SuiteStats.from_records(sname, rc)
+ 
+             for sname in ("val", "frozen_v2"):
+                 stats_base.setdefault(sname, stats_base["dev"])
+--- a/backend/solver_v2/rsi/evolver.py
++++ b/backend/solver_v2/rsi/evolver.py
+@@ -68,9 +68,12 @@
+     ) -> Dict[str, Any]:
+         """父代在三套件上的基线战力（统一门禁题集，保留逐题记录）。"""
+         out: Dict[str, Any] = {}
++        cases = gate_cases(niche, self.ledger)
+         with ParallelEvaluator(registry=self.registry, workers=workers, max_steps=max_steps) as ev:
+-            for sname, cases in gate_cases(niche, self.ledger).items():
+-                records, _fit = ev.evaluate_suite(parent, cases, max_steps=max_steps)
++            batch = ev.evaluate_many(
++                [(parent, cases[s]) for s in ("dev", "val", "frozen_v2")], max_steps=max_steps,
++            )
++            for sname, (records, _fit) in zip(("dev", "val", "frozen_v2"), batch):
+                 out[sname] = SuiteStats.from_records(sname, records)
+         return out
+ 
+--- a/backend/solver_v2/rsi/daemon.py
++++ b/backend/solver_v2/rsi/daemon.py
+@@ -62,9 +62,11 @@
+         *,
+         audit_every_cycles: int = 20,
+         min_free_disk_gb: float = 2.0,
+-        gp_workers: int = 3,
++        gp_workers: Optional[int] = None,
+     ) -> None:
+         self.config = config or OfflineConfig.from_env()
++        # GP 每个体一个独立沙盒子进程；并发默认 = 评测进程数（原写死 3）
++        gp_workers = gp_workers or int(os.environ.get("RSI_DAEMON_GP_WORKERS") or self.config.resolved_workers())
+         self.data_dir = Path(self.config.data_dir)
+         self.daemon_dir = self.data_dir / "daemon"
+         self.daemon_dir.mkdir(parents=True, exist_ok=True)
+--- a/scripts/aicivs-rsi.service
++++ b/scripts/aicivs-rsi.service
+@@ -19,10 +19,12 @@
+ Environment=RSI_OFFLINE_MAX_STEPS=6000
+ # 评测步数下限（历史写死 48000 太贵；20000 步已能收敛到同一方案）
+ Environment=RSI_EVAL_STEP_FLOOR=20000
+-# 单周期规模（越小周期越快、样本越密）
++# 单周期规模：CMA-ES 8 个体 × 4 道 dev 题 = 32 个任务，正好铺满 10 个评测进程；
++# GP 6 个体各起一个沙盒子进程并发执行（原 4/2 时大部分时间只有 2~4 核在跑）
+ Environment=RSI_DAEMON_MINE_COUNT=1
+-Environment=RSI_DAEMON_CMAES_POP=4
+-Environment=RSI_DAEMON_GP_POP=2
++Environment=RSI_DAEMON_CMAES_POP=8
++Environment=RSI_DAEMON_GP_POP=6
++Environment=RSI_DAEMON_GP_WORKERS=10
+ # 批量训练：每 5 个周期用累积样本训一次（回放 20 个周期、batch 256、20 epoch）
+ Environment=RSI_TRAIN_EVERY_N_CYCLES=1
+ Environment=RSI_TRAIN_REPLAY_GENERATIONS=20
+@@ -30,7 +32,7 @@
+ Environment=RSI_TRAIN_EPOCHS=20
+ Environment=RSI_TRAIN_PATIENCE=4
+ Environment=RSI_DAEMON_SELFPLAY_CASES=2
+-ExecStart=__HOME__/aicivs/.venv/bin/python __HOME__/aicivs/scripts/rsi_offline_cli.py daemon start --cycles 0 --sleep 20
++ExecStart=__HOME__/aicivs/.venv/bin/python __HOME__/aicivs/scripts/rsi_offline_cli.py daemon start --cycles 0 --sleep 5
+ Restart=always
+ RestartSec=20
+ Nice=10
+--- a/backend/solver_v2/rsi/offline_config.py
++++ b/backend/solver_v2/rsi/offline_config.py
+@@ -72,8 +72,8 @@
+                 return default
+         return {
+             "mine_count": _get("RSI_DAEMON_MINE_COUNT", 1),
+-            "cmaes_population": _get("RSI_DAEMON_CMAES_POP", 4),
+-            "gp_population": _get("RSI_DAEMON_GP_POP", 2),
++            "cmaes_population": _get("RSI_DAEMON_CMAES_POP", 8),
++            "gp_population": _get("RSI_DAEMON_GP_POP", 6),
+         }
+ 
+     def resolved_workers(self) -> int:

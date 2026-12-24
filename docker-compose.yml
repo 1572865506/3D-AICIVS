@@ -12,13 +12,19 @@ services:
     ports:
       - "${AICIVS_PORT:-8080}:8080"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       AICIVS_HOST: "0.0.0.0"
       AICIVS_SAAS_DB: "/app/data/saas.db"
       AICIVS_PROGRESSIVE_EXPERIMENT: "${AICIVS_PROGRESSIVE_EXPERIMENT:-1}"
+      AICIVS_SAAS_MODE: "${AICIVS_SAAS_MODE:-0}"
+      AICIVS_SOLVE_WORKERS: "${AICIVS_SOLVE_WORKERS:-2}"
+      AICIVS_ACCEL: "${AICIVS_ACCEL:-auto}"
+      AICIVS_ROUTING_MODE: "${AICIVS_ROUTING_MODE:-global}"
     volumes:
       - ./data:/app/data
+      - ./logs:/app/logs
     healthcheck:
       test:
         [

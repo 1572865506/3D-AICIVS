@@ -1,0 +1,58 @@
+{
+  "cases": 180,
+  "volume_ratio": {
+    "min": 0.346,
+    "p50": 0.882,
+    "max": 1.806
+  },
+  "density_kg_m3": {
+    "min": 160.49,
+    "p50": 248.57,
+    "max": 1271.04
+  },
+  "elastic_ratio": {
+    "min": 0.0,
+    "p50": 0.229,
+    "max": 0.8
+  },
+  "sku_count": {
+    "min": 2.0,
+    "p50": 20.0,
+    "max": 85.0
+  },
+  "ub_util_pct": {
+    "min": 33.915,
+    "p50": 87.486,
+    "max": 100.0
+  },
+  "payload_ratio": {
+    "min": 0.212,
+    "p50": 0.64,
+    "max": 1.666
+  },
+  "binding": {
+    "volume": 145,
+    "floor": 18,
+    "weight": 17
+  },
+  "niches_natural": {
+    "fragile_top_cap": 84,
+    "high_hetero_mixed": 49,
+    "multistop_lifo": 13,
+    "door_thin_seal": 18,
+    "general_standard": 7,
+    "dense_thin_panel": 9
+  },
+  "profiles": {
+    "home_appliance": 14,
+    "consumer_goods": 35,
+    "industrial_equipment": 24,
+    "building_materials": 26,
+    "retail_replenishment": 9,
+    "glass_panel": 21,
+    "furniture_flatpack": 21,
+    "ecommerce_parcels": 30
+  },
+  "hard_cases_ub_le_60": 44,
+  "weight_bound_cases": 17
+}

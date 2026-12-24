@@ -1,0 +1,209 @@
+/* overlays.css — 3D-AICIVS 统一浮层、抽屉、弹窗与 HUD 原语（严格使用 tokens.css 令牌与 var(--z-*)） */
+
+/* 1. 模态框 (.ui-modal-backdrop / .ui-modal) */
+.ui-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ui-space-4);
+  background: color-mix(in srgb, var(--ui-slate-900) 48%, transparent);
+}
+.ui-modal-backdrop.open { display: flex; }
+
+.ui-modal {
+  width: 100%;
+  max-width: 35rem;
+  max-height: 90vh;
+  padding: var(--ui-space-2);
+  background: var(--ui-modal-frame-bg);
+  backdrop-filter: var(--ui-blur-modal-frame);
+  -webkit-backdrop-filter: var(--ui-blur-modal-frame);
+  border: 1px solid var(--ui-modal-frame-border);
+  border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-shadow-modal-frame);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ui-text-primary);
+}
+.ui-modal--sm { max-width: 26.25rem; }
+.ui-modal--md { max-width: 35rem; }
+.ui-modal--lg { max-width: 47.5rem; }
+.ui-modal--xl { max-width: 61.25rem; }
+
+.ui-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-bottom: none;
+  background: transparent;
+}
+.ui-modal-title {
+  margin: 0;
+  font-size: var(--ui-text-xl);
+  font-weight: var(--ui-weight-semibold);
+  line-height: var(--ui-leading-tight);
+  color: var(--ui-text-primary);
+}
+.ui-modal-body {
+  padding: var(--ui-space-5) var(--ui-space-6);
+  overflow-y: auto;
+  flex: 1 1 auto;
+  background: var(--ui-modal-content-bg);
+  border: 1px solid var(--ui-modal-content-border);
+  border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-card);
+  font-size: var(--ui-text-md);
+  line-height: var(--ui-leading-normal);
+}
+.ui-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-top: none;
+  background: transparent;
+}
+
+/* 2. 抽屉与侧边浮动面板 (.ui-drawer / .ui-panel) */
+.ui-drawer,
+.ui-panel {
+  background: var(--ui-bg-glass-strong);
+  backdrop-filter: var(--ui-blur-glass);
+  -webkit-backdrop-filter: var(--ui-blur-glass);
+  border: 1px solid var(--ui-border-glass);
+  border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-shadow-card);
+  color: var(--ui-text-primary);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ui-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  background: var(--ui-bg-glass-head);
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+.ui-panel-body { padding: var(--ui-space-3) var(--ui-space-4); overflow-y: auto; }
+
+/* 3. 下拉菜单 (.ui-dropdown / .ui-menu) */
+.ui-dropdown { position: relative; display: inline-flex; align-items: center; }
+.ui-menu {
+  position: absolute;
+  top: calc(100% + var(--ui-space-1));
+  right: 0;
+  min-width: 11.25rem;
+  padding: var(--ui-space-1);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-glass-strong);
+  backdrop-filter: var(--ui-blur-glass);
+  -webkit-backdrop-filter: var(--ui-blur-glass);
+  border: 1px solid var(--ui-border-glass);
+  box-shadow: var(--ui-shadow-popover);
+  z-index: var(--z-popover);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+.ui-menu.open { display: flex; }
+.ui-menu-item {
+  width: 100%;
+  height: var(--ui-h-sm);
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: 0 var(--ui-pad-x-sm);
+  border: none;
+  border-radius: var(--ui-radius-control);
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: var(--ui-text-sm);
+  font-weight: var(--ui-weight-semibold);
+  line-height: var(--ui-leading-tight);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--ui-duration-fast) var(--ui-ease),
+              color var(--ui-duration-fast) var(--ui-ease);
+}
+.ui-menu-item:hover:not(:disabled) { background: var(--ui-accent-subtle); color: var(--ui-accent-hover); }
+.ui-menu-item:disabled,
+.ui-menu-item.is-disabled { opacity: 0.5; cursor: not-allowed; color: var(--ui-text-muted); }
+
+/* 4. 深黑高对比磨砂毛玻璃 HUD 浮层（胶囊、横幅、Toast、Tooltip） */
+.ui-capsule,
+.ui-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-hud-bg);
+  backdrop-filter: var(--ui-blur-hud);
+  -webkit-backdrop-filter: var(--ui-blur-hud);
+  color: var(--ui-hud-text);
+  border: 1px solid var(--ui-hud-border);
+  box-shadow: var(--ui-shadow-hud);
+  font-size: var(--ui-text-sm);
+  font-weight: var(--ui-weight-semibold);
+  line-height: var(--ui-leading-tight);
+  z-index: var(--z-popover);
+}
+
+.ui-tooltip {
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-hud-bg);
+  backdrop-filter: var(--ui-blur-hud);
+  -webkit-backdrop-filter: var(--ui-blur-hud);
+  color: var(--ui-hud-text);
+  border: 1px solid var(--ui-hud-border);
+  box-shadow: var(--ui-shadow-hud);
+  font-size: var(--ui-text-xs);
+  line-height: var(--ui-leading-tight);
+  z-index: var(--z-tooltip);
+  pointer-events: none;
+}
+
+.ui-toast-stack {
+  position: fixed;
+  top: var(--ui-space-4);
+  right: var(--ui-space-4);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  max-width: 21rem;
+  pointer-events: none;
+}
+.ui-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-hud-bg);
+  backdrop-filter: var(--ui-blur-hud);
+  -webkit-backdrop-filter: var(--ui-blur-hud);
+  color: var(--ui-hud-text);
+  border: 1px solid var(--ui-hud-border);
+  border-left: var(--ui-space-1) solid var(--ui-hud-accent);
+  box-shadow: var(--ui-shadow-hud);
+  font-size: var(--ui-text-sm);
+  line-height: var(--ui-leading-normal);
+}
+.ui-toast--success { border-left-color: var(--ui-success); }
+.ui-toast--warning { border-left-color: var(--ui-warning); }
+.ui-toast--danger { border-left-color: var(--ui-danger); }
+.ui-toast--info { border-left-color: var(--ui-hud-accent); }

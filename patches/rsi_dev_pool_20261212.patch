@@ -1,0 +1,154 @@
+--- a/backend/solver_v2/rsi/genome.py
++++ b/backend/solver_v2/rsi/genome.py
+@@ -14,6 +14,7 @@
+ - backend/solver_v2/rsi/archive.py、tuner.py、evolver.py、facade.py、curriculum.py
+ """
+ from dataclasses import asdict, dataclass, field
++import os
+ from typing import Any, Dict, Optional, Tuple
+ 
+ from backend.solver_v2.engine.objective import ObjectiveWeights
+@@ -62,17 +63,35 @@
+ }
+ 
+ 
++# 场景判定门槛（改为「主导占比」而非「出现即算」）。
++#
++# 为什么改：旧门槛下 top_cap≥0.10 / floor_only≥0.08 / 有封门件 三者任一即判
++# fragile_top_cap，在客户视角货单池上 **47% 的货单都落进这一个桶**，MAP-Elites 的
++# 分档随之失真（精英管理的算力压在错误分类上）。新门槛要求该特征在货单中占主导，
++# 才认为属于对应特种场景。
++# 全部支持环境变量覆盖，生产环境可一行回滚到旧口径。
++NICHE_THRESHOLDS = {
++    "door_thin_ratio": float(os.environ.get("RSI_NICHE_DOOR_THIN", "0.20")),
++    "fragile_top_cap": float(os.environ.get("RSI_NICHE_FRAGILE", "0.30")),
++    "fragile_floor_only": float(os.environ.get("RSI_NICHE_FLOOR_ONLY", "0.30")),
++    "dense_thin_ratio": float(os.environ.get("RSI_NICHE_DENSE_THIN", "0.45")),
++    "hetero_sku_count": int(os.environ.get("RSI_NICHE_HETERO_SKU", "15")),
++}
++
++
+ def classify_manifest_niche(features: ManifestFeatures) -> str:
+-    """根据货单统计特征，确定性映射到 6 大特种兵场景之一。"""
++    """根据货单统计特征，确定性映射到 6 大特种兵场景之一（门槛见 NICHE_THRESHOLDS）。"""
++    t = NICHE_THRESHOLDS
+     if features.has_multistop:
+         return "multistop_lifo"
+-    if features.has_door_seal and features.thin_item_ratio >= 0.12:
++    if features.has_door_seal and features.thin_item_ratio >= t["door_thin_ratio"]:
+         return "door_thin_seal"
+-    if features.top_cap_ratio >= 0.10 or features.floor_only_ratio >= 0.08 or features.has_door_seal:
++    if (features.top_cap_ratio >= t["fragile_top_cap"]
++            or features.floor_only_ratio >= t["fragile_floor_only"]):
+         return "fragile_top_cap"
+-    if features.thin_item_ratio >= 0.30:
++    if features.thin_item_ratio >= t["dense_thin_ratio"]:
+         return "dense_thin_panel"
+-    if features.sku_count >= 15:
++    if features.sku_count >= t["hetero_sku_count"]:
+         return "high_hetero_mixed"
+     return "general_standard"
+ 
+--- a/backend/solver_v2/rsi/gates.py
++++ b/backend/solver_v2/rsi/gates.py
+@@ -22,7 +22,16 @@
+ from backend.solver_v2.rsi.constitution import FitnessScore, compute_suite_fitness
+ 
+ # 唯一题集配置：所有门禁路径都必须用这一份（P1）
+-GATE_SUITE_LIMITS: Tuple[Tuple[str, int], ...] = (("dev", 4), ("val", 3), ("frozen_v2", 6))
++# dev 从 4 道扩到 40 道（客户视角虚拟货单池），这是压掉"一半训练增益是过拟合"的根因修复；
++# val / frozen_v2 保持冻结套件，盲测口径不变。
++# 沙盒路径（GP 种群筛选、代码晋升）是**单进程串行**跑题，40 道会把单次评测拖到十分钟级，
++# 因此单独给 SANDBOX_DEV_LIMIT，只用于"能不能进决赛"的初筛。
++GATE_SUITE_LIMITS: Tuple[Tuple[str, int], ...] = (
++    ("dev", int(os.environ.get("RSI_DEV_LIMIT") or 40)),
++    ("val", 3),
++    ("frozen_v2", 6),
++)
++SANDBOX_DEV_LIMIT = int(os.environ.get("RSI_SANDBOX_DEV_LIMIT") or 12)
+ 
+ # 容忍度：宪法层要求不得放宽，这里只做命名统一
+ GATE_VAL_TOLERANCE = 0.15
+--- a/backend/solver_v2/rsi/curriculum.py
++++ b/backend/solver_v2/rsi/curriculum.py
+@@ -193,7 +193,16 @@
+     limit: int = 4,
+     ledger: Optional[RSILedger] = None,
+ ) -> List[Dict[str, Any]]:
+-    """按场景收集评测用例：先过滤套件原题，不足时附带错题本与确定性补题。"""
++    """按场景收集评测用例。
++
++    dev 优先级（题库窄是过拟合根因，这里换成客户视角虚拟货单为主体）：
++    1. 手工套件原题（少，保留作回归锚点）
++    2. **客户视角虚拟货单池**（主力，来自 virtual_orders/train.jsonl）
++    3. 错题本（对抗挖出的难例）
++    4. 确定性合成补题（兜底，保证至少 2 道）
++
++    注意：虚拟池只用于 dev；val / frozen_v2 仍用冻结套件，保持盲测口径不变。
++    """
+     path = SUITE_PATHS[suite_name]
+     raw_cases = list(json.loads(path.read_text(encoding="utf-8")).get("cases", []))
+     matched: List[Dict[str, Any]] = []
+@@ -204,6 +213,16 @@
+             break
+ 
+     if suite_name == "dev" and ledger is not None and len(matched) < limit:
++        data_dir = Path(getattr(ledger, "db_path", "")).parent
++        try:
++            from backend.solver_v2.rsi.virtual_pool import bin_by_niche, read_pool
++
++            pool_bins = bin_by_niche(read_pool(data_dir, "train"))
++            matched.extend(pool_bins.get(niche, [])[: limit - len(matched)])
++        except Exception:
++            pass
++
++    if suite_name == "dev" and ledger is not None and len(matched) < limit:
+         for hc in ledger.list_hard_cases(niche=niche, limit=limit - len(matched)):
+             c_data = hc.get("case_data")
+             if c_data:
+--- a/backend/solver_v2/rsi/sandbox_worker.py
++++ b/backend/solver_v2/rsi/sandbox_worker.py
+@@ -53,7 +53,9 @@
+     suite_results = {}
+     suite_records = {}
+     from backend.solver_v2.rsi.gates import GATE_SUITE_LIMITS
++    # 调用方可覆盖题数上限：GP 初筛只跑少量 dev，避免单进程串行评测被拖到十分钟级
+     _limits = dict(GATE_SUITE_LIMITS)
++    _limits.update({str(k): int(v) for k, v in (payload.get("limits") or {}).items()})
+     for sname in suite_names:
+         limit = int(_limits.get(sname, 3))
+         cases = load_cases_for_niche(sname, niche, limit=limit, ledger=ledger if sname == "dev" else None)
+--- a/backend/solver_v2/rsi/evolver.py
++++ b/backend/solver_v2/rsi/evolver.py
+@@ -92,6 +92,7 @@
+         max_steps: int,
+         timeout_s: float = 90.0,
+         suites: Optional[tuple] = ("dev", "val", "frozen_v2"),
++        limits: Optional[Dict[str, int]] = None,
+     ) -> Dict[str, Any]:
+         """在独立子进程里评测候选算子。
+ 
+@@ -110,6 +111,7 @@
+             "source_code": source_code,
+             "genome": parent.to_dict(),
+             "suites": list(suites),
++            "limits": dict(limits or {}),
+             "max_steps": max_steps,
+             "data_dir": str(self.registry.data_dir),
+         }
+--- a/backend/solver_v2/rsi/gp_evolver.py
++++ b/backend/solver_v2/rsi/gp_evolver.py
+@@ -100,9 +100,13 @@
+         ok, reasons = verify_operator_ast(source, entry)
+         if not ok:
+             return {"score": float("-inf"), "dev": None, "reject": "AST_REJECT:" + ";".join(reasons)}
++        from backend.solver_v2.rsi.gates import SANDBOX_DEV_LIMIT
++
+         sb = self.evolver._run_in_sandbox(  # noqa: SLF001 - 复用既有零信任沙盒链路
+             niche, kind, source, genome, max_steps=max_steps, timeout_s=timeout_s,
+             suites=("dev",),  # 种群筛选只看 dev；冠军晋升时才跑 val/frozen 三套件
++            # dev 池已扩到 40 道，沙盒是单进程串行跑题，初筛用小样本避免单次评测十分钟级
++            limits={"dev": SANDBOX_DEV_LIMIT},
+         )
+         if not sb.get("ok"):
+             return {"score": float("-inf"), "dev": None, "reject": str(sb.get("error") or "SANDBOX_FAIL")}

@@ -46,6 +46,15 @@ def has_rigid_door(cargo_skus: List[Any]) -> bool:
     return any(is_rigid_door(s) for s in cargo_skus)
 
 
+def has_any_door(cargo_skus: List[Any]) -> bool:
+    """是否存在明确指定门区（ZoneType.DOOR 或 DOOR_SEAL）的货物（含弹性封门件）。"""
+    return any(
+        getattr(sku, "target_zone", None) == ZoneType.DOOR
+        or PackingRole.DOOR_SEAL in tuple(getattr(sku, "packing_roles", ()) or ())
+        for sku in cargo_skus
+    )
+
+
 def has_thin_door(cargo_skus: List[Any]) -> bool:
     """刚性封门件中是否存在最薄边 ≤10cm 的薄板（开门倾覆高风险）。"""
     for sku in cargo_skus:
@@ -78,16 +87,17 @@ def build_product_options(
     # None = 产品安全默认；显式传入未知档位时与评分侧一致回退 BALANCED
     key = POLICY_SAFETY_FIRST if policy is None else get_policy(policy).key
     rigid_door = has_rigid_door(cargo_skus)
+    any_door = has_any_door(cargo_skus)
     thin_door = has_thin_door(cargo_skus)
 
     if key == POLICY_VOLUME_FIRST:
         confine = False
         step = 0.0
     elif key == POLICY_BALANCED:
-        confine = rigid_door
+        confine = any_door
         step = 0.0
     else:  # SAFETY_FIRST / 未知档位 → 产品安全默认
-        confine = rigid_door
+        confine = any_door
         step = DEFAULT_DOOR_STEP_M if (
             thin_door and payload.get("doorOpenStability", True)
         ) else 0.0

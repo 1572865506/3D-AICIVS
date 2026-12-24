@@ -41,6 +41,7 @@ from backend.solver_v2.engine.router import (
     extract_manifest_features,
     route_solver_config,
 )
+from backend.solver_v2.engine.step_budget import ExecutionBudget
 
 __all__ = [
     "Box3D",
@@ -69,4 +70,5 @@ __all__ = [
     "RoutePlan",
     "extract_manifest_features",
     "route_solver_config",
+    "ExecutionBudget",
 ]

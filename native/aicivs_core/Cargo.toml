@@ -1,0 +1,18 @@
+[package]
+name = "aicivs_core"
+version = "0.1.0"
+edition = "2021"
+description = "3D-AICIVS Rust acceleration core (EMS 6-face split + dominance pruning)"
+license = "MIT"
+
+[lib]
+name = "aicivs_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.21", features = ["extension-module"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

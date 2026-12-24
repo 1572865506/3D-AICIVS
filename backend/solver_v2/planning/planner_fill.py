@@ -29,11 +29,12 @@ from .constants import LAST_CONTAINER_PROBE_FILL, MAX_OPTIONS_PER_STEP, MIN_SOLV
 from .models import OBJECTIVE_MIN_CONTAINERS, ContainerOption, ContainerPlan, OrderPlanRequest
 
 
-def default_solver_factory(spec: Any) -> Any:
-    """延迟导入生产求解器，避免 planning 包 import 时拉起重型依赖。"""
-    from backend.solver_v2.solver.unified_solver import UnifiedSolver
+def default_solver_factory(spec: Any, algorithm_mode: Optional[str] = None) -> Any:
+    """复用统一引擎分发逻辑创建生产求解器（默认按 AICIVS_SOLVER_MODE='rsi'）。"""
+    from backend.api.solver_dispatch import create_solver_for_mode
 
-    return UnifiedSolver(spec)
+    solver, _ = create_solver_for_mode(spec, algorithm_mode=algorithm_mode, allow_proto=False)
+    return solver
 
 
 class FillMixin:
@@ -50,7 +51,7 @@ class FillMixin:
         deadline: float,
     ) -> Optional[ContainerPlan]:
         multi_stop = bool(request.multi_stop) and stop_count(cargo) > 1
-        target_fills = (0.78, 0.55) if multi_stop else (1.0,)
+        target_fills = (0.85, 0.76, 0.55) if multi_stop else (1.0,)
         for option in self._ordered_options(request, pool, remaining, by_id, containers):
             if self._clock() >= deadline:
                 return None
@@ -185,7 +186,11 @@ class FillMixin:
         budget = max(MIN_SOLVE_BUDGET_S, min(budget, remaining_time))
 
         factory = self._solver_factory or default_solver_factory
-        solver = factory(option.spec)
+        algo_mode = (request.solver_options or {}).get("algorithm_mode")
+        try:
+            solver = factory(option.spec, algorithm_mode=algo_mode) if algo_mode else factory(option.spec)
+        except TypeError:
+            solver = factory(option.spec)
         seed = int(request.random_seed) + int(index) * 1009
         try:
             return solver.solve(

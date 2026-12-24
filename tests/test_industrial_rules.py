@@ -344,3 +344,218 @@ class TestNoSkuIdHardcoding:
         assert sku_a.stacking_policy == sku_b.stacking_policy
         assert sku_a.target_zone == sku_b.target_zone == ZoneType.DOOR
         assert sku_a.packing_roles == sku_b.packing_roles
+
+
+class TestCommercialProfileAndRuleSafety:
+    """商业与工业级 CargoProfile 规则：易碎防重压与 M2/M3 工业参数往返一致性。"""
+
+    def test_fragile_cargo_profile_gets_heavy_above_protection(self):
+        protected, overridden, rated = InputAdapter.parse_cargo_list([
+            {
+                "sku": "FR-1",
+                "name": "Precision Module",
+                "w": 0.5, "d": 0.4, "h": 0.3, "weight": 6.0, "quantity": 10,
+                "cargoProfile": {
+                    "stackPolicy": {"source": "USER_DEFINED", "allowStackingOnTop": True},
+                    "handlingPolicy": {"source": "USER_DEFINED", "fragile": True},
+                },
+            },
+            {
+                "sku": "FR-2",
+                "name": "Precision Module",
+                "w": 0.5, "d": 0.4, "h": 0.3, "weight": 6.0, "quantity": 10,
+                "cargoProfile": {
+                    "stackPolicy": {
+                        "source": "USER_DEFINED",
+                        "allowStackingOnTop": True,
+                        "forbiddenAboveCategories": [],
+                    },
+                    "handlingPolicy": {"source": "USER_DEFINED", "fragile": True},
+                },
+            },
+            {
+                "sku": "FR-3",
+                "name": "Precision Module",
+                "w": 0.5, "d": 0.4, "h": 0.3, "weight": 6.0, "quantity": 10,
+                "cargoProfile": {
+                    "stackPolicy": {"source": "USER_DEFINED", "allowStackingOnTop": True},
+                    "compressionPolicy": {"source": "USER_DEFINED", "maxTopLoad": 200.0},
+                    "handlingPolicy": {"source": "USER_DEFINED", "fragile": True},
+                },
+            },
+        ])
+        assert CargoClass.HEAVY in protected.stacking_policy.forbidden_above_categories
+        assert overridden.stacking_policy.forbidden_above_categories == ()
+        assert rated.stacking_policy.max_bearing_kg == 200.0
+        assert rated.stacking_policy.forbidden_above_categories == ()
+
+    def test_cargo_profile_roundtrips_m2_m3_industrial_fields(self):
+        [sku] = InputAdapter.parse_cargo_list([{
+            "sku": "IND-01",
+            "name": "工业原料箱",
+            "w": 0.6, "d": 0.4, "h": 0.4, "weight": 22.0, "quantity": 12,
+            "cargoProfile": {
+                "geometryPolicy": {"source": "USER_DEFINED", "bulgeXyM": 0.008},
+                "placementPolicy": {"source": "USER_DEFINED", "kitGroupId": "KIT-9", "kitUnitQty": 2},
+                "handlingPolicy": {
+                    "source": "USER_DEFINED",
+                    "maxManualLiftZM": 1.2,
+                    "segregationTag": "chem",
+                    "incompatibleTags": ["food", "medic"],
+                    "minSeparationM": 0.15,
+                },
+            },
+        }])
+        prof = sku.cargo_profile
+        assert prof is not None
+        assert prof.geometry_policy.bulge_xy_m == pytest.approx(0.008)
+        assert prof.placement_policy.kit_group_id == "KIT-9"
+        assert prof.placement_policy.kit_unit_qty == 2
+        assert prof.handling_policy.max_manual_lift_z_m == pytest.approx(1.2)
+        assert prof.handling_policy.segregation_tag == "CHEM"
+        assert prof.handling_policy.incompatible_tags == ("FOOD", "MEDIC")
+        assert prof.handling_policy.min_separation_m == pytest.approx(0.15)
+
+    def test_v2_engine_enforces_user_fragile_bulge_and_kit_binding(self):
+        from backend.solver_v2.domain.models import BoxDim, ContainerSpec
+        from backend.solver_v2.engine.construct import solve_v2_construct
+
+        c = ContainerSpec(code="20GP", inner_dim=BoxDim(4.0, 2.0, 2.0), max_payload_kg=20000.0)
+
+        # 1) 用户手动标易碎 -> CargoClass.FRAGILE，且引擎禁止重货压在上方
+        skus_fragile = InputAdapter.parse_cargo_list([
+            {
+                "sku": "STD-FRAG", "name": "常规包装组件",
+                "w": 1.0, "d": 1.0, "h": 0.5, "weight": 8.0, "quantity": 4,
+                "cargoProfile": {
+                    "stackPolicy": {"source": "USER_DEFINED", "allowStackingOnTop": True},
+                    "handlingPolicy": {"source": "USER_DEFINED", "fragile": True},
+                },
+            },
+            {
+                "sku": "HVY-TOP", "name": "五金重箱",
+                "w": 1.0, "d": 1.0, "h": 0.5, "weight": 30.0, "quantity": 4,
+            },
+        ])
+        assert skus_fragile[0].cargo_class == CargoClass.FRAGILE
+        pls_f = solve_v2_construct(c, skus_fragile, budget_s=1.0, seed=42)
+        for up in pls_f:
+            if up.sku_id != "HVY-TOP":
+                continue
+            for lo in pls_f:
+                if lo.sku_id != "STD-FRAG":
+                    continue
+                if abs(up.min_z - lo.max_z) <= 1e-3:
+                    ox = min(up.max_x, lo.max_x) - max(up.min_x, lo.min_x)
+                    oy = min(up.max_y, lo.max_y) - max(up.min_y, lo.min_y)
+                    assert ox <= 1e-4 or oy <= 1e-4
+
+        # 2) M2 纸箱鼓包裕量 bulgeXyM=0.04m -> 同层邻箱水平间隙 >= 0.04m
+        skus_bulge = InputAdapter.parse_cargo_list([
+            {
+                "sku": "BULGE-1", "name": "纸箱",
+                "w": 0.6, "d": 0.6, "h": 0.5, "weight": 5.0, "quantity": 4,
+                "bulgeXyM": 0.04,
+            },
+        ])
+        pls_b = solve_v2_construct(c, skus_bulge, budget_s=0.8, seed=7)
+        assert len(pls_b) == 4
+        for i in range(len(pls_b)):
+            for j in range(i + 1, len(pls_b)):
+                a, b = pls_b[i], pls_b[j]
+                if min(a.max_z, b.max_z) - max(a.min_z, b.min_z) > 1e-3:
+                    gx = max(0.0, a.min_x - b.max_x, b.min_x - a.max_x)
+                    gy = max(0.0, a.min_y - b.max_y, b.min_y - a.max_y)
+                    assert max(gx, gy) >= 0.04 - 1e-4
+
+        # 3) M3 齐套绑定 -> SKU-A (qty=5, kitUnitQty=2) 与 SKU-B (qty=1, kitUnitQty=1) 只能成套 2:1
+        skus_kit = InputAdapter.parse_cargo_list([
+            {
+                "sku": "KIT-A", "name": "桌板",
+                "w": 0.5, "d": 0.4, "h": 0.3, "weight": 5.0, "quantity": 5,
+                "kitGroupId": "SET-1", "kitUnitQty": 2,
+            },
+            {
+                "sku": "KIT-B", "name": "支架",
+                "w": 0.5, "d": 0.4, "h": 0.3, "weight": 4.0, "quantity": 1,
+                "kitGroupId": "SET-1", "kitUnitQty": 1,
+            },
+        ])
+        pls_k = solve_v2_construct(c, skus_kit, budget_s=0.8, seed=11)
+        cnt_a = sum(1 for p in pls_k if p.sku_id == "KIT-A")
+        cnt_b = sum(1 for p in pls_k if p.sku_id == "KIT-B")
+        assert cnt_a == 2 and cnt_b == 1
+
+    def test_wall_section_advances_to_door_zone_and_protects_bare_panel_name(self):
+        from backend.solver_v2.domain.models import BoxDim, ContainerSpec
+        from backend.solver_v2.engine.wall_section import build_wall_section_candidates
+
+        skus = InputAdapter.parse_cargo_list([
+            {
+                "sku": f"MAIN-{i:02d}", "name": "21.5寸K5-F-屏+屏线",
+                "w": 0.56, "d": 0.28, "h": 0.36, "weight": 15.0, "quantity": 18,
+            }
+            for i in range(28)
+        ] + [
+            {
+                "sku": "DOOR-END", "name": "21.5寸液晶屏",
+                "w": 0.56, "d": 0.28, "h": 0.36, "weight": 12.0, "quantity": 10,
+                "requirement": "最后装",
+            }
+        ])
+        assert skus[0].orientation_policy.allow_flat is False
+        c = ContainerSpec(code="40HQ", inner_dim=BoxDim(12.032, 2.352, 2.698), max_payload_kg=26500.0)
+        sku_map = {s.sku_id: s for s in skus}
+        init_rem = {s.sku_id: s.quantity.required for s in skus}
+        cands = build_wall_section_candidates(c, sku_map, init_rem, door_seal_confine=True)
+        assert any(st.placed_counts.get("DOOR-END", 0) > 0 for st in cands)
+
+    def test_unitized_pallet_and_heavy_cargo_stay_upright_without_modal_save(self):
+        """托盘/重货整装件未弹窗显式保存时，同样默认立放不侧卧。"""
+        skus = InputAdapter.parse_cargo_list([
+            {
+                "sku": "EUR-PLT", "name": "欧标托盘货物 (1.2×0.8m)",
+                "w": 1.20, "d": 0.80, "h": 1.30, "weight": 420.0, "quantity": 44, "requirement": "随意放置",
+            },
+            {
+                "sku": "HEAVY-45", "name": "常规重箱",
+                "w": 0.60, "d": 0.40, "h": 0.50, "weight": 45.0, "quantity": 10, "requirement": "随意放置",
+            },
+        ])
+        for s in skus:
+            assert s.orientation_policy.allow_upright is True
+            assert s.orientation_policy.allow_flat is False
+            assert s.orientation_policy.allow_side is False
+        # 托盘不该被误标为 FRAGILE（依然是 HEAVY）
+        assert skus[0].cargo_class == CargoClass.HEAVY
+
+    def test_cargo_profile_preserves_allow_flat_and_glass_bearing_parity(self):
+        """CargoProfile 路径不丢失 allowFlat/allowSide，且玻璃品保持一致默认承重上限。"""
+        skus = InputAdapter.parse_cargo_list([
+            {
+                "sku": "FLAT-PROF", "name": "常规箱", "w": 0.5, "d": 0.3, "h": 0.4,
+                "weight": 5.0, "quantity": 5,
+                "cargoProfile": {
+                    "orientationPolicy": {
+                        "source": "USER_DEFINED", "allowUpright": True, "allowFlat": True, "allowSide": False,
+                        "rules": [
+                            {"orientation": "UPRIGHT", "allowedRegions": ["MAIN_BODY"], "condition": "ALWAYS"},
+                            {"orientation": "FLAT", "allowedRegions": ["MAIN_BODY"], "condition": "UPRIGHT_DOES_NOT_FIT"},
+                        ],
+                    },
+                    "stackPolicy": {"source": "USER_DEFINED", "allowStackingOnTop": True, "stackOnSelf": True},
+                },
+            },
+            {
+                "sku": "GLASS-PROF", "name": "19寸液晶屏玻璃", "w": 0.49, "d": 0.28, "h": 0.35,
+                "weight": 15.5, "quantity": 10,
+                "cargoProfile": {
+                    "orientationPolicy": {"source": "USER_DEFINED", "allowUpright": True, "allowFlat": False, "allowSide": False,
+                                          "rules": [{"orientation": "UPRIGHT", "allowedRegions": ["MAIN_BODY"], "condition": "ALWAYS"}]},
+                    "stackPolicy": {"source": "USER_DEFINED", "allowStackingOnTop": True, "stackOnSelf": True, "forbiddenAboveCategories": ["HEAVY"]},
+                    "handlingPolicy": {"source": "USER_DEFINED", "keepUpright": True, "fragile": True},
+                },
+            },
+        ])
+        assert skus[0].orientation_policy.allow_flat is True
+        assert skus[1].stacking_policy.max_bearing_kg == pytest.approx(31.0)

@@ -1,0 +1,6 @@
+# PC 练功房训练端依赖（生产 Mac 端严禁安装，生产只用 backend/ 的 NumPy 推理）
+# CUDA 12.1 版本：pip install -r training/requirements-train.txt
+torch>=2.1
+numpy>=1.26
+# 可选：官方 CMA-ES 实现（未安装时使用 backend/solver_v2/rsi/cmaes.py 纯 NumPy 版）
+# cma>=3.3

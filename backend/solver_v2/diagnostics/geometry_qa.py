@@ -262,6 +262,9 @@ def compute_geometry_qa(
     enclosed_vol = 0.0
     open_vol = 0.0
     top_list = []
+    clusters_map: Dict[str, Dict[str, Any]] = {}
+    sol_direct_v = sol_nbr_v = unsol_locked_v = unsol_phys_v = 0.0
+    sol_cnt = direct_cnt = nbr_cnt = locked_cnt = 0
     for c in cavs:
         bx0, by0, bz0, bx1, by1, bz1 = c["box"]
         touches_door = bx1 >= container.Lx - 0.05
@@ -271,6 +274,27 @@ def compute_geometry_qa(
             open_vol += vol
         else:
             enclosed_vol += vol
+        cat = c.get("exclusion_category") or "UNCLASSIFIED"
+        is_sol = bool(c["solvable"]) if "solvable" in c else (cat == "STRATEGY_ABANDONED")
+        st_lbl = c.get("solvability_status") or ("SOLVABLE_DIRECT" if is_sol else ("UNSOLVABLE_CONSTRAINT_LOCKED" if cat == "CONSTRAINT_EXCLUDED" else "UNSOLVABLE_GEOMETRY_IRREDUCIBLE"))
+        if is_sol:
+            sol_cnt += 1
+            if st_lbl == "SOLVABLE_NEIGHBORHOOD":
+                nbr_cnt += 1; sol_nbr_v += vol
+            else:
+                direct_cnt += 1; sol_direct_v += vol
+        elif st_lbl == "UNSOLVABLE_CONSTRAINT_LOCKED":
+            locked_cnt += 1; unsol_locked_v += vol
+        else:
+            unsol_phys_v += vol
+        cid = c.get("cluster_id")
+        if cid and cid not in clusters_map:
+            clusters_map[cid] = {
+                "cluster_id": cid,
+                "fragment_count": int(c.get("cluster_count") or 1),
+                "total_volume_m3": float(c.get("cluster_volume_m3") or vol),
+                "hint": c.get("fix_hint"),
+            }
         top_list.append({
             "box": list(c["box"]),
             "volume_m3": round(vol, 3),
@@ -278,8 +302,17 @@ def compute_geometry_qa(
             "category": c.get("exclusion_category"),
             "constraint": c.get("excluded_by_constraint"),
             "open": bool(touches_door or touches_roof),
+            "solvable": is_sol,
+            "solvability_status": st_lbl,
+            "lock_reason": c.get("lock_reason") or c.get("excluded_by_constraint"),
+            "zone_label": c.get("zone_label"),
+            "eligible_skus": list(c.get("eligible_skus") or []),
+            "fix_hint": c.get("fix_hint"),
+            "cluster_id": cid,
+            "cluster_count": c.get("cluster_count"),
+            "cluster_volume_m3": c.get("cluster_volume_m3"),
         })
-    top_list.sort(key=lambda c: -c["volume_m3"])
+    top_list.sort(key=lambda c: (0 if c.get("solvable") else 1, -c["volume_m3"]))
     category_volume: Dict[str, float] = {}
     for c in top_list:
         cat = c.get("category") or "UNCLASSIFIED"
@@ -287,6 +320,7 @@ def compute_geometry_qa(
     if aggregated_vol > 0:
         category_volume["PHYSICALLY_UNAVAILABLE"] = round(
             category_volume.get("PHYSICALLY_UNAVAILABLE", 0.0) + aggregated_vol, 3)
+        unsol_phys_v += aggregated_vol
     cavities = {
         "count": len(cavs),
         "total_volume_m3": round(enclosed_vol + open_vol + aggregated_vol, 3),
@@ -300,6 +334,18 @@ def compute_geometry_qa(
         "hidden_void_pct_of_bbox": round(100.0 * hidden_vol / bbox_vol, 2),
         "skyline_void_volume_m3": round(skyline_vol, 3),
         "skyline_void_pct_of_bbox": round(100.0 * skyline_vol / bbox_vol, 2),
+        "solvability_summary": {
+            "solvable_count": sol_cnt,
+            "solvable_volume_m3": round(sol_direct_v + sol_nbr_v, 3),
+            "direct_solvable_count": direct_cnt,
+            "direct_solvable_volume_m3": round(sol_direct_v, 3),
+            "neighborhood_solvable_count": nbr_cnt,
+            "neighborhood_solvable_volume_m3": round(sol_nbr_v, 3),
+            "locked_count": locked_cnt,
+            "locked_volume_m3": round(unsol_locked_v, 3),
+            "unsolvable_volume_m3": round(unsol_locked_v + unsol_phys_v, 3),
+        },
+        "fragment_clusters": sorted(clusters_map.values(), key=lambda cl: -cl["total_volume_m3"]),
         "top": top_list[:TOP_CAVITY_LIMIT],
     }
 

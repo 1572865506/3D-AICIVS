@@ -361,6 +361,19 @@ class AdminStore(SaaSStore):
             self._conn.commit()
             return int(cur.rowcount or 0)
 
+    def record_admin_action(
+        self,
+        actor_id: str,
+        action: str,
+        target_type: str,
+        target_id: str = "",
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """线程安全记录外部业务扩展模块（如 RSI 进化舱）的管理员操作审计日志。"""
+        with self._lock:
+            self._audit(actor_id, action, target_type, target_id, detail)
+            self._conn.commit()
+
     def revoke_share_link(self, actor_id: str, token: str) -> int:
         """用途: 吊销 3D 分享链接，返回删除条数（写审计）。"""
         with self._lock:

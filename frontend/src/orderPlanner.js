@@ -61,8 +61,8 @@
   function syncButton() {
     const button = document.getElementById('btn-order-planning');
     if (!button) return;
-    const label = button.querySelector('span');
-    if (label) label.textContent = ui() ? ui().t('button') : '🚢 多柜';
+    const label = button.querySelector('.op-trigger-label') || button.querySelector('span:last-child');
+    if (label) label.textContent = ui() ? ui().t('button') : '多柜规划';
     if (ui()) button.title = ui().t('title');
   }
 
@@ -74,21 +74,14 @@
     const button = document.createElement('button');
     button.id = 'btn-order-planning';
     button.type = 'button';
-    button.className = 'btn-action-pill secondary';
-    button.style.borderColor = '#0d9488';
-    button.style.color = '#0f766e';
-    button.style.fontWeight = '700';
-    button.style.flexShrink = '0';
-    button.style.minWidth = '58px';
-    button.style.whiteSpace = 'nowrap';
-    button.style.fontSize = '11px';
-    button.style.padding = '8px 10px';
+    button.className = 'ui-btn ui-btn--secondary ui-btn--lg';
     button.title = '订单级多柜规划';
-    button.innerHTML = '<span></span>';
+    button.innerHTML = '<span data-ui-icon="layers"></span><span class="op-trigger-label"></span>';
     button.addEventListener('click', open);
     const anchor = slot ? null : document.getElementById('btn-toggle-left');
     if (anchor && anchor.parentNode === actions) actions.insertBefore(button, anchor);
     else actions.appendChild(button);
+    if (root.UIIcons && typeof root.UIIcons.hydrate === 'function') root.UIIcons.hydrate(button);
     syncButton();
   }
 

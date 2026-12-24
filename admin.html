@@ -4,19 +4,28 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>3D-AICIVS 运营后台</title>
+  <title>3D-AICIVS 运营控制台</title>
+  <script src="/frontend/src/core/viewportScale.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/frontend/src/design/tokens.css" />
+  <link rel="stylesheet" href="/frontend/src/design/base.css" />
+  <link rel="stylesheet" href="/frontend/src/design/components.css" />
+  <link rel="stylesheet" href="/frontend/src/design/overlays.css" />
   <link rel="stylesheet" href="/frontend/src/admin/admin.css" />
+  <link rel="stylesheet" href="/frontend/src/admin/workbench.css" />
+  <link rel="stylesheet" href="/frontend/src/admin/northstar.css" />
+  <link rel="stylesheet" href="/frontend/src/admin/northstar-tables.css" />
+  <script src="/frontend/src/design/uiKit.js"></script>
 </head>
 <body>
   <!-- 登录 -->
   <div id="admin-login" class="login-shell">
     <div class="login-card">
       <div class="login-brand">
-        <div class="brand-logo">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
             <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
             <line x1="12" y1="22.08" x2="12" y2="12"></line>
@@ -24,7 +33,7 @@
         </div>
         <div class="brand-text">
           <strong>3D-AICIVS</strong>
-          <span class="brand-badge">运营后台</span>
+          <span class="brand-badge">运营控制台</span>
         </div>
       </div>
       <p class="login-sub">内部管理系统 · 仅限管理员账号登录</p>
@@ -40,6 +49,7 @@
         <div id="login-error" class="login-error" role="alert"></div>
         <button id="login-submit" class="btn btn-primary btn-block" type="submit">登录后台</button>
       </form>
+      <p class="login-foot">所有写操作都会记入审计日志</p>
     </div>
   </div>
 
@@ -47,7 +57,7 @@
   <div id="admin-app" class="app" hidden>
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-logo">
+        <div class="brand-logo" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
             <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
@@ -56,29 +66,69 @@
         </div>
         <div class="brand-text">
           <strong>3D-AICIVS</strong>
-          <span class="brand-badge">运营后台</span>
+          <span class="brand-badge">运营控制台</span>
         </div>
       </div>
-      <nav class="nav">
-        <button data-nav="overview" class="active">运营概览</button>
-        <button data-nav="users">用户管理</button>
-        <button data-nav="orders">订单管理</button>
-        <button data-nav="usage">用量统计</button>
-        <button data-nav="audit">审计日志</button>
-        <button data-nav="feedback">反馈数据</button>
+
+      <nav class="nav" aria-label="后台功能导航">
+        <div class="nav-group">
+          <div class="nav-group-title">概览</div>
+          <button type="button" data-nav="overview" class="nav-item active">
+            <span class="nav-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span class="nav-label">运营总览</span>
+          </button>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">商业化</div>
+          <button type="button" data-nav="users" class="nav-item">
+            <span class="nav-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span class="nav-label">用户管理</span>
+          </button>
+          <button type="button" data-nav="orders" class="nav-item">
+            <span class="nav-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></span><span class="nav-label">订单与收入</span>
+          </button>
+          <button type="button" data-nav="usage" class="nav-item">
+            <span class="nav-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg></span><span class="nav-label">用量与配额</span>
+          </button>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">质量与数据</div>
+          <button type="button" data-nav="feedback" class="nav-item">
+            <span class="nav-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="nav-label">反馈与标注</span>
+          </button>
+          <button type="button" data-nav="audit" class="nav-item">
+            <span class="nav-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span><span class="nav-label">审计日志</span>
+          </button>
+        </div>
+        <div class="nav-group">
+          <div class="nav-group-title">算法进化</div>
+          <button type="button" data-nav="rsi" class="nav-item">
+            <span class="nav-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span><span class="nav-label">进化舱 · 练功房</span>
+          </button>
+        </div>
       </nav>
-      <div class="sidebar-foot">仅限内部运营使用<br />所有写操作留审计记录</div>
+
+      <div class="sidebar-foot">
+        <span class="foot-dot"></span>
+        <span>内部系统 · 写操作留审计</span>
+      </div>
     </aside>
 
     <div class="main">
       <header class="topbar">
-        <h1 id="page-title">运营概览</h1>
+        <nav class="breadcrumb" aria-label="面包屑">
+          <span id="crumb-group" class="crumb-group">概览</span>
+          <span class="crumb-sep">/</span>
+          <h1 id="page-title" class="crumb-page">运营总览</h1>
+        </nav>
         <span class="spacer"></span>
-        <button id="btn-refresh" class="btn btn-sm btn-ghost">刷新</button>
-        <div id="who" class="who"></div>
-        <button id="btn-logout" class="btn btn-sm btn-ghost">退出</button>
+        <span id="rsi-live-stamp" class="live-stamp" hidden></span>
+        <div id="admin-scale-slot" class="scale-slot"></div>
+        <button id="btn-refresh" class="btn btn-sm btn-ghost" type="button">刷新</button>
+        <div class="account">
+          <div id="who" class="who"></div>
+          <button id="btn-logout" class="btn btn-sm btn-ghost" type="button">退出</button>
+        </div>
       </header>
-      <main id="view-root" class="content"></main>
+      <main id="view-root" class="content" role="main"></main>
     </div>
   </div>
 
@@ -87,6 +137,11 @@
 
   <script src="/frontend/src/admin/api.js"></script>
   <script src="/frontend/src/admin/views.js"></script>
+  <script src="/frontend/src/admin/rsiPerf.js"></script>
+  <script src="/frontend/src/admin/rsiMicroViz.js"></script>
+  <script src="/frontend/src/admin/rsiNorthStar.js"></script>
+  <script src="/frontend/src/admin/rsiWorkbench.js"></script>
+  <script src="/frontend/src/admin/rsiView.js"></script>
   <script src="/frontend/src/admin/app.js"></script>
 </body>
 </html>

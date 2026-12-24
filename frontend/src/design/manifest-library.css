@@ -1,0 +1,189 @@
+/* manifest-library.css — 货单列表（用户货单库）卡片样式
+ * 依赖：tokens.css 令牌。规格见 SPEC.md §3–§6（字号/控件高/圆角/阴影）。 */
+
+#workbench-manifest-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+#workbench-manifest-card .bento-card-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--ui-space-2) var(--ui-space-3) var(--ui-space-2);
+}
+
+/* 标题行：标题 + 计数 + 工具栏，强制单行，避免挤占列表高度 */
+#workbench-manifest-card .bento-card-head {
+  flex-wrap: nowrap;
+  gap: var(--ui-space-2);
+  min-height: var(--ui-h-lg);
+}
+
+#workbench-manifest-card .bento-card-title { flex: 0 0 auto; }
+
+.manifest-lib-count {
+  font-size: var(--ui-text-xs);
+  font-weight: var(--ui-weight-semibold);
+  color: var(--ui-accent-hover);
+  background: var(--ui-accent-subtle);
+  border: 1px solid var(--ui-accent-border);
+  border-radius: var(--ui-radius-pill);
+  padding: 0 var(--ui-space-2);
+  line-height: var(--ui-leading-tight);
+}
+
+/* 工具栏：名称输入 + 保存 + 刷新 */
+.manifest-lib-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-space-2);
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.manifest-lib-name {
+  flex: 1 1 auto;
+  min-width: 4rem;
+  max-width: 14rem;
+  height: var(--ui-h-sm);
+  padding: 0 var(--ui-space-2);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+  font-family: inherit;
+  font-size: var(--ui-text-xs);
+}
+
+.manifest-lib-name::placeholder { color: var(--ui-text-subtle); }
+.manifest-lib-name:focus { outline: none; border-color: var(--ui-accent); box-shadow: var(--ui-focus-ring); }
+
+.manifest-lib-hint {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-text-muted);
+}
+
+/* 列表：横向卡片流，纵向不撑高 */
+.manifest-lib-list {
+  display: flex;
+  align-items: stretch;
+  gap: var(--ui-space-2);
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: var(--ui-space-1);
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.ml-item {
+  flex: 0 0 15rem;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-1) var(--ui-space-2);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+  box-shadow: var(--ui-shadow-card);
+  transition: border-color var(--ui-duration-fast) var(--ui-ease),
+              box-shadow var(--ui-duration-fast) var(--ui-ease);
+}
+
+.ml-item:hover { border-color: var(--ui-accent-border); box-shadow: var(--ui-shadow-popover); }
+
+.ml-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+
+.ml-item-name {
+  font-size: var(--ui-text-sm);
+  font-weight: var(--ui-weight-semibold);
+  color: var(--ui-text-primary);
+  line-height: var(--ui-leading-tight);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-item-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-1); }
+
+.ml-meta-chip {
+  font-size: var(--ui-text-xs);
+  line-height: var(--ui-leading-tight);
+  padding: 1px var(--ui-space-2);
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-bg-muted);
+  color: var(--ui-text-muted);
+}
+
+.ml-meta-chip--type {
+  background: var(--ui-accent-subtle);
+  color: var(--ui-accent-hover);
+  font-weight: var(--ui-weight-semibold);
+}
+
+.ml-meta-time { font-size: var(--ui-text-xs); color: var(--ui-text-subtle); }
+
+.ml-item-actions { display: flex; align-items: center; gap: var(--ui-space-1); flex: 0 0 auto; }
+
+.ml-item-del { color: var(--ui-danger-text); }
+.ml-item-del:hover:not(:disabled) { background: var(--ui-danger-bg); color: var(--ui-danger-text); }
+
+/* 空态与骨架 */
+.ml-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-2);
+  padding: var(--ui-space-3);
+  text-align: center;
+}
+
+.ml-empty > * { flex: 0 0 auto; }
+
+.ml-empty-title { font-size: var(--ui-text-sm); font-weight: var(--ui-weight-semibold); color: var(--ui-text-secondary); }
+.ml-empty-desc { font-size: var(--ui-text-xs); color: var(--ui-text-muted); max-width: 30rem; line-height: var(--ui-leading-normal); }
+.ml-empty-action { margin-top: var(--ui-space-1); }
+
+.ml-skeleton-row { display: flex; gap: var(--ui-space-2); width: 100%; }
+
+.ml-skeleton-cell {
+  flex: 0 0 15rem;
+  height: 4.5rem;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-muted);
+  animation: ml-pulse 1.4s var(--ui-ease) infinite;
+}
+
+@keyframes ml-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ml-skeleton-cell { animation: none; }
+}
+
+/* 窄屏：卡片收窄，保证一屏至少露出两张 */
+:root[data-layout="narrow"] .ml-item,
+:root[data-layout="narrow"] .ml-skeleton-cell,
+:root[data-layout="mini"] .ml-item,
+:root[data-layout="mini"] .ml-skeleton-cell { flex-basis: 12.5rem; }
+
+:root[data-layout="narrow"] .manifest-lib-save-label,
+:root[data-layout="mini"] .manifest-lib-save-label { display: none; }
+
+:root[data-layout="narrow"] .manifest-lib-name,
+:root[data-layout="mini"] .manifest-lib-name { max-width: 9rem; }
+
+/* 矮屏（如 1366×768）：货单卡压到 40px 级，把纵向空间让给柜型与锚点 */
+:root[data-layout-h="short"] #workbench-manifest-card .bento-card-head { min-height: var(--ui-h-md); padding: var(--ui-space-1) var(--ui-space-2); }
+:root[data-layout-h="short"] #workbench-manifest-card .bento-card-body { padding: var(--ui-space-1) var(--ui-space-2); }
+:root[data-layout-h="short"] .ml-item { padding: 0 var(--ui-space-2); }
+:root[data-layout-h="short"] .ml-meta-time { display: none; }
+:root[data-layout-h="short"] .ml-meta-chip { padding: 0 var(--ui-space-1); }

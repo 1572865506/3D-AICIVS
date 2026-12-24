@@ -126,3 +126,35 @@ class TestLoadingAPIService:
         code, body = svc.dispatch("/api/v1/loading/job/plans/1")
         assert code == 500
         assert body["error"] == "PLAN_BUILD_FAILED"
+
+    def test_evaluate_plan_backfills_telemetry_geometry_qa_for_engine_solution(self):
+        from types import SimpleNamespace
+        from backend.api.solver_dispatch import engine_plan_to_solver_solution
+        from backend.solver_v2.domain.models import (
+            BoxDim, CargoSKU, ContainerSpec, Orientation3D, Placement,
+            PlacementContext, Point3D, QuantityPlan,
+        )
+        from backend.solver_v2.evaluation import evaluate_plan
+
+        container = ContainerSpec("40HQ", BoxDim(12.032, 2.352, 2.698), 26500.0)
+        sku = CargoSKU("SKU-1", "Box", BoxDim(0.5, 0.4, 0.3), 10.0, QuantityPlan(required=1))
+        pl = Placement(
+            "p1", "i1", "SKU-1", Point3D(0.0, 0.0, 0.0),
+            Orientation3D(0.5, 0.4, 0.3, "UPRIGHT_NORMAL"), 10.0, PlacementContext.MAIN_WALL,
+        )
+        eng_plan = SimpleNamespace(
+            status="SUCCESS",
+            raw_placements=[pl],
+            runtime_s=0.05,
+            engine="rsi",
+            metadata={},
+            score=SimpleNamespace(unplaced_count=0, volume_utilization_pct=0.08, total_weight_kg=10.0),
+        )
+        sol = engine_plan_to_solver_solution(eng_plan, container, [sku])
+        assert sol.telemetry.geometry_qa is None
+        evaluate_plan(sol, [sku], container, policy="BALANCED")
+        assert sol.telemetry.geometry_qa is not None
+        assert "plan_quality" in sol.telemetry.geometry_qa
+        svc = self._service()
+        loading_res = svc.register_solver_output("job_qa", sol, container, [sku], store_result=False)
+        assert loading_res["metrics"]["geometry_qa"]["plan_quality"]["score"] >= 0

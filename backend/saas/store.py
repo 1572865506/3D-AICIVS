@@ -20,7 +20,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from .plans import PLANS, SUPPORTED_CURRENCIES, get_credit_pack, get_plan
 
-_STANDARD_ALGO_MODES = frozenset({"", "standard", "default", "unified", "unified_solver"})
+_STANDARD_ALGO_MODES = frozenset({"", "standard", "default", "unified", "unified_solver", "rsi", "v2", "auto"})
 
 
 def _utc_now() -> str:
@@ -197,6 +197,21 @@ class SaaSStore:
             self._conn.commit()
         return self.get_user_by_id(user_id)
 
+    def update_password(self, user_id: str, password_hash: str) -> Optional[Dict[str, Any]]:
+        """
+        用途: 更新用户密码哈希（用户中心自助改密）。
+        输入: user_id (str)、password_hash (str) - 已完成 PBKDF2 哈希的新密码。
+        输出: 更新后的用户字典；若用户不存在则返回 None。
+        被谁调用: backend/api/account_api.py 的 POST /api/v1/account/password。
+        """
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (password_hash, user_id),
+            )
+            self._conn.commit()
+        return self.get_user_by_id(user_id) if cur.rowcount else None
+
     def _compute_quota_locked(self, user: Dict[str, Any], month_key: str) -> Dict[str, Any]:
         plan = get_plan(user["plan_id"]) or PLANS["free"]
         row = self._conn.execute(
@@ -236,6 +251,74 @@ class SaaSStore:
         with self._lock:
             user = self.get_user_by_id(user_id)
             return self._compute_quota_locked(user, month_key) if user is not None else None
+
+    def get_account_stats(self, user_id: str) -> Dict[str, Any]:
+        """
+        用途: 汇总用户中心的账户统计（订单数、累计算柜次数与 SKU 总数）。
+        输入: user_id (str)。
+        输出: 统计字典；用户不存在时返回空字典。
+        被谁调用: backend/api/account_api.py 的 GET /api/v1/account/overview。
+        """
+        month_key = _current_month_key()
+        with self._lock:
+            user = self.get_user_by_id(user_id)
+            if user is None:
+                return {}
+            orders = self._conn.execute(
+                "SELECT COUNT(*) AS total, "
+                "COALESCE(SUM(CASE WHEN status = 'paid' THEN 1 ELSE 0 END), 0) AS paid, "
+                "COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending "
+                "FROM orders WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            usage = self._conn.execute(
+                "SELECT COUNT(*) AS solves, COALESCE(SUM(sku_count), 0) AS skus, "
+                "COALESCE(SUM(CASE WHEN month_key = ? THEN 1 ELSE 0 END), 0) AS monthly "
+                "FROM usage_ledger WHERE user_id = ?",
+                (month_key, user_id),
+            ).fetchone()
+        return {
+            "member_since": user.get("created_at"),
+            "total_orders": int(orders["total"] or 0) if orders else 0,
+            "paid_orders": int(orders["paid"] or 0) if orders else 0,
+            "pending_orders": int(orders["pending"] or 0) if orders else 0,
+            "total_solves": int(usage["solves"] or 0) if usage else 0,
+            "monthly_solves": int(usage["monthly"] or 0) if usage else 0,
+            "total_skus": int(usage["skus"] or 0) if usage else 0,
+        }
+
+    def list_user_orders(self, user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """
+        用途: 查询指定用户最近的订单记录（用户中心订单列表）。
+        输入: user_id (str)、limit (int，最多 100)。
+        输出: 按创建时间倒序的订单字典列表（不含支付敏感信息）。
+        被谁调用: backend/api/account_api.py 的账户总览接口。
+        """
+        cap = max(1, min(int(limit or 50), 100))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT order_id, item_type, item_id, currency, amount, provider, "
+                "status, created_at, paid_at FROM orders WHERE user_id = ? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (user_id, cap),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_user_usage(self, user_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+        """
+        用途: 查询指定用户最近的算柜扣减明细（用户中心用量列表）。
+        输入: user_id (str)、limit (int，最多 100)。
+        输出: 按写入顺序倒序的用量字典列表。
+        被谁调用: backend/api/account_api.py 的账户总览接口。
+        """
+        cap = max(1, min(int(limit or 50), 100))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, month_key, delta, source, sku_count, algorithm_mode, created_at "
+                "FROM usage_ledger WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+                (user_id, cap),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def check_and_consume_solve(
         self,

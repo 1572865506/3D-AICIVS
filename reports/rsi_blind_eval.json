@@ -1,0 +1,546 @@
+{
+  "data_dir": "data/rsi_lab_mirror",
+  "seed_base": 90000,
+  "cases_per_niche": 6,
+  "max_steps": 6000,
+  "niches": {
+    "multistop_lifo": {
+      "genome_id": "multisto_g84_distill",
+      "seed_genome_id": "seed_multistop_g0",
+      "champion": {
+        "cases": 6,
+        "util_avg": 83.362,
+        "gap_avg": 11.33,
+        "rigid_avg": 97.303,
+        "valid_cases": 6,
+        "hard_violations": 0,
+        "delta_util": 0.526,
+        "delta_gap": -0.526,
+        "delta_rigid": 0.042,
+        "wins": 3,
+        "ties": 2,
+        "losses": 1
+      },
+      "baseline": {
+        "cases": 6,
+        "util_avg": 82.836,
+        "gap_avg": 11.856,
+        "rigid_avg": 97.261,
+        "valid_cases": 6,
+        "hard_violations": 0
+      },
+      "per_case": [
+        {
+          "case_id": "multistop_and_long_40hq_s90000",
+          "champion_util": 81.273,
+          "seed_util": 80.065,
+          "delta_util": 1.208,
+          "champion_rigid": 98.96,
+          "seed_rigid": 98.96,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "multistop_and_long_40hq_s90003",
+          "champion_util": 85.426,
+          "seed_util": 85.426,
+          "delta_util": 0.0,
+          "champion_rigid": 98.13,
+          "seed_rigid": 98.13,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "multistop_and_long_45hq_s90001",
+          "champion_util": 83.264,
+          "seed_util": 83.594,
+          "delta_util": -0.329,
+          "champion_rigid": 93.06,
+          "seed_rigid": 93.57,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "multistop_and_long_45hq_s90002",
+          "champion_util": 82.109,
+          "seed_util": 80.614,
+          "delta_util": 1.495,
+          "champion_rigid": 98.57,
+          "seed_rigid": 98.57,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "multistop_and_long_45hq_s90004",
+          "champion_util": 86.247,
+          "seed_util": 87.645,
+          "delta_util": -1.398,
+          "champion_rigid": 97.0,
+          "seed_rigid": 97.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "multistop_and_long_45hq_s90005",
+          "champion_util": 81.851,
+          "seed_util": 79.671,
+          "delta_util": 2.18,
+          "champion_rigid": 98.09,
+          "seed_rigid": 97.33,
+          "champion_valid": true,
+          "seed_valid": true
+        }
+      ]
+    },
+    "door_thin_seal": {
+      "genome_id": "door_thi_g81_distill",
+      "seed_genome_id": "seed_door_thin_g0",
+      "champion": {
+        "cases": 6,
+        "util_avg": 57.421,
+        "gap_avg": 0.0,
+        "rigid_avg": 100.0,
+        "valid_cases": 6,
+        "hard_violations": 0,
+        "delta_util": 0.0,
+        "delta_gap": 0.0,
+        "delta_rigid": 0.0,
+        "wins": 0,
+        "ties": 6,
+        "losses": 0
+      },
+      "baseline": {
+        "cases": 6,
+        "util_avg": 57.421,
+        "gap_avg": 0.0,
+        "rigid_avg": 100.0,
+        "valid_cases": 6,
+        "hard_violations": 0
+      },
+      "per_case": [
+        {
+          "case_id": "adv_door_thin_seal_20gp_s91000",
+          "champion_util": 57.345,
+          "seed_util": 57.345,
+          "delta_util": 0.0,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_door_thin_seal_20gp_s91001",
+          "champion_util": 76.492,
+          "seed_util": 76.492,
+          "delta_util": 0.0,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_door_thin_seal_20gp_s91002",
+          "champion_util": 67.993,
+          "seed_util": 67.993,
+          "delta_util": 0.0,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_door_thin_seal_20gp_s91005",
+          "champion_util": 83.366,
+          "seed_util": 83.366,
+          "delta_util": 0.0,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_door_thin_seal_45hq_s91003",
+          "champion_util": 29.457,
+          "seed_util": 29.457,
+          "delta_util": 0.0,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_door_thin_seal_45hq_s91004",
+          "champion_util": 29.874,
+          "seed_util": 29.874,
+          "delta_util": 0.0,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        }
+      ]
+    },
+    "fragile_top_cap": {
+      "genome_id": "fragile__code_g70",
+      "seed_genome_id": "seed_fragile_cap_g0",
+      "champion": {
+        "cases": 6,
+        "util_avg": 70.759,
+        "gap_avg": 29.241,
+        "rigid_avg": 71.526,
+        "valid_cases": 6,
+        "hard_violations": 0,
+        "delta_util": 1.293,
+        "delta_gap": -1.293,
+        "delta_rigid": -0.467,
+        "wins": 5,
+        "ties": 0,
+        "losses": 1
+      },
+      "baseline": {
+        "cases": 6,
+        "util_avg": 69.466,
+        "gap_avg": 30.534,
+        "rigid_avg": 71.993,
+        "valid_cases": 6,
+        "hard_violations": 0
+      },
+      "per_case": [
+        {
+          "case_id": "industrial_mixed_20gp_s92000",
+          "champion_util": 64.451,
+          "seed_util": 63.597,
+          "delta_util": 0.854,
+          "champion_rigid": 59.73,
+          "seed_rigid": 61.09,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "industrial_mixed_20gp_s92003",
+          "champion_util": 69.929,
+          "seed_util": 68.574,
+          "delta_util": 1.355,
+          "champion_rigid": 70.4,
+          "seed_rigid": 71.3,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "industrial_mixed_20gp_s92004",
+          "champion_util": 83.653,
+          "seed_util": 82.362,
+          "delta_util": 1.291,
+          "champion_rigid": 79.46,
+          "seed_rigid": 80.36,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "industrial_mixed_20gp_s92005",
+          "champion_util": 73.895,
+          "seed_util": 72.266,
+          "delta_util": 1.63,
+          "champion_rigid": 76.62,
+          "seed_rigid": 74.03,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "industrial_mixed_40hq_s92002",
+          "champion_util": 61.368,
+          "seed_util": 57.975,
+          "delta_util": 3.393,
+          "champion_rigid": 72.44,
+          "seed_rigid": 72.27,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "industrial_mixed_45hq_s92001",
+          "champion_util": 71.258,
+          "seed_util": 72.023,
+          "delta_util": -0.765,
+          "champion_rigid": 70.5,
+          "seed_rigid": 72.92,
+          "champion_valid": true,
+          "seed_valid": true
+        }
+      ]
+    },
+    "dense_thin_panel": {
+      "genome_id": "dense_th_cma_g45_6616",
+      "seed_genome_id": "seed_dense_thin_g0",
+      "champion": {
+        "cases": 6,
+        "util_avg": 94.744,
+        "gap_avg": 5.256,
+        "rigid_avg": 100.0,
+        "valid_cases": 6,
+        "hard_violations": 0,
+        "delta_util": 0.45,
+        "delta_gap": -0.45,
+        "delta_rigid": 11.112,
+        "wins": 3,
+        "ties": 0,
+        "losses": 3
+      },
+      "baseline": {
+        "cases": 6,
+        "util_avg": 94.294,
+        "gap_avg": 5.706,
+        "rigid_avg": 88.888,
+        "valid_cases": 6,
+        "hard_violations": 0
+      },
+      "per_case": [
+        {
+          "case_id": "adv_dense_thin_panel_20gp_s93000",
+          "champion_util": 95.506,
+          "seed_util": 97.645,
+          "delta_util": -2.139,
+          "champion_rigid": 100.0,
+          "seed_rigid": 78.52,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_dense_thin_panel_20gp_s93002",
+          "champion_util": 93.539,
+          "seed_util": 92.318,
+          "delta_util": 1.221,
+          "champion_rigid": 100.0,
+          "seed_rigid": 89.71,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_dense_thin_panel_20gp_s93003",
+          "champion_util": 93.811,
+          "seed_util": 91.588,
+          "delta_util": 2.223,
+          "champion_rigid": 100.0,
+          "seed_rigid": 93.48,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_dense_thin_panel_20gp_s93004",
+          "champion_util": 94.601,
+          "seed_util": 91.626,
+          "delta_util": 2.974,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_dense_thin_panel_45hq_s93001",
+          "champion_util": 96.447,
+          "seed_util": 97.504,
+          "delta_util": -1.058,
+          "champion_rigid": 100.0,
+          "seed_rigid": 77.45,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "adv_dense_thin_panel_45hq_s93005",
+          "champion_util": 94.562,
+          "seed_util": 95.084,
+          "delta_util": -0.522,
+          "champion_rigid": 100.0,
+          "seed_rigid": 94.17,
+          "champion_valid": true,
+          "seed_valid": true
+        }
+      ]
+    },
+    "high_hetero_mixed": {
+      "genome_id": "high_het_code_g83",
+      "seed_genome_id": "seed_high_hetero_g0",
+      "champion": {
+        "cases": 6,
+        "util_avg": 88.842,
+        "gap_avg": 11.158,
+        "rigid_avg": 87.87,
+        "valid_cases": 6,
+        "hard_violations": 0,
+        "delta_util": 0.373,
+        "delta_gap": -0.373,
+        "delta_rigid": -0.499,
+        "wins": 2,
+        "ties": 4,
+        "losses": 0
+      },
+      "baseline": {
+        "cases": 6,
+        "util_avg": 88.469,
+        "gap_avg": 11.531,
+        "rigid_avg": 88.369,
+        "valid_cases": 6,
+        "hard_violations": 0
+      },
+      "per_case": [
+        {
+          "case_id": "br_high_20gp_s94002",
+          "champion_util": 86.816,
+          "seed_util": 87.153,
+          "delta_util": -0.337,
+          "champion_rigid": 95.05,
+          "seed_rigid": 95.05,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_high_40hq_s94001",
+          "champion_util": 89.025,
+          "seed_util": 89.48,
+          "delta_util": -0.455,
+          "champion_rigid": 84.31,
+          "seed_rigid": 84.15,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_high_40hq_s94003",
+          "champion_util": 87.392,
+          "seed_util": 86.073,
+          "delta_util": 1.32,
+          "champion_rigid": 77.85,
+          "seed_rigid": 80.61,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_high_40hq_s94005",
+          "champion_util": 90.182,
+          "seed_util": 90.182,
+          "delta_util": 0.0,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_high_45hq_s94000",
+          "champion_util": 89.298,
+          "seed_util": 88.975,
+          "delta_util": 0.323,
+          "champion_rigid": 84.36,
+          "seed_rigid": 84.99,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_high_45hq_s94004",
+          "champion_util": 90.339,
+          "seed_util": 88.954,
+          "delta_util": 1.384,
+          "champion_rigid": 85.63,
+          "seed_rigid": 85.41,
+          "champion_valid": true,
+          "seed_valid": true
+        }
+      ]
+    },
+    "general_standard": {
+      "genome_id": "general__cma_g35_5757",
+      "seed_genome_id": "seed_general_std_g0",
+      "champion": {
+        "cases": 6,
+        "util_avg": 84.522,
+        "gap_avg": 15.478,
+        "rigid_avg": 93.067,
+        "valid_cases": 6,
+        "hard_violations": 0,
+        "delta_util": 0.266,
+        "delta_gap": -0.266,
+        "delta_rigid": -0.434,
+        "wins": 3,
+        "ties": 1,
+        "losses": 2
+      },
+      "baseline": {
+        "cases": 6,
+        "util_avg": 84.256,
+        "gap_avg": 15.744,
+        "rigid_avg": 93.501,
+        "valid_cases": 6,
+        "hard_violations": 0
+      },
+      "per_case": [
+        {
+          "case_id": "br_low_20gp_s95000",
+          "champion_util": 89.084,
+          "seed_util": 89.963,
+          "delta_util": -0.879,
+          "champion_rigid": 99.69,
+          "seed_rigid": 99.69,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_low_40hq_s95001",
+          "champion_util": 93.823,
+          "seed_util": 95.001,
+          "delta_util": -1.178,
+          "champion_rigid": 87.46,
+          "seed_rigid": 90.06,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_low_40hq_s95004",
+          "champion_util": 94.155,
+          "seed_util": 93.364,
+          "delta_util": 0.791,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_low_45hq_s95002",
+          "champion_util": 91.716,
+          "seed_util": 91.716,
+          "delta_util": 0.0,
+          "champion_rigid": 89.47,
+          "seed_rigid": 89.47,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_low_45hq_s95003",
+          "champion_util": 85.088,
+          "seed_util": 83.013,
+          "delta_util": 2.075,
+          "champion_rigid": 100.0,
+          "seed_rigid": 100.0,
+          "champion_valid": true,
+          "seed_valid": true
+        },
+        {
+          "case_id": "br_low_45hq_s95005",
+          "champion_util": 53.266,
+          "seed_util": 52.479,
+          "delta_util": 0.787,
+          "champion_rigid": 81.78,
+          "seed_rigid": 81.78,
+          "champion_valid": true,
+          "seed_valid": true
+        }
+      ]
+    }
+  },
+  "errors": [],
+  "summary": {
+    "niches": 6,
+    "avg_champion_util": 79.942,
+    "avg_baseline_util": 79.457,
+    "avg_delta_util": 0.485,
+    "niches_improved": 2,
+    "niches_degraded": 0,
+    "regressions_hard_violation": 0
+  }
+}

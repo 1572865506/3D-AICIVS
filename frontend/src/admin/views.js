@@ -170,7 +170,7 @@
     </tr>`).join('');
     const orders = (detail.orders || []).slice(0, 10).map((o) => `<tr>
       <td class="mono truncate">${esc(o.order_id)}</td>
-      <td>${esc(o.item_id)}</td>
+      <td>${esc(PLAN_LABELS[o.item_id] || o.item_id)}</td>
       <td class="num">${esc(o.currency)} ${money(o.amount)}</td>
       <td>${badge(ORDER_STATUS[o.status] || o.status, ORDER_TONE[o.status])}</td>
       <td class="mono">${when(o.created_at)}</td>
@@ -178,7 +178,7 @@
 
     const nextStatus = u.status === 'disabled' ? 'active' : 'disabled';
     return `<div class="backdrop" data-action="close-modal">
-      <div class="modal">
+      <div class="modal" role="dialog" aria-modal="true">
         <div class="modal-head">
           <h2>${esc(u.email)}</h2>
           ${roleBadge(u.role)} ${statusBadge(u.status)} ${planBadge(u.plan_id)}
@@ -232,7 +232,7 @@
 
           <div class="modal-section">
             <h3>3D 分享链接（${(detail.share_links || []).length}）</h3>
-            ${shares ? `<table><thead><tr><th>Token</th><th>Job</th><th>创建</th><th></th></tr></thead><tbody>${shares}</tbody></table>` : empty('没有分享链接')}
+            ${shares ? `<table><thead><tr><th>分享令牌</th><th>任务编号</th><th>创建</th><th></th></tr></thead><tbody>${shares}</tbody></table>` : empty('没有分享链接')}
           </div>
 
           <div class="modal-section">
@@ -298,6 +298,7 @@
           <input name="month" type="month" value="${esc(current)}" />
           <input name="q" placeholder="搜索邮箱" value="${esc(f.q || '')}" />
           <button class="btn btn-sm btn-primary" type="submit">查询</button>
+          <button class="btn btn-sm" type="button" data-action="reset-filters">重置</button>
         </form>
         <span class="spacer"></span>
         <span class="count">${esc(current)} · 活跃用户 ${num(data.total)}</span>
@@ -354,22 +355,23 @@
       <td class="num">${num(s.edit_count)}</td>
       <td class="mono">${when(s.created_at)}</td>
     </tr>`).join('');
+    const gateSummary = Object.entries(gate).map(([k, v]) => `${esc(k)} ${num(v)}`).join(' · ') || '暂无门禁统计';
     return `<div class="panel">
       <div class="panel-head"><h2>反馈概览</h2><span class="spacer"></span><span class="count">编辑 ${num(summary.events)} · 接受率 ${summary.acceptanceRate == null ? '—' : (summary.acceptanceRate * 100).toFixed(1) + '%'}</span></div>
       <div class="cards">
-        <div class="card"><span>编辑事件</span><strong>${num(summary.events)}</strong></div>
-        <div class="card"><span>接受 / 拒绝</span><strong>${num(summary.accepted)} / ${num(summary.rejected)}</strong></div>
-        <div class="card"><span>采用反馈</span><strong>${num(adoptions.length)}</strong></div>
-        <div class="card"><span>编辑会话</span><strong>${num(sessions.length)}</strong></div>
+        <div class="card"><div class="label">编辑事件</div><div class="val">${num(summary.events)}</div></div>
+        <div class="card"><div class="label">接受 / 拒绝</div><div class="val">${num(summary.accepted)} / ${num(summary.rejected)}</div></div>
+        <div class="card"><div class="label">采用反馈</div><div class="val">${num(adoptions.length)}</div></div>
+        <div class="card"><div class="label">编辑会话</div><div class="val">${num(sessions.length)}</div></div>
       </div>
-      <div class="panel-head"><h3>动作分布</h3><span class="spacer"></span><span class="count">gate: ${esc(JSON.stringify(gate))}</span></div>
-      <div style="padding:8px 0;">${actionRows || '<span class="muted">暂无动作</span>'}</div>
+      <div class="panel-head"><h3>动作分布</h3><span class="spacer"></span><span class="count">门禁统计：${gateSummary}</span></div>
+      <div class="action-rows">${actionRows || '<span class="muted">暂无动作</span>'}</div>
       <div class="panel-head"><h3>最近采用</h3></div>
       ${adoptionRows ? `<table><thead><tr><th>方案</th><th>采用</th><th>系统推荐</th><th>操作人</th><th>时间</th></tr></thead><tbody>${adoptionRows}</tbody></table>` : empty('暂无采用反馈')}
       <div class="panel-head"><h3>最近编辑</h3></div>
-      ${editRows ? `<table><thead><tr><th>动作</th><th>SKU</th><th>方案</th><th>接受</th><th>gate</th><th>时间</th></tr></thead><tbody>${editRows}</tbody></table>` : empty('暂无编辑事件')}
-      <div class="panel-head"><h3>编辑会话 A/B</h3></div>
-      ${sessionRows ? `<table><thead><tr><th>方案</th><th class="num">初始利用率</th><th class="num">最终利用率</th><th>gate</th><th class="num">编辑次数</th><th>时间</th></tr></thead><tbody>${sessionRows}</tbody></table>` : empty('暂无编辑会话')}
+      ${editRows ? `<table><thead><tr><th>动作</th><th>SKU</th><th>方案</th><th>接受</th><th>门禁裁决</th><th>时间</th></tr></thead><tbody>${editRows}</tbody></table>` : empty('暂无编辑事件')}
+      <div class="panel-head"><h3>编辑会话对比</h3></div>
+      ${sessionRows ? `<table><thead><tr><th>方案</th><th class="num">初始利用率</th><th class="num">最终利用率</th><th>门禁变化</th><th class="num">编辑次数</th><th>时间</th></tr></thead><tbody>${sessionRows}</tbody></table>` : empty('暂无编辑会话')}
     </div>`;
   }
 

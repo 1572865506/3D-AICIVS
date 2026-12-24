@@ -1,0 +1,40 @@
+--- a/backend/solver_v2/rsi/evolver.py
++++ b/backend/solver_v2/rsi/evolver.py
+@@ -16,6 +16,7 @@
+ """
+ from dataclasses import asdict
+ import json
++import os
+ from pathlib import Path
+ import subprocess
+ import sys
+@@ -39,7 +40,11 @@
+ from backend.solver_v2.rsi.parallel_eval import ParallelEvaluator
+ from backend.solver_v2.rsi.registry import EXPECTED_ENTRYPOINTS, OperatorRegistry
+ 
++# 沙盒单题超时预算（秒）：实际时限 = max(调用方给的 timeout_s, 该值 × 题数)。
++# 单题实测 10~17 秒（并发抢占时更慢），留 2 倍余量，仅用于拦死循环。
++PER_CASE_TIMEOUT_S = float(os.environ.get("RSI_SANDBOX_PER_CASE_S") or 25.0)
+ 
++
+ class CodeEvolver:
+     """类 AlphaEvolve 算子代码自动进化与沙盒闯关器。"""
+ 
+@@ -88,6 +93,17 @@
+         timeout_s: float = 90.0,
+         suites: Optional[tuple] = ("dev", "val", "frozen_v2"),
+     ) -> Dict[str, Any]:
++        """在独立子进程里评测候选算子。
++
++        超时按「题数」缩放：沙盒内部是一题接一题串行跑的，固定时限在并发抬高后
++        会把正常评测误判成 SANDBOX_TIMEOUT（GP 种群 2→6 后就出现过一次）。
++        时限的作用是拦死循环，不该成为正常工作的天花板。
++        """
++        from backend.solver_v2.rsi.gates import GATE_SUITE_LIMITS
++
++        _limits = dict(GATE_SUITE_LIMITS)
++        total_cases = sum(int(_limits.get(s, 3)) for s in (suites or ("dev",)))
++        timeout_s = max(float(timeout_s), PER_CASE_TIMEOUT_S * max(1, total_cases))
+         payload = {
+             "niche": niche,
+             "op_type": op_type,

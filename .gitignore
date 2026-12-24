@@ -40,10 +40,53 @@ artifacts/
 venv/
 
 # 本地高精度大体积 3D 模型二进制资产（避免超 GitHub 50MB 限制）
+*.glb
 frontend/assets/models/*.glb
+
+# 运行日志目录
+logs/
 
 # UI 验证截图（本地证据，不入库）
 gui-test-screenshots/
 
 # 真实客户货单（本地验收，不入库）
 tests/fixtures/real_manifests/
+
+# RSI 运行态数据库与轨迹大文件（快照与激活基因组可保留）
+data/rsi/*.db*
+data/rsi/trajectories/*.jsonl
+
+# 离线练功房运行产物（P0-P3：自博弈分片 / daemon 心跳 / 跨机 Bundle / GP 存档）
+data/rsi/selfplay/
+data/rsi/daemon/
+data/rsi/bundles/
+data/rsi/gp/
+
+# Rust 加速核构建产物（maturin/cargo target，勿入库）
+native/target/
+native/**/target/
+native/**/*.so
+native/**/*.pyd
+native/**/*.dylib
+
+# 双机同步密钥（严禁入库）
+.secrets/
+rsi_sync_key
+
+# 本地临时脚本/探针（如 SSH 测试辅助）
+.tmp_*
+.tmp_bundle/
+.tmp_pull/
+dsh-bundles/
+_archive/
+.stitch/
+
+# 本地数据库、备份、模型权重与虚拟货单池（不入库）
+data/*.db*
+data/models/
+data/rsi/models/
+data/rsi/reports/
+data/rsi_lab_mirror/
+data/rsi.bak_gen7/
+data/rsi*/virtual_orders/
+logs/sync_lab_data.log

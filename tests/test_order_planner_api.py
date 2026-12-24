@@ -280,6 +280,32 @@ class TestOrderPlanService:
         finally:
             service.shutdown()
 
+    def test_order_max_workers_env_and_parallel_execution(self, monkeypatch):
+        monkeypatch.delenv("AICIVS_ORDER_MAX_WORKERS", raising=False)
+        svc_default = OrderPlanService(loading_api=FakeLoadingAPI())
+        try:
+            assert 2 <= svc_default.max_workers <= 4
+        finally:
+            svc_default.shutdown()
+
+        monkeypatch.setenv("AICIVS_ORDER_MAX_WORKERS", "3")
+        svc_env = OrderPlanService(
+            loading_api=FakeLoadingAPI(),
+            planner_factory=lambda: FakePlanner(_fake_plan(), delay=0.15),
+        )
+        try:
+            assert svc_env.max_workers == 3
+            t0 = time.monotonic()
+            for idx in range(3):
+                svc_env.submit(_request(), order_id=f"ord_par_{idx}")
+            for idx in range(3):
+                final = _wait_status(svc_env, f"ord_par_{idx}", timeout=3.0)
+                assert final["status"] == "complete"
+            elapsed = time.monotonic() - t0
+            assert elapsed < 0.40  # 3 个各 0.15s 的任务并行完成，而非串行 0.45s+
+        finally:
+            svc_env.shutdown()
+
 
 # ------------------------------------------------------------------ HTTP 路由
 

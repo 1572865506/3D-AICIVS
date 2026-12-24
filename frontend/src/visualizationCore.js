@@ -578,7 +578,7 @@
 
     const txtEl = document.getElementById('slice-depth-txt');
     const deepLabel = document.getElementById('slice-deep-label');
-    if (deepLabel) deepLabel.textContent = `0.00m 📦 (最深内壁)`;
+    if (deepLabel) deepLabel.textContent = '最深内壁 (0.00m)';
 
     if (currentSliceCutPercent <= 0.01) {
       if (txtEl) txtEl.textContent = `纵深位置: ${L.toFixed(2)}m / ${L.toFixed(2)}m (全部可见)`;

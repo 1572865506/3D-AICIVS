@@ -56,6 +56,14 @@ class TestConfigPrecheck:
         r = _run([{"sku": "N", "name": "正常", "w": 1.0, "d": 1.0, "h": 0.5, "weight": 20, "quantity": 8}])
         assert r["ok"] is True and not r["errors"] and not r["warnings"]
 
+    def test_floor_only_footprint_exceeded_warns(self):
+        # 20GP 容器底面积 6.0 * 2.4 = 14.4 m²，放 16 件 1.0 * 1.0 单层必须落地刚性件（最少 16 m² > 14.4 * 1.05）
+        r = _run([{"sku": "FL-1", "name": "重型底座", "w": 1.0, "d": 1.0, "h": 0.5,
+                   "weight": 50, "quantity": 16, "mustBeOnFloor": True, "maxStackLayers": 1,
+                   "topStackPermission": "FORBIDDEN"}])
+        assert r["ok"] is True
+        assert any(w["code"] == "FLOOR_ONLY_FOOTPRINT_EXCEEDED" for w in r["warnings"])
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

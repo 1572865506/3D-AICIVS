@@ -67,13 +67,15 @@ class TestAdminFrontendContract:
         for token in (
             "Plus Jakarta Sans",
             "JetBrains Mono",
-            "#dce5ef",
-            "--primary: #2563eb",
             "--glass-bg",
             "backdrop-filter: blur(28px)",
             "--shadow-md",
         ):
             assert token in css, f"后台设计令牌漂移: {token}"
+        # 画布底色与主色：允许字面量或 var(--ui-*) 间接引用
+        # （设计系统 P3 起后台统一走前台令牌，不再复制字面量）
+        assert "#dce5ef" in css or "var(--ui-bg-canvas)" in css, "后台设计令牌漂移: 画布底色"
+        assert "--primary: #2563eb" in css or "--primary: var(--ui-accent)" in css, "后台设计令牌漂移: 主色"
         html = _read(ADMIN_HTML)
         assert "Plus+Jakarta+Sans" in html and "JetBrains+Mono" in html
 

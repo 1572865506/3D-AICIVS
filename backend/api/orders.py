@@ -159,11 +159,16 @@ def parse_order_payload(payload: Dict[str, Any]) -> OrderPlanRequest:
     policy = str(payload.get("policy") or payload.get("planStrategy") or "SAFETY_FIRST").upper()
 
     # 与单柜产品路径共用同一套门区安全默认值。
+    from backend.api.solver_dispatch import resolve_solver_engine
     from backend.solver_v2.evaluation.product import build_product_options
 
+    dispatch = resolve_solver_engine(
+        payload.get("algorithmMode") or payload.get("algorithm_mode"),
+        allow_proto=False,
+    )
     solver_options = build_product_options(cargo, policy=policy, payload=payload)
-    # 订单规划必须走唯一生产引擎，禁止 proto 实验路由。
-    solver_options.pop("algorithm_mode", None)
+    # 订单规划放行正式模式，拒绝 proto_ems*，并把规范化后的模式透传给求解器工厂。
+    solver_options["algorithm_mode"] = dispatch.algorithm_mode
 
     return OrderPlanRequest(
         cargo_list=cargo,
@@ -276,6 +281,14 @@ class _GatedSolver:
             self._gate.release()
 
 
+def default_order_max_workers() -> int:
+    """默认订单并发工作线程数：优先环境变量，否则 clamp(cpu_count, 2, 4)。"""
+    raw = (os.environ.get("AICIVS_ORDER_MAX_WORKERS") or "").strip()
+    if raw.isdigit():
+        return max(1, int(raw))
+    return max(2, min(4, os.cpu_count() or 2))
+
+
 class OrderPlanService:
     """异步订单规划服务。"""
 
@@ -285,13 +298,14 @@ class OrderPlanService:
         loading_api: Any = None,
         gate: Any = None,
         planner_factory: Optional[Any] = None,
-        max_workers: int = 1,
+        max_workers: Optional[int] = None,
     ) -> None:
         self.store = store or OrderJobStore()
         self._loading_api = loading_api
         self._gate = gate
+        self.max_workers = default_order_max_workers() if max_workers is None else max(1, int(max_workers))
         self._executor = ThreadPoolExecutor(
-            max_workers=max(1, int(max_workers)), thread_name_prefix="order-plan")
+            max_workers=self.max_workers, thread_name_prefix="order-plan")
         self._planner_factory = planner_factory or (
             lambda: OrderPlanner(solver_factory=self._solver_factory))
 
@@ -365,11 +379,13 @@ class OrderPlanService:
 
     def _public_result(self, order_id: str, plan: Any, request: OrderPlanRequest) -> Dict[str, Any]:
         containers: List[Dict[str, Any]] = []
+        order_provenance: Optional[Dict[str, Any]] = None
         for container in plan.containers:
             cargo = manifest_for_quantities(request.cargo_list, container.assigned)
             solution_id = f"{order_id}_c{container.index}"
             gate: Optional[Dict[str, Any]] = None
             sequence_feasible: Optional[bool] = None
+            container_prov: Optional[Dict[str, Any]] = None
             utilization = float(container.utilization_pct)
             placed_count = int(container.placed_count)
             weight_kg = float(container.weight_kg)
@@ -379,6 +395,9 @@ class OrderPlanService:
                     metrics = loading.get("metrics") or {}
                     gate = metrics.get("delivery_gate")
                     sequence_feasible = metrics.get("sequence_feasible")
+                    container_prov = metrics.get("algorithm_provenance")
+                    if order_provenance is None and isinstance(container_prov, dict):
+                        order_provenance = container_prov
                     utilization = float(metrics.get("utilization_pct") or utilization)
                     placed_count = int(metrics.get("placement_count") or placed_count)
                     weight_kg = float(metrics.get("total_weight_kg") or weight_kg)
@@ -402,6 +421,7 @@ class OrderPlanService:
                 "gateVerdict": str(gate_verdict or "UNKNOWN").upper(),
                 "gate": gate,
                 "sequenceFeasible": sequence_feasible,
+                "algorithm_provenance": container_prov,
                 "solutionId": solution_id,
                 "loadingApiBase": f"/api/v1/loading/{solution_id}",
                 "seed": int(container.seed),
@@ -436,6 +456,7 @@ class OrderPlanService:
             "candidate": plan.candidate,
             "summary": summary,
             "containers": containers,
+            "algorithm_provenance": order_provenance,
             "unplaced": plan.unplaced,
             "suggestions": plan.suggestions,
             "warnings": plan.warnings,
@@ -449,12 +470,18 @@ class OrderPlanService:
         api = self._get_loading_api()
         if api is None:
             return None
+        from backend.api.solver_dispatch import build_algorithm_provenance
+        prov = build_algorithm_provenance(
+            solution=container.solution,
+            extra={"orderId": order_id, "profile": "STRICT_A"},
+        )
         return api.register_solver_output(
             solution_id,
             container.solution,
             container.option.spec,
             cargo,
             plan_group_id=order_id,
+            algorithm_provenance=prov,
         )
 
     def _get_loading_api(self) -> Any:
@@ -464,8 +491,8 @@ class OrderPlanService:
             self._loading_api = DEFAULT_LOADING_API
         return self._loading_api
 
-    def _solver_factory(self, spec: Any) -> Any:
-        from backend.solver_v2.solver.unified_solver import UnifiedSolver
+    def _solver_factory(self, spec: Any, algorithm_mode: Optional[str] = None) -> Any:
+        from backend.api.solver_dispatch import create_solver_for_mode
 
-        solver = UnifiedSolver(spec)
+        solver, _ = create_solver_for_mode(spec, algorithm_mode=algorithm_mode, allow_proto=False)
         return _GatedSolver(solver, self._gate) if self._gate is not None else solver

@@ -14,6 +14,7 @@
 被谁调用：
 - bench/run_bench.py、tests/test_p0_engine_contract.py、tests/test_p2_lns_router.py
 """
+from dataclasses import replace
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -116,7 +117,7 @@ def solve_with_engine(
     参数：
     - container_spec: 集装箱标准规格
     - cargo_skus: 货物 SKU 列表
-    - engine: 引擎标识，"legacy"（默认，生产 UnifiedSolver）、"v2" 或 "auto"（自适应路由择优）
+    - engine: 引擎标识，"legacy"（冻结老单体）、"v2"、"rsi"（6大场景特种兵战队）或 "auto"（RSI 自适应路由择优）
     - budget_s: 求解时间预算（秒）
     - seed: 随机种子
     - options: 透传给底层引擎的可选配置字典
@@ -125,8 +126,18 @@ def solve_with_engine(
     - 不可变 EnginePlan，包含统一硬约束门禁复检报告。
     """
     engine_key = str(engine).strip().lower()
-    if engine_key not in ("legacy", "v2", "auto"):
-        raise ValueError(f"不支持的 engine 类型: {engine!r}，允许值为 'legacy'、'v2' 或 'auto'。")
+    if engine_key not in ("legacy", "v2", "auto", "rsi"):
+        raise ValueError(f"不支持的 engine 类型: {engine!r}，允许值为 'legacy'、'v2'、'auto' 或 'rsi'。")
+
+    if engine_key == "rsi":
+        from backend.solver_v2.rsi.facade import solve_rsi_plan
+        return solve_rsi_plan(
+            container_spec,
+            cargo_skus,
+            budget_s=float(budget_s),
+            seed=int(seed),
+            options=options,
+        )
 
     sku_list: List[CargoSKU] = list(cargo_skus)
     sku_map = {s.sku_id: s for s in sku_list}
@@ -141,22 +152,23 @@ def solve_with_engine(
         hard_report = validate_plan_hard_constraints(container_spec, raw_placements, sku_list)
         route_meta = {"route_profile": route.profile_name, "selected_engine": "v2"}
     elif engine_key == "auto":
-        route = route_solver_config(container_spec, sku_list, budget_s=float(budget_s))
-        v2_opts = dict(options) if options else {}
-        v2_opts.setdefault("route_plan", route)
-        v2_pls, v2_util, v2_st = _run_v2(container_spec, sku_list, float(budget_s) * 0.65, seed, v2_opts)
-        v2_rep = validate_plan_hard_constraints(container_spec, v2_pls, sku_list)
-        if v2_rep.is_valid and route.prefer_engine == "v2" and v2_util >= _compute_theoretical_upper_bound_pct(container_spec, sku_list) - 6.0:
-            raw_placements, util_pct, status, hard_report = v2_pls, v2_util, v2_st, v2_rep
-            selected = "v2"
-        else:
-            leg_pls, leg_util, leg_st = _run_legacy(container_spec, sku_list, max(0.8, float(budget_s) * 0.35), seed, options)
-            leg_rep = validate_plan_hard_constraints(container_spec, leg_pls, sku_list)
-            if _rank_candidate(v2_pls, v2_rep, sku_map, container_spec) >= _rank_candidate(leg_pls, leg_rep, sku_map, container_spec):
-                raw_placements, util_pct, status, hard_report, selected = v2_pls, v2_util, v2_st, v2_rep, "v2"
-            else:
-                raw_placements, util_pct, status, hard_report, selected = leg_pls, leg_util, leg_st, leg_rep, "legacy"
-        route_meta = {"route_profile": route.profile_name, "selected_engine": selected}
+        from backend.solver_v2.rsi.facade import solve_rsi_plan
+        rsi_plan = solve_rsi_plan(
+            container_spec,
+            sku_list,
+            budget_s=float(budget_s) * 0.65,
+            seed=int(seed),
+            options=options,
+        )
+        rsi_rep = validate_plan_hard_constraints(container_spec, rsi_plan.raw_placements, sku_list)
+        if rsi_rep.is_valid and rsi_plan.score.upper_bound_gap_pct <= 6.0:
+            return replace(rsi_plan, engine="auto")
+        leg_pls, leg_util, leg_st = _run_legacy(container_spec, sku_list, max(0.8, float(budget_s) * 0.35), seed, options)
+        leg_rep = validate_plan_hard_constraints(container_spec, leg_pls, sku_list)
+        if _rank_candidate(rsi_plan.raw_placements, rsi_rep, sku_map, container_spec) >= _rank_candidate(leg_pls, leg_rep, sku_map, container_spec):
+            return replace(rsi_plan, engine="auto")
+        raw_placements, util_pct, status, hard_report, selected = leg_pls, leg_util, leg_st, leg_rep, "legacy"
+        route_meta = {"route_profile": rsi_plan.metadata.get("niche", "auto"), "selected_engine": selected}
     else:
         raw_placements, util_pct, status = _run_legacy(container_spec, sku_list, float(budget_s), seed, options)
         hard_report = validate_plan_hard_constraints(container_spec, raw_placements, sku_list)

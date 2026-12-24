@@ -105,5 +105,27 @@
     feedbackAdoptions: () => request('/api/v1/feedback/plan-adoptions'),
     feedbackEdits: () => request('/api/v1/feedback/edits?limit=30'),
     feedbackSessions: () => request('/api/v1/feedback/edit-sessions'),
+    rsiDashboard: () => admin('/rsi/dashboard'),
+    rsiStartJob: (body) => admin('/rsi/jobs', {
+      method: 'POST', body: JSON.stringify(body || {}),
+    }),
+    rsiCancelJob: (jobId) => admin('/rsi/jobs/' + encodeURIComponent(jobId) + '/cancel', {
+      method: 'POST', body: '{}',
+    }),
+    rsiRollback: (snapshotId) => admin('/rsi/rollback', {
+      method: 'POST', body: JSON.stringify({ snapshot_id: snapshotId }),
+    }),
+    rsiLive: () => admin('/rsi/live'),
+    rsiNorthStar: () => admin('/rsi/north_star'),
+    rsiHealth: () => admin('/rsi/health'),
+    rsiPerf: () => admin('/rsi/perf'),
+    rsiTests: () => admin('/rsi/tests'),
+    rsiTestRun: (body) => admin('/rsi/tests/run', {
+      method: 'POST', body: JSON.stringify(body || {}),
+    }),
+    rsiTestStop: () => admin('/rsi/tests/stop', {
+      method: 'POST', body: '{}',
+    }),
+    rsiTestDetail: (runId) => admin('/rsi/tests/' + encodeURIComponent(runId)),
   };
 });

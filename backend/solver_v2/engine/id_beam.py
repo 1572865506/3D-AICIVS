@@ -18,13 +18,14 @@ Anytime 迭代加宽束搜索（R2：Iterative-Doubling Beam Search + Rollout �
 """
 import random
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend.solver_v2.domain.models import CargoSKU, ContainerSpec
 from backend.solver_v2.engine.blocks import gen_blocks
 from backend.solver_v2.engine.construct import PlacementState, greedy_rollout
 from backend.solver_v2.engine.objective import score_state
 from backend.solver_v2.engine.router import RoutePlan
+from backend.solver_v2.engine.step_budget import ExecutionBudget
 
 _NEAR_PERFECT_FILL = 0.992
 
@@ -62,12 +63,22 @@ def _run_single_beam_round(
     hard_deadline: Optional[float],
     candidates: List[Tuple[float, float, PlacementState]],
     best_vol_ratio: List[float],
+    block_generator_fn: Optional[Callable[..., Any]] = None,
+    state_scorer_fn: Optional[Callable[..., float]] = None,
+    value_pruner_fn: Optional[Callable[..., float]] = None,
+    trajectory_recorder: Optional[Callable[..., None]] = None,
+    exec_budget: Optional[ExecutionBudget] = None,
+    block_policy_fn: Optional[Callable[..., List[float]]] = None,
 ) -> bool:
     """执行单轮固定宽度束搜索，返回是否已触发完备停止条件。"""
+    gen_fn = block_generator_fn or gen_blocks
+    score_fn = state_scorer_fn or score_state
     beam: List[PlacementState] = [PlacementState(container, sku_map, init_rem)]
     c_vol = max(float(container.volume), 1e-9)
 
     for _d in range(depth):
+        if exec_budget is not None and exec_budget.exhausted:
+            break
         if hard_deadline is not None and time.perf_counter() >= hard_deadline:
             break
         if not beam:
@@ -77,6 +88,8 @@ def _run_single_beam_round(
         seen_sigs = set()
 
         for node in beam:
+            if exec_budget is not None and exec_budget.exhausted:
+                break
             allow_el = not node.has_rigid_remaining()
             md = node.min_rem_dim(rigid_only=not allow_el)
             if md <= 0.0:
@@ -90,7 +103,9 @@ def _run_single_beam_round(
             k_ems = 3 if width <= 2 else 2
             ems_list = node.ems.candidates(k=k_ems, min_dim=md, strategy=ems_strategy)
             for ems in ems_list:
-                blocks = gen_blocks(
+                if exec_budget is not None and exec_budget.exhausted:
+                    break
+                blocks = gen_fn(
                     node.remaining,
                     ems,
                     container,
@@ -105,7 +120,15 @@ def _run_single_beam_round(
                     diverse=True,
                     strict_tipping=True,
                 )
+                if block_policy_fn is not None and blocks:
+                    try:
+                        _lg = block_policy_fn(node, ems, blocks)
+                        blocks = [blocks[i] for i in sorted(range(len(blocks)), key=lambda i: (-float(_lg[i]), i))]
+                    except Exception:
+                        pass
                 for blk in blocks:
+                    if exec_budget is not None and not exec_budget.consume(1):
+                        break
                     if hard_deadline is not None and time.perf_counter() >= hard_deadline:
                         break
                     child = node.clone()
@@ -128,11 +151,18 @@ def _run_single_beam_round(
                         max_ems_try=4,
                         max_blocks=8,
                         enable_composite=False,
+                        block_generator_fn=gen_fn,
+                        exec_budget=exec_budget,
                     )
-                    sc = score_state(container, roll.placements, roll.remaining, sku_map, roll.ems, route.weights)
+                    sc = score_fn(container, roll.placements, roll.remaining, sku_map, roll.ems, route.weights)
+                    if trajectory_recorder is not None:
+                        trajectory_recorder(child, roll, sc)
+                    beam_rank = sc
+                    if value_pruner_fn is not None:
+                        beam_rank = sc + float(value_pruner_fn(child, container, sku_map))
                     tie = rng.random()
                     candidates.append((sc, tie, roll))
-                    next_pool.append((sc, rng.random(), child))
+                    next_pool.append((beam_rank, rng.random(), child))
 
                     vol_ratio = sum(p.volume for p in roll.placements) / c_vol
                     if vol_ratio > best_vol_ratio[0]:
@@ -163,6 +193,12 @@ def run_id_beam_search(
     seed: int = 42,
     hard_deadline: Optional[float] = None,
     initial_candidates: Optional[Sequence[Tuple[float, float, PlacementState]]] = None,
+    block_generator_fn: Optional[Callable[..., Any]] = None,
+    state_scorer_fn: Optional[Callable[..., float]] = None,
+    value_pruner_fn: Optional[Callable[..., float]] = None,
+    trajectory_recorder: Optional[Callable[..., None]] = None,
+    exec_budget: Optional[ExecutionBudget] = None,
+    block_policy_fn: Optional[Callable[..., List[float]]] = None,
 ) -> List[Tuple[float, float, PlacementState]]:
     """
     执行 Anytime 迭代加宽束搜索（宽度序列默认 1 → 2 → 4）。
@@ -193,6 +229,8 @@ def run_id_beam_search(
     )
 
     for round_idx, width in enumerate(widths):
+        if exec_budget is not None and exec_budget.exhausted:
+            break
         if hard_deadline is not None and time.perf_counter() >= hard_deadline:
             break
         ems_strat, rmode, use_comp = mode_cycle[round_idx % len(mode_cycle)]
@@ -217,6 +255,12 @@ def run_id_beam_search(
             hard_deadline=hard_deadline,
             candidates=candidates,
             best_vol_ratio=best_vol_ratio,
+            block_generator_fn=block_generator_fn,
+            state_scorer_fn=state_scorer_fn,
+            value_pruner_fn=value_pruner_fn,
+            trajectory_recorder=trajectory_recorder,
+            exec_budget=exec_budget,
+            block_policy_fn=block_policy_fn,
         )
         if done:
             break

@@ -1,0 +1,227 @@
+/* tokens.css — 3D-AICIVS 统一设计令牌真相源（基于 1920×1080 1x / 1rem=16px 标定） */
+:root {
+  /* 1. 分辨率缩放基准标尺（由 viewportScale.js 动态更新） */
+  --ui-scale: 1;
+  --ui-base-font: 16px;
+  --ui-base-w: 1920;
+  --ui-base-h: 1080;
+
+  /* 2. 品牌主色与中性 Slate 色阶（品牌蓝 + 蓝灰工程科技） */
+  --ui-accent: #2563eb;
+  --ui-accent-hover: #1d4ed8;
+  --ui-accent-active: #1e40af;
+  --ui-accent-subtle: #eff6ff;
+  --ui-accent-border: #bfdbfe;
+  --ui-accent-glow: rgba(37, 99, 235, 0.24);
+
+  --ui-slate-950: #020617;
+  --ui-slate-900: #0f172a;
+  --ui-slate-800: #1e293b;
+  --ui-slate-700: #334155;
+  --ui-slate-600: #475569;
+  --ui-slate-500: #64748b;
+  --ui-slate-400: #94a3b8;
+  --ui-slate-300: #cbd5e1;
+  --ui-slate-200: #e2e8f0;
+  --ui-slate-100: #f1f5f9;
+  --ui-slate-50: #f8fafc;
+
+  /* 3. 表面、玻璃磨砂与文字令牌 */
+  --ui-bg-canvas: #dce5ef;
+  --ui-bg-canvas-mesh:
+    radial-gradient(56rem 34rem at 12% 8%, rgba(56, 189, 248, 0.24) 0%, transparent 62%),
+    radial-gradient(52rem 36rem at 88% 12%, rgba(99, 102, 241, 0.16) 0%, transparent 60%),
+    radial-gradient(64rem 38rem at 52% 96%, rgba(37, 99, 235, 0.14) 0%, transparent 64%),
+    linear-gradient(155deg, #d6e3f0 0%, #e6eff8 50%, #d4e1ee 100%);
+  --ui-bg-surface: #ffffff;
+  --ui-bg-surface-alpha: rgba(255, 255, 255, 0.68);
+  --ui-bg-glass-strong: rgba(255, 255, 255, 0.78);
+  --ui-bg-glass-head: rgba(255, 255, 255, 0.46);
+  --ui-bg-subtle: rgba(248, 250, 252, 0.76);
+  --ui-bg-muted: rgba(241, 245, 249, 0.78);
+
+  --ui-text-primary: #0f172a;
+  --ui-text-secondary: #334155;
+  --ui-text-muted: #475569;   /* AA 7.0:1（原 #64748b 4.76:1，为给 subtle 让出对比度而下移一级） */
+  --ui-text-subtle: #64748b;  /* AA 4.76:1（原 #94a3b8 2.56:1 不达标） */
+  --ui-text-inverse: #ffffff;
+
+  --ui-border-subtle: rgba(226, 232, 240, 0.85);
+  --ui-border-default: #cbd5e1;
+  --ui-border-strong: #94a3b8;
+  --ui-border-glass: rgba(255, 255, 255, 0.78);
+  --ui-blur-glass: blur(1.125rem) saturate(165%);
+  --ui-blur-glass-sm: blur(0.75rem) saturate(155%);
+  --ui-modal-frame-bg: rgba(255, 255, 255, 0.44);
+  --ui-modal-frame-border: rgba(255, 255, 255, 0.78);
+  --ui-modal-content-bg: rgba(255, 255, 255, 0.96);
+  --ui-modal-content-border: rgba(203, 213, 225, 0.72);
+  --ui-blur-modal-frame: blur(1.375rem) saturate(180%);
+  --ui-shadow-modal-frame: 0 1.25rem 2.75rem -0.5rem rgba(15, 23, 42, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  /* 4. 语义状态色 */
+  --ui-success: #059669;
+  --ui-success-solid: #047857;        /* 实底白字按钮：白字对比 5.48:1（AA） */
+  --ui-success-solid-hover: #065f46;
+  --ui-success-hover: #047857;
+  --ui-success-bg: #ecfdf5;
+  --ui-success-border: #a7f3d0;
+  --ui-success-text: #065f46;
+
+  --ui-warning: #d97706;
+  --ui-warning-solid: #b45309;        /* 实底白字按钮：白字对比 5.02:1（AA） */
+  --ui-warning-solid-hover: #92400e;
+  --ui-warning-hover: #b45309;
+  --ui-warning-bg: #fffbeb;
+  --ui-warning-border: #fde68a;
+  --ui-warning-text: #92400e;
+
+  --ui-danger: #dc2626;
+  --ui-danger-hover: #b91c1c;
+  --ui-danger-bg: #fef2f2;
+  --ui-danger-border: #fecaca;
+  --ui-danger-text: #991b1b;
+
+  --ui-info: #0284c7;
+  --ui-info-hover: #0369a1;
+  --ui-info-bg: #f0f9ff;
+  --ui-info-border: #bae6fd;
+  --ui-info-text: #075985;
+
+  /* 5. 3D 视口与提示浮层：统一深黑磨砂毛玻璃令牌（区分于常规浅色磨砂窗口） */
+  --ui-hud-bg: rgba(10, 14, 22, 0.74);
+  --ui-hud-bg-soft: rgba(10, 14, 22, 0.62);
+  --ui-hud-bg-elevated: rgba(16, 22, 34, 0.84);
+  --ui-hud-border: rgba(255, 255, 255, 0.16);
+  --ui-hud-text: #f8fafc;
+  --ui-hud-muted: #cbd5e1;
+  --ui-hud-accent: #38bdf8;
+  --ui-hud-accent-bg: rgba(56, 189, 248, 0.2);
+  --ui-blur-hud: blur(1.125rem) saturate(170%);
+
+  /* 6. 字体栈（零外部 CDN） */
+  --ui-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  --ui-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* 7. 7 级 rem 字阶（规格 SPEC.md §3，1x = 11 / 12 / 13 / 14 / 16 / 20 / 24 px） */
+  --ui-text-2xs: 0.75rem;   /* 兼容别名：12px 下限（原 0.6875rem=11px 违反 SPEC §3） */
+  --ui-text-xs: 0.75rem;
+  --ui-text-sm: 0.8125rem;
+  --ui-text-md: 0.875rem;
+  --ui-text-lg: 1rem;
+  --ui-text-xl: 1.25rem;
+  --ui-text-2xl: 1.5rem;
+  --ui-text-base: var(--ui-text-md); /* 兼容别名，新代码用 --ui-text-md */
+  --ui-weight-regular: 400;
+  --ui-weight-medium: 500;
+  --ui-weight-semibold: 600;
+  --ui-weight-bold: 700;
+  --ui-leading-tight: 1.25;
+  --ui-leading-normal: 1.5;
+
+  /* 8. 间距标尺（4px = 0.25rem 网格） */
+  --ui-space-1: 0.25rem;
+  --ui-space-2: 0.5rem;
+  --ui-space-3: 0.75rem;
+  --ui-space-4: 1rem;
+  --ui-space-5: 1.25rem;
+  --ui-space-6: 1.5rem;
+  --ui-space-8: 2rem;
+  --ui-space-10: 2.5rem;
+
+  /* 9. 控件高度（规格 §4，28 / 32 / 40 px，按钮/输入/下拉/分段/Chip 共用） */
+  --ui-h-sm: 1.75rem;
+  --ui-h-md: 2rem;
+  --ui-h-lg: 2.5rem;
+  --ui-pad-x-sm: 0.5rem;
+  --ui-pad-x-md: 0.75rem;
+  --ui-pad-x-lg: 1rem;
+
+  /* 10. 圆角（4 / 6 / 8 / 12 px + 999px pill） */
+  --ui-radius-xs: 0.25rem;
+  --ui-radius-control: 0.375rem;
+  --ui-radius-input: var(--ui-radius-control);
+  --ui-radius-md: 0.5rem;
+  --ui-radius-card: 0.75rem;
+  --ui-radius-pill: 999px;
+  --ui-radius-sm: var(--ui-radius-control); /* 兼容别名 */
+  --ui-radius-lg: var(--ui-radius-card);    /* 兼容别名 */
+  --ui-radius-xl: var(--ui-radius-card);    /* 兼容别名 */
+
+  /* 11. 阴影与动效（含磨砂玻璃顶部高光内描边） */
+  --ui-shadow-card: 0 0.25rem 1.25rem -0.25rem rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --ui-shadow-popover: 0 0.75rem 2rem -0.375rem rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --ui-shadow-modal: 0 1.25rem 2.5rem -0.625rem rgba(15, 23, 42, 0.22);
+  --ui-shadow-hud: 0 0.75rem 2rem -0.375rem rgba(2, 6, 23, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --ui-shadow-sm: var(--ui-shadow-card);    /* 兼容别名 */
+  --ui-shadow-md: var(--ui-shadow-popover); /* 兼容别名 */
+  --ui-shadow-lg: var(--ui-shadow-modal);   /* 兼容别名 */
+  --ui-focus-ring: 0 0 0 2px var(--ui-bg-surface), 0 0 0 4px var(--ui-accent-glow);
+  --ui-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --ui-duration-fast: 140ms;
+  --ui-duration-base: 200ms;
+
+  /* 12. 全局唯一 Z-Index 层级表（禁止业务代码裸写数字 z-index） */
+  --z-canvas: 0;
+  --z-sticky: 1;      /* 表头/吸附元素 */
+  --z-dock: 100;
+  --z-inspector: 200;
+  --z-popover: 300;
+  --z-toast: 400;
+  --z-modal: 500;
+  --z-tooltip: 600;
+
+  /* 13. 旧变量兼容别名层（供存量样式平滑过渡） */
+  --primary: var(--ui-accent);
+  --primary-hover: var(--ui-accent-hover);
+  --primary-light: var(--ui-accent-subtle);
+  --primary-glow: var(--ui-accent-glow);
+  --slate-900: var(--ui-slate-900);
+  --slate-800: var(--ui-slate-800);
+  --slate-700: var(--ui-slate-700);
+  --slate-600: var(--ui-slate-600);
+  --slate-500: var(--ui-slate-500);
+  --slate-400: var(--ui-slate-400);
+  --slate-300: var(--ui-slate-300);
+  --slate-200: var(--ui-slate-200);
+  --slate-100: var(--ui-slate-100);
+  --slate-50: var(--ui-slate-50);
+  --success: var(--ui-success);
+  --success-light: var(--ui-success-bg);
+  --danger: var(--ui-danger-text);
+  --danger-light: var(--ui-danger-bg);
+  --glass-bg: var(--ui-bg-surface-alpha);
+  --glass-border: var(--ui-border-glass);
+  --shadow-sm: var(--ui-shadow-sm);
+  --shadow-md: var(--ui-shadow-md);
+  --shadow-lg: var(--ui-shadow-lg);
+  --c-accent: var(--ui-accent);
+  --c-accent-subtle: var(--ui-accent-subtle);
+  --c-border: var(--ui-border-default);
+  --c-text: var(--ui-text-primary);
+  --c-text-muted: var(--ui-text-muted);
+  --c-danger: var(--ui-danger);
+  --c-success: var(--ui-success);
+  --c-warning: var(--ui-warning);
+  --radius-sm: var(--ui-radius-sm);
+  --radius-md: var(--ui-radius-md);
+  --h-sm: var(--ui-h-sm);
+  --h-md: var(--ui-h-md);
+  --h-lg: var(--ui-h-lg);
+}
+
+/* 预留暗色主题槽位 */
+[data-theme="dark"] {
+  --ui-bg-canvas: #0b1120;
+  --ui-bg-surface: #0f172a;
+  --ui-bg-surface-alpha: rgba(15, 23, 42, 0.92);
+  --ui-bg-subtle: #1e293b;
+  --ui-bg-muted: #334155;
+  --ui-text-primary: #f8fafc;
+  --ui-text-secondary: #e2e8f0;
+  --ui-text-muted: #94a3b8;
+  --ui-border-subtle: #1e293b;
+  --ui-border-default: #334155;
+  --ui-border-strong: #475569;
+  --ui-border-glass: rgba(148, 163, 184, 0.2);
+}

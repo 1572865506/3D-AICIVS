@@ -375,3 +375,90 @@ class TestPrecheckRulesEndpoint:
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+
+class TestExtendedCommercialConflictChecks:
+    """商业级规则校验新增维度：超限尺寸、承重低于自重、多站后卸封门对称冲突。"""
+
+    def test_err_dim_oversize_raw_and_cargo_sku(self):
+        container = {"usable": {"L": 5.9, "W": 2.35, "H": 2.39}}
+        report = inspect_manifest_rule_conflicts([
+            {"sku": "BIG-ALL", "name": "超大设备", "w": 6.2, "d": 2.5, "h": 2.5, "weight": 500},
+            {"sku": "BIG-UP", "name": "超高立放箱", "w": 1.0, "d": 0.8, "h": 2.5, "allowedOrientation": "upright"},
+        ], container=container)
+        assert report["has_errors"] is True
+        assert [e["code"] for e in report["errors"]] == ["ERR_DIM_OVERSIZE", "ERR_DIM_OVERSIZE"]
+
+        c_spec = ContainerSpec(code="20GP", inner_dim=BoxDim(5.9, 2.35, 2.39), max_payload_kg=28000.0)
+        sku_report = inspect_cargo_rule_conflicts([
+            CargoSKU(
+                sku_id="BIG-SKU", name="超宽立放柜",
+                box=BoxDim(2.45, 2.40, 2.45), weight_kg=400.0,
+                quantity=QuantityPlan(required=1),
+                orientation_policy=OrientationPolicy(rules=()),
+            )
+        ], container=c_spec)
+        assert [e["code"] for e in sku_report["errors"]] == ["ERR_DIM_OVERSIZE"]
+
+    def test_warn_bearing_lt_weight_and_symmetric_stop_door_conflict(self):
+        report = inspect_manifest_rule_conflicts([
+            {
+                "sku": "WT-BAD", "name": "重机箱",
+                "w": 0.8, "d": 0.6, "h": 0.6, "weight": 80.0,
+                "maxBearingKg": 50.0, "topStackPermission": "SELF_ONLY",
+            },
+            {
+                "sku": "WT-FORBID", "name": "禁压重箱",
+                "w": 0.8, "d": 0.6, "h": 0.6, "weight": 80.0,
+                "maxBearingKg": 50.0, "topStackPermission": "FORBIDDEN",
+            },
+            {
+                "sku": "STOP2-DOOR", "name": "二站货",
+                "w": 0.5, "d": 0.4, "h": 0.4, "weight": 10.0,
+                "unloadStop": 2, "requirement": "封柜门",
+            },
+        ])
+        assert _codes(report) == ["WARN_BEARING_LT_WEIGHT", "WARN_ZONE_STOP_CONFLICT"]
+        assert report["warnings"][0]["sku_id"] == "WT-BAD"
+        assert report["warnings"][1]["sku_id"] == "STOP2-DOOR"
+
+        sku_rep = inspect_cargo_rule_conflicts([
+            CargoSKU(
+                sku_id="STOP3-DOOR", name="三站封门货",
+                box=BoxDim(0.5, 0.4, 0.4), weight_kg=12.0,
+                quantity=QuantityPlan(required=4),
+                target_zone=ZoneType.DOOR, unload_stop=3,
+                stacking_policy=StackingPolicy(max_bearing_kg=8.0, allow_stacking_on_top=True),
+            )
+        ])
+        assert set(_codes(sku_rep)) == {"WARN_BEARING_LT_WEIGHT", "WARN_ZONE_STOP_CONFLICT"}
+
+
+def test_frontend_rule_conflicts_and_ui_contract():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not available")
+    root = Path(__file__).resolve().parents[1]
+    script = (
+        f"const wf = require({json.dumps(str(root / 'frontend/src/manifestWorkflow.js'))});\n"
+        "const c1 = wf.inspectSkuRuleConflicts({"
+        "  sku:'S1', w:0.5, d:0.4, h:0.3, allowedOrientation:'allow_flat', allowFlat:true, flatOnlyOnTop:true, mustBeOnFloor:true"
+        "}, {intL:12.032, intW:2.352, intH:2.698});\n"
+        "const c2 = wf.inspectSkuRuleConflicts({"
+        "  sku:'S2', w:0.5, d:0.4, h:3.0, allowedOrientation:'allow_flat', allowFlat:true"
+        "}, {intL:12.032, intW:2.352, intH:2.698});\n"
+        "console.log(JSON.stringify({c1: c1.map(x=>x.code), c2: c2.map(x=>x.code)}));\n"
+    )
+    out = subprocess.check_output([node, "-e", script], text=True)
+    data = json.loads(out)
+    assert "WARN_FLOOR_AND_TOP_ONLY" in data["c1"]
+    assert "WARN_HEIGHT_REQUIRES_FLAT" in data["c2"]
+
+    html = (root / "index.html").read_text(encoding="utf-8")
+    assert "advDetails.open = false" in html
+    assert "runBtn.querySelector('span[data-i18n=\"config.runBtn\"], span:last-child')" in html
+    assert "runBtn.querySelector('span');" not in html

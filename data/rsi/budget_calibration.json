@@ -1,0 +1,13 @@
+{
+  "prod_equiv_steps": 11368,
+  "budget_s": 10.0,
+  "cases": 30,
+  "steps_p25": 11368,
+  "steps_p50": 17642,
+  "steps_p75": 40074,
+  "steps_max": 80313,
+  "mean_utilization_pct": 64.2708,
+  "machine": "macOS-26.2-arm64-arm-64bit",
+  "python": "3.11.9",
+  "calibrated_at": "2026-12-12T13:27:38Z"
+}

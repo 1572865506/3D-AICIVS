@@ -63,7 +63,7 @@ FIELD_SYNONYMS: Dict[str, List[Tuple[re.Pattern[str], float]]] = {
         (re.compile(r"(产品数量|总件数|总数量|pcs|pieces|units)", re.I), 0.92),
     ],
     "unit_weight": [
-        (re.compile(r"(单箱毛重|单箱重|单重|每箱重|unit\s*g\.?w\.?|g\.?w\.?\s*/\s*ctn|weight\s*/\s*box)", re.I), 1.0),
+        (re.compile(r"(单箱毛重|单箱重|单件毛重|单件重|单重|每箱重|每件重|件重|unit\s*g\.?w\.?|g\.?w\.?\s*/\s*ctn|weight\s*/\s*box)", re.I), 1.0),
         (re.compile(r"(毛重|重量|g\.?w\.?|weight)", re.I), 0.70),
         (re.compile(r"(净重|n\.?w\.?)", re.I), 0.55),
     ],
@@ -79,7 +79,34 @@ FIELD_SYNONYMS: Dict[str, List[Tuple[re.Pattern[str], float]]] = {
         (re.compile(r"^(体积|cbm|vol|volume)(\(|（|$|\s)", re.I), 0.85),
     ],
     "requirement": [
-        (re.compile(r"(摆放要求|装柜要求|装载要求|堆码要求|要求|注意事项|备注|requirement|remark|note|rule)", re.I), 0.95),
+        (re.compile(r"(摆放要求|摆放规则|装柜要求|装柜规则|装载要求|装载规则|装箱要求|堆码要求|要求|注意事项|备注|requirement|remark|note|rule)", re.I), 0.95),
+    ],
+    "allowed_orientation": [
+        (re.compile(r"(摆放朝向|旋转朝向|货物朝向|是否允许平放|允许平放|朝向|allowed[_\s-]*orientation)", re.I), 0.95),
+    ],
+    "max_stack_layers": [
+        (re.compile(r"(最大堆叠层数|限叠层数|限堆层数|最大层数|堆码层数|堆叠层数|限高层数|max[_\s-]*stack[_\s-]*layers)", re.I), 0.95),
+    ],
+    "max_bearing_kg": [
+        (re.compile(r"(单箱承重|承重上限|最大承重|顶面承重|max[_\s-]*bearing[_\s-]*kg)", re.I), 0.95),
+    ],
+    "max_pressure_kg_m2": [
+        (re.compile(r"(表面压强|压强上限|max[_\s-]*pressure[_\s-]*kg[_\s-]*m2)", re.I), 0.95),
+    ],
+    "must_be_on_floor": [
+        (re.compile(r"(是否必须落地|必须落地|落地要求|接地要求|仅放底层|必须置底|must[_\s-]*be[_\s-]*on[_\s-]*floor)", re.I), 0.95),
+    ],
+    "allow_stacking_on_top": [
+        (re.compile(r"(上方堆叠|允许压顶|顶部堆叠|顶部承载|可否压顶|allow[_\s-]*stacking[_\s-]*on[_\s-]*top)", re.I), 0.95),
+    ],
+    "is_elastic": [
+        (re.compile(r"(弹性件|弹性缓冲|允许少放|可少放|is[_\s-]*elastic)", re.I), 0.95),
+    ],
+    "unload_stop": [
+        (re.compile(r"(卸货站序|卸货顺序|站点|unload[_\s-]*stop)", re.I), 0.95),
+    ],
+    "fragile": [
+        (re.compile(r"(是否易碎|易碎标记|易碎品|fragile)", re.I), 0.95),
     ],
 }
 
@@ -200,19 +227,28 @@ def map_columns(
 
         best_c = None
         best_sc = 0.0
+        best_empty_numeric = False
         for c_idx, hdr in enumerate(headers):
             if c_idx in used_cols:
                 continue
             sc = _header_match_score(hdr, field)
+            empty_num = False
             if require_numeric and num_ratios[c_idx] < 0.35:
-                sc *= 0.2
+                if sc >= 0.80:
+                    # 表头精准命中但单元格为占位符/空值：仍保留映射并降权，方便前端透传与提示
+                    sc *= 0.65
+                    empty_num = True
+                else:
+                    sc *= 0.2
             if require_compound:
                 sc = max(sc, comp_ratios[c_idx] * 0.95) if comp_ratios[c_idx] >= 0.4 else sc * 0.2
             if sc > best_sc:
                 best_sc = sc
                 best_c = c_idx
+                best_empty_numeric = empty_num
         if best_c is not None and best_sc >= 0.45:
-            return best_c, round(min(1.0, best_sc), 2), "表头与数据特征自动匹配"
+            reason = "表头精准命中（列内有效数值为空/占位符，将按通用密度估算）" if best_empty_numeric else "表头与数据特征自动匹配"
+            return best_c, round(min(1.0, best_sc), 2), reason
         return None
 
     # 1. 优先识别尺寸列或复合尺寸列
@@ -320,8 +356,13 @@ def map_columns(
         used_cols.add(c_idx)
         result["cartons"] = {"col_idx": c_idx, "source_col": headers[c_idx], "confidence": conf, "unit": "boxes", "reason": reason}
 
-    # 5. 品名、补充描述、SKU 与摆放要求
-    for f in ("name", "name_extra", "sku_id", "requirement"):
+    # 5. 品名、补充描述、SKU、摆放要求与可选结构化规则列
+    for f in (
+        "name", "name_extra", "sku_id", "requirement",
+        "allowed_orientation", "max_stack_layers", "max_bearing_kg",
+        "max_pressure_kg_m2", "must_be_on_floor", "allow_stacking_on_top",
+        "is_elastic", "unload_stop", "fragile",
+    ):
         picked = pick_best(f, require_numeric=False)
         if picked:
             c_idx, conf, reason = picked

@@ -1,0 +1,281 @@
+/**
+ * legacy-bridge.css — 旧控件类名到统一控件家族的过渡映射桥
+ *
+ * 用途：在业务 HTML/JS 仍保留旧类名期间，将按钮、Chip、分段、页签统一收敛到 SPEC.md 规格。
+ * 映射来源：frontend/src/design/SPEC.md 第 4.1 节（家族映射）与第 4.2 节（状态规则）。
+ * 生命周期：P4 迁移完成后删除。
+ */
+
+/* 1. 按钮家族公共样式（共享尺寸基座、圆角、字重、过渡与交互态） */
+.btn-action-pill,
+.btn-island-action,
+.tool-action-btn,
+.btn-chip,
+.close-btn,
+.color-swatch-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-1);
+  border: 1px solid var(--ui-border-default);
+  border-radius: var(--ui-radius-control);
+  font-family: inherit;
+  font-weight: var(--ui-weight-semibold);
+  line-height: var(--ui-leading-tight);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--ui-duration-fast) var(--ui-ease),
+              border-color var(--ui-duration-fast) var(--ui-ease),
+              color var(--ui-duration-fast) var(--ui-ease),
+              transform var(--ui-duration-fast) var(--ui-ease),
+              box-shadow var(--ui-duration-fast) var(--ui-ease);
+}
+
+/* 2. 尺寸分组（SPEC §4 & §4.1） */
+.btn-action-pill {
+  height: var(--ui-h-md);
+  padding: 0 var(--ui-pad-x-md);
+  font-size: var(--ui-text-xs);
+}
+
+.btn-island-action,
+.tool-action-btn,
+.btn-chip {
+  height: var(--ui-h-sm);
+  padding: 0 var(--ui-pad-x-sm);
+  font-size: var(--ui-text-2xs);
+}
+
+.close-btn,
+.color-swatch-btn {
+  width: var(--ui-h-sm);
+  height: var(--ui-h-sm);
+  padding: 0;
+}
+
+.close-btn {
+  font-size: var(--ui-text-md);
+}
+
+/* 3. 默认外观分组 */
+.btn-action-pill,
+.btn-action-pill.secondary,
+.tool-action-btn,
+.btn-chip {
+  background: var(--ui-bg-glass-strong);
+  border-color: var(--ui-border-default);
+  color: var(--ui-text-secondary);
+}
+
+.btn-island-action {
+  background: var(--ui-bg-muted);
+  border-color: transparent;
+  color: var(--ui-text-secondary);
+}
+
+.close-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ui-text-muted);
+}
+
+.color-swatch-btn {
+  border: 2px solid var(--ui-bg-surface);
+}
+
+/* 4. 语义外观变体 */
+.btn-action-pill.primary,
+.btn-island-action.primary,
+.tool-action-btn.primary {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-text-inverse);
+}
+
+.tool-action-btn.danger-solid {
+  background: var(--ui-danger);
+  border-color: var(--ui-danger);
+  color: var(--ui-text-inverse);
+}
+
+.tool-action-btn.danger-subtle {
+  background: var(--ui-danger-bg);
+  border-color: var(--ui-danger-border);
+  color: var(--ui-danger-text);
+}
+
+/* 5. 共享状态规则（SPEC §4.2：hover 不位移不缩放；选中不实底） */
+.btn-action-pill:hover:not(:disabled),
+.btn-action-pill.secondary:hover:not(:disabled),
+.tool-action-btn:hover:not(:disabled),
+.btn-chip:hover:not(:disabled) {
+  background: var(--ui-bg-subtle);
+  border-color: var(--ui-border-strong);
+  color: var(--ui-text-primary);
+}
+
+.btn-island-action:hover:not(:disabled) {
+  background: var(--ui-border-subtle);
+  border-color: transparent;
+  color: var(--ui-text-primary);
+}
+
+.close-btn:hover:not(:disabled) {
+  background: var(--ui-bg-muted);
+  border-color: transparent;
+  color: var(--ui-text-primary);
+}
+
+.btn-action-pill.primary:hover:not(:disabled),
+.btn-island-action.primary:hover:not(:disabled),
+.tool-action-btn.primary:hover:not(:disabled) {
+  background: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+  color: var(--ui-text-inverse);
+}
+
+.tool-action-btn.danger-solid:hover:not(:disabled) {
+  background: var(--ui-danger-hover);
+  border-color: var(--ui-danger-hover);
+  color: var(--ui-text-inverse);
+}
+
+.tool-action-btn.danger-subtle:hover:not(:disabled) {
+  background: var(--ui-danger);
+  border-color: var(--ui-danger);
+  color: var(--ui-text-inverse);
+}
+
+/* 选中（开关型 chip，SPEC §4.2：浅主色底 + 主色边框 + 深蓝文字，绝不用实底） */
+.btn-action-pill.active,
+.btn-action-pill.secondary.active,
+.btn-island-action.active,
+.btn-chip.active,
+.btn-action-pill.active:hover:not(:disabled),
+.btn-action-pill.secondary.active:hover:not(:disabled),
+.btn-island-action.active:hover:not(:disabled),
+.btn-chip.active:hover:not(:disabled) {
+  background: var(--ui-accent-subtle);
+  border-color: var(--ui-accent-border);
+  color: var(--ui-accent-hover);
+}
+
+.color-swatch-btn.active {
+  box-shadow: 0 0 0 2px var(--ui-accent);
+}
+
+/* 6. 轨道类控件（分段 / 抽屉页签，SPEC §4.1–4.2：轨道 28px、子项 24px、白底蓝字选中） */
+.segmented-control,
+.left-drawer-tabs {
+  box-sizing: border-box;
+  height: var(--ui-h-sm);
+  padding: 2px;
+  gap: 2px;
+  align-items: center;
+  background: var(--ui-bg-muted);
+  border: none;
+  border-radius: var(--ui-radius-control);
+}
+
+.segmented-control {
+  display: inline-flex;
+}
+
+.left-drawer-tabs {
+  display: flex;
+  flex-shrink: 0;
+  margin: var(--ui-space-2) var(--ui-space-3) 0;
+}
+
+.seg-btn,
+.left-drawer-tab-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ui-space-1);
+  height: 1.5rem;
+  padding: 0 var(--ui-pad-x-sm);
+  border: none;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-family: inherit;
+  font-weight: var(--ui-weight-semibold);
+  line-height: var(--ui-leading-tight);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--ui-duration-fast) var(--ui-ease),
+              color var(--ui-duration-fast) var(--ui-ease),
+              transform var(--ui-duration-fast) var(--ui-ease),
+              box-shadow var(--ui-duration-fast) var(--ui-ease);
+}
+
+.seg-btn {
+  font-size: var(--ui-text-2xs);
+}
+
+.left-drawer-tab-btn {
+  flex: 1;
+  font-size: var(--ui-text-xs);
+}
+
+.seg-btn:hover:not(:disabled),
+.left-drawer-tab-btn:hover:not(:disabled) {
+  color: var(--ui-text-primary);
+}
+
+.seg-btn.active,
+.left-drawer-tab-btn.is-active {
+  background: var(--ui-bg-surface);
+  color: var(--ui-accent-hover);
+  box-shadow: var(--ui-shadow-card);
+}
+
+/* 7. 全家族共享按下 / 禁用 / 焦点状态 */
+.btn-action-pill:active:not(:disabled),
+.btn-island-action:active:not(:disabled),
+.tool-action-btn:active:not(:disabled),
+.btn-chip:active:not(:disabled),
+.close-btn:active:not(:disabled),
+.color-swatch-btn:active:not(:disabled),
+.seg-btn:active:not(:disabled),
+.left-drawer-tab-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-action-pill:disabled,
+.btn-island-action:disabled,
+.tool-action-btn:disabled,
+.btn-chip:disabled,
+.close-btn:disabled,
+.color-swatch-btn:disabled,
+.seg-btn:disabled,
+.left-drawer-tab-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+:where(.btn-action-pill, .btn-island-action, .tool-action-btn, .btn-chip, .close-btn, .color-swatch-btn, .seg-btn, .left-drawer-tab-btn):focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+
+/* 5. 无障碍焦点环：旧控件家族与 ui-* 组件保持一致（P4 迁移完成后随本文件删除） */
+.btn-action-pill:focus-visible,
+.btn-island-action:focus-visible,
+.tool-action-btn:focus-visible,
+.btn-chip:focus-visible,
+.close-btn:focus-visible,
+.color-swatch-btn:focus-visible,
+.seg-btn:focus-visible,
+.left-drawer-tab-btn:focus-visible,
+.left-footer-chip:focus-visible,
+.aicivs-btn-primary:focus-visible,
+.aicivs-close:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}

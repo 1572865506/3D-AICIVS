@@ -45,7 +45,14 @@ class InputNormalizer:
     # 竖装精密显示/易碎品类（禁止默认平放压碎屏幕）
     _PRECISION_UPRIGHT_RE = re.compile(
         r'显示器|一体机|液晶|屏幕|便携屏|电视|面板|精密|易碎|玻璃|'
+        r'(?:[0-9.]+\s*寸.{0,12}屏)|'
         r'monitor|display|screen|tv|panel|glass|fragile',
+        re.IGNORECASE,
+    )
+    # 托盘/设备/机械/冷链等整装立放品类（严禁侧卧翻倒，但不归入 FRAGILE 类）
+    _UNITIZED_UPRIGHT_RE = re.compile(
+        r'托盘|栈板|木箱|设备|机柜|发动机|冷链|生鲜|医药|器械|机械|备件|'
+        r'pallet|skid|crate|equipment|cabinet|machinery',
         re.IGNORECASE,
     )
     # 严格玻璃/液晶屏易碎品类（需要顶面承重保护 + 禁止重货压顶）
@@ -130,7 +137,7 @@ class InputNormalizer:
             zone = ZoneType.REAR
 
         # 2. Door seal detection
-        elif re.search(r'封柜门|封门|放门口|门口|靠门|门端|门区|最后放|最后装|door|front|near\s*door', req, re.IGNORECASE):
+        elif re.search(r'封柜?门|放柜?门|放门口|门口|靠门|门端|门区|最后放|最后装|door|front|near\s*door', req, re.IGNORECASE):
             roles.append(PackingRole.DOOR_SEAL)
             zone = ZoneType.DOOR
 
@@ -227,7 +234,13 @@ class InputNormalizer:
 
         if not has_explicit_ori:
             is_precision_or_fragile = bool(InputNormalizer._PRECISION_UPRIGHT_RE.search(combined_str))
+            is_unitized_upright = bool(InputNormalizer._UNITIZED_UPRIGHT_RE.search(combined_str))
             must_floor = bool(raw_item.get('mustBeOnFloor', False))
+            raw_wt = raw_item.get('_resolved_weight_kg', raw_item.get('weight', raw_item.get('weightKg')))
+            try:
+                is_heavy_unit = float(raw_wt) >= 40.0 if raw_wt is not None else False
+            except (TypeError, ValueError):
+                is_heavy_unit = False
             is_tall_slender = False
             is_already_flat = False
             if any(k in raw_item for k in ('dimensions', 'w', 'x', 'h', 'z')):
@@ -241,7 +254,7 @@ class InputNormalizer:
                         is_already_flat = True
                 except (KeyError, TypeError, ValueError):
                     pass
-            if is_precision_or_fragile or must_floor or is_tall_slender or is_already_flat:
+            if is_precision_or_fragile or is_unitized_upright or is_heavy_unit or must_floor or is_tall_slender or is_already_flat:
                 allow_flat = False
                 allow_side = False
                 keep_upright = True
@@ -418,7 +431,7 @@ class InputNormalizer:
             stack_on_self = bool(raw_stack_self) if raw_stack_self is not None else True
 
         # 易碎玻璃/液晶屏顶面承重保护（仅在未显式配置 maxBearingKg/maxStackWeight 时生效）
-        is_glass_fragile = bool(InputNormalizer._GLASS_FRAGILE_RE.search(combined_str))
+        is_glass_fragile = bool(InputNormalizer._GLASS_FRAGILE_RE.search(combined_str)) or bool(raw_item.get('fragile'))
         is_precision_display = bool(InputNormalizer._PRECISION_UPRIGHT_RE.search(combined_str))
         if max_bearing is None and is_glass_fragile:
             raw_w = raw_item.get('_resolved_weight_kg', raw_item.get('weight', raw_item.get('weightKg')))
@@ -501,7 +514,13 @@ class InputNormalizer:
                 min_base_height=(float(entry["minBaseHeight"]) if entry.get("minBaseHeight") is not None else None),
                 condition=str(entry.get("condition", "ALWAYS")).upper(),
             ))
+        _has_upright_rule = any(r.orientation == OrientationMode.UPRIGHT for r in rules)
+        _has_flat_rule = any(r.orientation == OrientationMode.FLAT for r in rules)
+        _has_side_rule = any(r.orientation == OrientationMode.SIDE for r in rules)
         orientation_policy = OrientationPolicy(
+            allow_upright=bool(orientation["allowUpright"]) if "allowUpright" in orientation else (_has_upright_rule or not rules),
+            allow_flat=bool(orientation["allowFlat"]) if "allowFlat" in orientation else _has_flat_rule,
+            allow_side=bool(orientation["allowSide"]) if "allowSide" in orientation else _has_side_rule,
             rules=tuple(rules),
             max_flat_stack_layers=int(orientation.get("maxFlatLayers", 1)),
             flat_only_on_top=bool(orientation.get("flatOnlyOnTop", False)),
@@ -550,19 +569,34 @@ class InputNormalizer:
         # 在 cargoProfile 里写 stackPolicy.maxBearingKg 却不生效（静默忽略）。
         _bearing_alias = stack.get("maxBearingKg")
         _pressure_alias = stack.get("maxPressureKgM2")
+        _eff_bearing = (
+            compression_policy.max_top_load_kg if compression_policy.max_top_load_kg is not None
+            else (float(_bearing_alias) if _bearing_alias is not None else None)
+        )
+        _eff_pressure = (
+            compression_policy.max_pressure_kg_m2 if compression_policy.max_pressure_kg_m2 is not None
+            else (float(_pressure_alias) if _pressure_alias is not None else None)
+        )
+        _fragile_flag = bool(handling.get("fragile", False))
+        _raw_forbidden_above = stack.get("forbiddenAboveCategories")
+        if _raw_forbidden_above is not None:
+            _forbidden_above = tuple(CargoClass(str(v).upper()) for v in _raw_forbidden_above)
+        elif _fragile_flag and allow_top_p and _eff_bearing is None and _eff_pressure is None:
+            # 显式标记易碎且开放顶部堆叠、未填定量承重时，默认严禁重货压顶
+            _forbidden_above = (CargoClass.HEAVY,)
+        else:
+            _forbidden_above = ()
         stack_policy = StackingPolicy(
             max_stack_layers=max_layers_p,
-            max_bearing_kg=(compression_policy.max_top_load_kg if compression_policy.max_top_load_kg is not None
-                            else (float(_bearing_alias) if _bearing_alias is not None else None)),
-            max_pressure_kg_m2=(compression_policy.max_pressure_kg_m2 if compression_policy.max_pressure_kg_m2 is not None
-                                else (float(_pressure_alias) if _pressure_alias is not None else None)),
+            max_bearing_kg=_eff_bearing,
+            max_pressure_kg_m2=_eff_pressure,
             min_support_ratio=stability_policy.min_support_ratio,
             max_unsupported_span_m=stability_policy.max_unsupported_span_m,
             allow_stacking_on_top=allow_top_p,
             must_be_on_floor=bool(stack.get("mustBeOnFloor", False)),
             stack_on_self=stack_self_p,
             allowed_above_categories=tuple(CargoClass(str(v).upper()) for v in stack.get("allowedAboveCategories", ())),
-            forbidden_above_categories=tuple(CargoClass(str(v).upper()) for v in stack.get("forbiddenAboveCategories", ())),
+            forbidden_above_categories=_forbidden_above,
             source=source(stack),
         )
         _raw_kit_gid = placement.get("kitGroupId", placement.get("kit_group_id"))
@@ -770,6 +804,8 @@ class InputAdapter:
             else:
                 profile_raw = item.get('cargoProfile', src.get('cargoProfile'))
             profile = InputNormalizer.parse_cargo_profile(profile_raw) if profile_raw is not None else None
+            placement_rules = item.get('placement_rules') or src.get('placement_rules')
+
             if profile is not None:
                 is_elastic = profile.placement_policy.reduction_allowed
                 min_qty = (
@@ -777,7 +813,10 @@ class InputAdapter:
                     if is_elastic else max(profile.placement_policy.minimum_quantity, req_qty)
                 )
             else:
-                is_elastic = InputNormalizer.parse_elasticity(req_text, item.get('isElastic', src.get('isElastic')))
+                explicit_elastic = item.get('isElastic', src.get('isElastic'))
+                if explicit_elastic is None and isinstance(placement_rules, dict) and 'is_elastic' in placement_rules:
+                    explicit_elastic = placement_rules.get('is_elastic')
+                is_elastic = InputNormalizer.parse_elasticity(req_text, explicit_elastic)
                 min_qty = int(src.get('minQuantity', 0 if is_elastic else req_qty))
             quantity = QuantityPlan(
                 required=req_qty,
@@ -785,8 +824,6 @@ class InputAdapter:
                 max_quantity=src.get('maxQuantity'),
                 is_elastic=is_elastic
             )
-
-            placement_rules = item.get('placement_rules') or src.get('placement_rules')
 
             # Parse Requirement Text (Adapter-only!)
             if profile is not None:
@@ -820,29 +857,76 @@ class InputAdapter:
             policy_src['_resolved_weight_kg'] = weight_kg
             for k in (
                 'allowedOrientation', 'allowFlat', 'allowSide', 'allowUpright', 'keepUpright',
-                'orientationRules', 'maxFlatLayers', 'maxStackLayers', 'max_stack_layers', 'max_stack',
+                'orientationRules', 'maxFlatLayers', 'max_flat_layers', 'max_flat_stack_layers',
+                'flatOnlyOnTop', 'flat_only_on_top',
+                'maxStackLayers', 'max_stack_layers', 'max_stack',
                 'maxBearingKg', 'maxStackWeight', 'maxPressureKgM2', 'minSupportRatio', 'maxUnsupportedSpanM',
                 'allowStackingOnTop', 'mustBeOnFloor', 'topStackPermission', 'stackOnSelf',
-                'forbiddenAboveCategories', 'allowedAboveCategories',
+                'forbiddenAboveCategories', 'allowedAboveCategories', 'fragile',
             ):
                 if k in item and k not in policy_src:
                     policy_src[k] = item[k]
                 elif k in item and policy_src.get(k) is None:
                     policy_src[k] = item[k]
 
+            if 'flatOnlyOnTop' not in policy_src and policy_src.get('flat_only_on_top') is not None:
+                policy_src['flatOnlyOnTop'] = bool(policy_src['flat_only_on_top'])
+            if 'maxFlatLayers' not in policy_src:
+                _mf = policy_src.get('max_flat_layers', policy_src.get('max_flat_stack_layers'))
+                if _mf is not None:
+                    policy_src['maxFlatLayers'] = _mf
+
             if profile is None and isinstance(placement_rules, dict):
+                if placement_rules.get('allowed_orientation'):
+                    policy_src.setdefault('allowedOrientation', placement_rules['allowed_orientation'])
                 if placement_rules.get('upright_only') is True:
                     policy_src.setdefault('keepUpright', True)
+                if placement_rules.get('flat_only_on_top') is not None:
+                    policy_src.setdefault('flatOnlyOnTop', bool(placement_rules['flat_only_on_top']))
+                if placement_rules.get('max_flat_layers') is not None:
+                    policy_src.setdefault('maxFlatLayers', placement_rules['max_flat_layers'])
                 if placement_rules.get('allow_stacking_on_top') is False:
                     policy_src.setdefault('allowStackingOnTop', False)
+                if placement_rules.get('stack_on_self') is not None:
+                    policy_src.setdefault('stackOnSelf', bool(placement_rules['stack_on_self']))
                 if placement_rules.get('must_be_on_floor') is True:
                     policy_src.setdefault('mustBeOnFloor', True)
                 if placement_rules.get('max_stack_layers') is not None:
                     policy_src.setdefault('maxStackLayers', placement_rules['max_stack_layers'])
+                if placement_rules.get('max_bearing_kg') is not None:
+                    policy_src.setdefault('maxBearingKg', placement_rules['max_bearing_kg'])
+                if placement_rules.get('max_pressure_kg_m2') is not None:
+                    policy_src.setdefault('maxPressureKgM2', placement_rules['max_pressure_kg_m2'])
+                if placement_rules.get('min_support_ratio') is not None:
+                    policy_src.setdefault('minSupportRatio', placement_rules['min_support_ratio'])
+                if placement_rules.get('max_unsupported_span_m') is not None:
+                    policy_src.setdefault('maxUnsupportedSpanM', placement_rules['max_unsupported_span_m'])
+                if placement_rules.get('top_stack_permission'):
+                    policy_src.setdefault('topStackPermission', placement_rules['top_stack_permission'])
+                if placement_rules.get('fragile') is True:
+                    policy_src.setdefault('fragile', True)
 
             ori_policy = profile.orientation_policy if profile is not None else InputNormalizer.parse_orientation_policy(policy_src)
             stack_policy = profile.stack_policy if profile is not None else InputNormalizer.parse_stacking_policy(policy_src)
+            if (
+                profile is not None
+                and stack_policy.allow_stacking_on_top
+                and stack_policy.max_bearing_kg is None
+                and stack_policy.max_pressure_kg_m2 is None
+                and InputNormalizer._GLASS_FRAGILE_RE.search(f"{name} {req_text}")
+            ):
+                from dataclasses import replace
+                _auto_bearing = round(max(float(weight_kg) * 2.0, 20.0), 1) if float(weight_kg) > 0 else 25.0
+                stack_policy = replace(stack_policy, max_bearing_kg=_auto_bearing)
             cargo_class = InputNormalizer.classify_cargo_class(name, req_text, box, weight_kg)
+            _explicit_fragile = bool(
+                (profile is not None and profile.handling_policy.fragile)
+                or item.get("fragile") is True
+                or src.get("fragile") is True
+                or (isinstance(placement_rules, dict) and placement_rules.get("fragile") is True)
+            )
+            if _explicit_fragile and cargo_class != CargoClass.DEFORMABLE:
+                cargo_class = CargoClass.FRAGILE
 
             # M2/M3 工艺公差、作业安全、齐套绑定与货物隔离扁平字段解析（仅在显式提供时合成或补充 CargoProfile，默认零影响）
             _flat_bulge = next(
@@ -988,7 +1072,15 @@ class InputAdapter:
                 target_zone=zone,
                 color_hex=color_hex,
                 source_requirement_text=req_text,
-                unload_stop=_parse_unload_stop(item.get("unloadStop", src.get("unloadStop"))),
+                unload_stop=_parse_unload_stop(
+                    item.get(
+                        "unloadStop",
+                        src.get(
+                            "unloadStop",
+                            placement_rules.get("unload_stop") if isinstance(placement_rules, dict) else None,
+                        ),
+                    )
+                ),
                 cargo_profile=profile,
             )
             cargo_skus.append(cargo)
@@ -1190,7 +1282,7 @@ class OutputAdapter:
                 sku_meta_map[s.sku_id] = {
                     "name": s.name,
                     "color": s.color_hex if s.color_hex is not None else 0x3b82f6,
-                    "requirement": s.source_requirement_text or "放中间",
+                    "requirement": s.source_requirement_text or "随意放置",
                     "unloadStop": getattr(s, "unload_stop", None),
                 }
 
@@ -1219,7 +1311,7 @@ class OutputAdapter:
                 "name": meta.get("name", p.sku_id),
                 "color": meta.get("color", 0x3b82f6),
                 "weight": round(p.weight_kg, 2),
-                "requirement": meta.get("requirement", "放中间"),
+                "requirement": meta.get("requirement", "随意放置"),
                 "x": round(p.position.x, 4),
                 "y": round(p.position.z, 4),
                 "z": round(p.position.y, 4),

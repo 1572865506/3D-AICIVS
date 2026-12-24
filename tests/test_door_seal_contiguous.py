@@ -70,3 +70,21 @@ class TestLowFillDoorContiguous:
         assert door
         # 门区模式下封门件必须落在门区预留段内
         assert min(p.position.x + p.orientation.dx for p in door) >= 10.0
+
+
+def test_engine_door_band_expands_for_multi_meter_door_cargo_and_ranks_zones():
+    from backend.solver_v2.engine.construct import PlacementState
+    from backend.solver_v2.engine.wall_planner import _zone_order_rank
+
+    container = InputAdapter.parse_container(CONTAINER)
+    cargo = InputAdapter.parse_cargo_list([
+        {"sku": "REAR-1", "name": "内壁货", "w": 0.8, "d": 0.6, "h": 0.6, "weight": 80, "quantity": 20, "requirement": "放柜子最里面"},
+        {"sku": "MID-1", "name": "中间货", "w": 0.8, "d": 0.6, "h": 0.6, "weight": 50, "quantity": 40, "requirement": "随意放置"},
+        {"sku": "DOOR-1", "name": "大批量封门货", "w": 0.8, "d": 0.6, "h": 0.6, "weight": 50, "quantity": 30, "requirement": "封柜门"},
+    ])
+    sku_map = {s.sku_id: s for s in cargo}
+    rem = {s.sku_id: s.quantity.required for s in cargo}
+    st = PlacementState(container, sku_map, rem, door_seal_confine=True)
+    # 30 箱 0.8x0.6x0.6 封门货需要超过 1.2m 深度：door_band_start 必须向内平滑延展以免丢箱
+    assert st.door_band_start < st.door_start - 0.1
+    assert [_zone_order_rank(sku_map[k]) for k in ("REAR-1", "MID-1", "DOOR-1")] == [0, 1, 2]

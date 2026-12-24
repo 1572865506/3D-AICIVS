@@ -14,16 +14,16 @@
   const BAR_ID = 'ux-job-progress-pill';
   const STAGES = [{ idx: 1, label: '预检' }, { idx: 2, label: '装柜计算' }, { idx: 3, label: '安全校验' }];
   const CSS = `
-    #${BAR_ID}{position:fixed;top:var(--header-bottom,68px);left:var(--canvas-left,20px);right:var(--canvas-right,20px);margin:0 auto;width:fit-content;z-index:var(--z-popover,300);display:none;align-items:center;gap:10px;padding:7px 14px;border-radius:999px;background:rgba(15,23,42,0.92);color:#f8fafc;border:1px solid rgba(148,163,184,0.35);box-shadow:0 10px 26px rgba(15,23,42,0.28);backdrop-filter:blur(8px);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:12px;pointer-events:auto;max-width:calc(100vw - 32px);}
+    #${BAR_ID}{position:fixed;top:var(--header-bottom,4.25rem);left:var(--canvas-left,1.25rem);right:var(--canvas-right,1.25rem);margin:0 auto;width:fit-content;z-index:var(--z-popover);display:none;align-items:center;gap:var(--ui-space-2);padding:var(--ui-space-1) var(--ui-space-3);border-radius:var(--ui-radius-pill);background:var(--ui-hud-bg);backdrop-filter:var(--ui-blur-hud);-webkit-backdrop-filter:var(--ui-blur-hud);color:var(--ui-hud-text);border:1px solid var(--ui-hud-border);box-shadow:var(--ui-shadow-hud);font-family:inherit;font-size:var(--ui-text-sm);pointer-events:auto;max-width:calc(100vw - 2rem);}
     #${BAR_ID}.visible{display:inline-flex;} #${BAR_ID}.done .jp-spinner{display:none;}
-    .jp-spinner{width:13px;height:13px;border-radius:50%;border:2px solid rgba(148,163,184,0.35);border-top-color:#38bdf8;animation:jpSpin .75s linear infinite;flex:0 0 13px;}
-    .jp-stages{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
-    .jp-stage{color:#94a3b8;font-weight:600;} .jp-stage.active{color:#38bdf8;font-weight:800;} .jp-stage.done{color:#34d399;}
-    .jp-sep{color:#475569;font-size:11px;}
-    .jp-note{color:#cbd5e1;font-size:11px;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-    .jp-elapsed{color:#e2e8f0;font-variant-numeric:tabular-nums;font-weight:700;font-size:11px;min-width:34px;text-align:right;}
-    .jp-cancel{border:1px solid rgba(248,113,113,0.5);background:rgba(239,68,68,0.16);color:#fecaca;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;}
-    .jp-cancel:hover{background:rgba(239,68,68,0.32);color:#fff;}
+    .jp-spinner{width:0.8125rem;height:0.8125rem;border-radius:50%;border:2px solid var(--ui-hud-border);border-top-color:var(--ui-hud-accent);animation:jpSpin .75s linear infinite;flex:0 0 0.8125rem;}
+    .jp-stages{display:inline-flex;align-items:center;gap:var(--ui-space-1);white-space:nowrap;}
+    .jp-stage{color:var(--ui-text-subtle);font-weight:var(--ui-weight-semibold);} .jp-stage.active{color:var(--ui-hud-accent);font-weight:var(--ui-weight-bold);} .jp-stage.done{color:var(--ui-success-border);}
+    .jp-sep{color:var(--ui-slate-600);font-size:var(--ui-text-xs);}
+    .jp-note{color:var(--ui-hud-muted);font-size:var(--ui-text-xs);max-width:13.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .jp-elapsed{color:var(--ui-slate-200);font-variant-numeric:tabular-nums;font-weight:var(--ui-weight-semibold);font-size:var(--ui-text-xs);min-width:2.125rem;text-align:right;}
+    .jp-cancel{border:1px solid color-mix(in srgb,var(--ui-danger) 55%,transparent);background:color-mix(in srgb,var(--ui-danger) 18%,transparent);color:var(--ui-danger-border);border-radius:var(--ui-radius-pill);padding:2px var(--ui-space-2);font-size:var(--ui-text-xs);font-weight:var(--ui-weight-semibold);cursor:pointer;white-space:nowrap;}
+    .jp-cancel:hover{background:color-mix(in srgb,var(--ui-danger) 35%,transparent);color:var(--ui-text-inverse);}
     @keyframes jpSpin{to{transform:rotate(360deg);}}
   `;
 

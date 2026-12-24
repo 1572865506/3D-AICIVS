@@ -15,7 +15,7 @@
   'use strict';
 
   const Z_MODAL = 'var(--z-modal, 500)';
-  const SIZES = Object.freeze({ sm: '420px', md: '560px', lg: '760px' });
+  const SIZES = Object.freeze({ sm: '26.25rem', md: '35rem', lg: '47.5rem' });
   const FOCUSABLE_SEL = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
   function createModalKit(doc, win) {

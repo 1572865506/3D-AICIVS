@@ -15,7 +15,9 @@
 被谁调用：
 - backend/solver_v2/engine/construct.py、objective.py、tests/test_p1_v2_engine.py
 """
-from typing import List, NamedTuple, Optional, Tuple
+from typing import List, NamedTuple, Optional, Sequence, Tuple
+
+from backend.solver_v2.engine._accel import get_backend
 
 _EPS = 1e-6
 
@@ -78,7 +80,7 @@ class EMSSet:
     通用 3D 极大空闲空间集合（支持 6 面切分、碎片过滤、高效去包含与轻量克隆）。
     """
 
-    __slots__ = ("lx", "ly", "lz", "spaces", "max_spaces")
+    __slots__ = ("lx", "ly", "lz", "spaces", "max_spaces", "pruned_dead_vol")
 
     def __init__(
         self,
@@ -87,11 +89,13 @@ class EMSSet:
         lz: float,
         spaces: Optional[List[EMS]] = None,
         max_spaces: int = 360,
+        pruned_dead_vol: float = 0.0,
     ) -> None:
         self.lx = float(lx)
         self.ly = float(ly)
         self.lz = float(lz)
         self.max_spaces = int(max_spaces)
+        self.pruned_dead_vol = float(pruned_dead_vol)
         if spaces is None:
             self.spaces: List[EMS] = [EMS(0.0, 0.0, 0.0, self.lx, self.ly, self.lz)]
         else:
@@ -108,6 +112,7 @@ class EMSSet:
             self.lz,
             spaces=self.spaces,
             max_spaces=self.max_spaces,
+            pruned_dead_vol=self.pruned_dead_vol,
         )
 
     def place(
@@ -119,14 +124,33 @@ class EMSSet:
         """
         放入一个占用区域 box，对所有严格相交的 EMS 执行 6 面切分并去包含。
 
+        加速：`aicivs_core.ems_place`（Rust）可用时走逐位等价的 f64 原生实现；
+        不可用时自动回退 `_place_py`，两者结果由 `tests/test_accel_parity.py` 校验一致。
+
         参数：
         - box: 放入的长方体区域 EMS(x0, y0, z0, x1, y1, z1)
         - min_dim: 最小有效边长阈值（小于该值的碎片 EMS 直接剪枝）
         - min_vol: 最小有效体积阈值
         """
+        accel = get_backend()
+        if accel is not None:
+            new_spaces = accel.ems_place(
+                [tuple(s) for s in self.spaces],
+                tuple(box),
+                float(min_dim),
+                float(min_vol),
+                int(self.max_spaces),
+            )
+            self.spaces = [EMS(*t) for t in new_spaces]
+            return
+        self._place_py(box, min_dim, min_vol)
+
+    def _place_py(self, box: EMS, min_dim: float = 1e-3, min_vol: float = 0.0) -> None:
+        """纯 Python 参考实现（加速不可用时的兜底，也是逐位对照基准）。"""
         bx0, by0, bz0, bx1, by1, bz1 = box
         unaffected: List[EMS] = []
         raw_new: List[EMS] = []
+        pruned_new: List[EMS] = []
         md = max(min_dim, _EPS) - _EPS
         mv = max(min_vol, 0.0) - 1e-9
 
@@ -145,33 +169,26 @@ class EMSSet:
                 continue
 
             # 6 面切分：-X / +X / -Y / +Y / -Z / +Z
-            if bx0 - sx0 > md:
-                cand = EMS(sx0, sy0, sz0, bx0, sy1, sz1)
-                if cand.min_dim > md and cand.volume > mv:
+            cuts = (
+                (bx0 - sx0, EMS(sx0, sy0, sz0, bx0, sy1, sz1)),
+                (sx1 - bx1, EMS(bx1, sy0, sz0, sx1, sy1, sz1)),
+                (by0 - sy0, EMS(sx0, sy0, sz0, sx1, by0, sz1)),
+                (sy1 - by1, EMS(sx0, by1, sz0, sx1, sy1, sz1)),
+                (bz0 - sz0, EMS(sx0, sy0, sz0, sx1, sy1, bz0)),
+                (sz1 - bz1, EMS(sx0, sy0, bz1, sx1, sy1, sz1)),
+            )
+            for span, cand in cuts:
+                if span <= _EPS:
+                    continue
+                if span > md and cand.min_dim > md and cand.volume > mv:
                     raw_new.append(cand)
-            if sx1 - bx1 > md:
-                cand = EMS(bx1, sy0, sz0, sx1, sy1, sz1)
-                if cand.min_dim > md and cand.volume > mv:
-                    raw_new.append(cand)
-            if by0 - sy0 > md:
-                cand = EMS(sx0, sy0, sz0, sx1, by0, sz1)
-                if cand.min_dim > md and cand.volume > mv:
-                    raw_new.append(cand)
-            if sy1 - by1 > md:
-                cand = EMS(sx0, by1, sz0, sx1, sy1, sz1)
-                if cand.min_dim > md and cand.volume > mv:
-                    raw_new.append(cand)
-            if bz0 - sz0 > md:
-                cand = EMS(sx0, sy0, sz0, sx1, sy1, bz0)
-                if cand.min_dim > md and cand.volume > mv:
-                    raw_new.append(cand)
-            if sz1 - bz1 > md:
-                cand = EMS(sx0, sy0, bz1, sx1, sy1, sz1)
-                if cand.min_dim > md and cand.volume > mv:
-                    raw_new.append(cand)
+                elif cand.volume > 1e-9:
+                    pruned_new.append(cand)
 
         if not raw_new:
             self.spaces = unaffected
+            if pruned_new:
+                self._accumulate_pruned(pruned_new, unaffected)
             return
 
         # 增量 Dominance Pruning：
@@ -208,12 +225,41 @@ class EMSSet:
             if not dominated:
                 kept_new.append(cand)
 
+        if pruned_new:
+            self._accumulate_pruned(pruned_new, unaffected, kept_new)
+
         merged = unaffected + kept_new
         if len(merged) > self.max_spaces:
-            # 极端异构场景下保留最具价值的极大空间，避免组合爆炸
-            merged.sort(key=lambda sp: (round(sp.x0, 2), round(sp.z0, 2), -sp.volume))
-            merged = merged[: self.max_spaces]
+            # 均衡保留：一半配额保留最大体积空间（防止中后段大空间被截断），一半按靠内靠底保留
+            vol_quota = max(1, self.max_spaces // 2)
+            by_vol = sorted(merged, key=lambda sp: (-sp.volume, round(sp.x0, 2), round(sp.z0, 2)))[:vol_quota]
+            seen = set(by_vol)
+            by_front = sorted(merged, key=lambda sp: (round(sp.x0, 2), round(sp.z0, 2), -sp.volume))
+            for sp in by_front:
+                if len(by_vol) >= self.max_spaces:
+                    break
+                if sp not in seen:
+                    seen.add(sp)
+                    by_vol.append(sp)
+            merged = by_vol
         self.spaces = merged
+
+    def _accumulate_pruned(
+        self,
+        pruned_new: List[EMS],
+        unaffected: Sequence[EMS],
+        kept_new: Sequence[EMS] = (),
+    ) -> None:
+        """去重累计被 min_dim/min_vol 剪枝丢弃的碎片空腔体积（避免被已有极大空间包含的重复计数）。"""
+        pruned_new.sort(key=lambda sp: sp.volume, reverse=True)
+        counted: List[EMS] = []
+        for cand in pruned_new:
+            if any(u.contains(cand) for u in unaffected) or any(k.contains(cand) for k in kept_new):
+                continue
+            if any(p.contains(cand) for p in counted):
+                continue
+            counted.append(cand)
+            self.pruned_dead_vol += cand.volume
 
     def candidates(
         self,
@@ -257,11 +303,12 @@ class EMSSet:
         return pool[: max(1, k)]
 
     def dead_volume(self, min_dim: float) -> float:
-        """计算最小边长小于 min_dim 的不可用碎片空腔总体积。"""
-        if min_dim <= 0.0:
-            return 0.0
-        md = min_dim - _EPS
-        return sum(s.volume for s in self.spaces if s.min_dim < md)
+        """计算不可用碎片空腔总体积（含已剪枝碎片累计与当前小于 min_dim 的残余空间）。"""
+        active_dead = 0.0
+        if min_dim > 0.0:
+            md = min_dim - _EPS
+            active_dead = sum(s.volume for s in self.spaces if s.min_dim < md)
+        return self.pruned_dead_vol + active_dead
 
     def total_volume(self) -> float:
         """返回当前所有 EMS 体积之和（注意极大空间之间可能重叠，仅作启发指标）。"""

@@ -8,15 +8,20 @@ Stage 2 托盘装柜展开器（Pallet -> Container -> Unwrapped Boxes）。
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from backend.solver_v2.domain.models import (
+    BoxDim,
     CargoSKU,
     ContainerSpec,
     Orientation3D,
     Placement,
+    PlacementContext,
     Point3D,
+    QuantityPlan,
+    StackingPolicy,
 )
+from backend.solver_v2.engine.constraints import validate_plan_hard_constraints
 from backend.solver_v2.palletization.pallet_builder import build_pallets
 from backend.solver_v2.palletization.pallet_models import (
     BuiltPallet,
@@ -149,6 +154,58 @@ def _audit_unwrapped_geometry(
     return issues
 
 
+def _audit_unwrapped_hard_constraints(
+    container: ContainerSpec,
+    cargo_skus: Sequence[CargoSKU],
+    unwrapped_placements: Sequence[Placement],
+    pallet_bases: Sequence[Dict[str, Any]],
+) -> List[str]:
+    """展开原箱后补跑统一硬约束复检（以虚拟托盘底座作为支撑面）。"""
+    if not unwrapped_placements:
+        return []
+    base_skus: List[CargoSKU] = []
+    base_placements: List[Placement] = []
+    for idx, b in enumerate(pallet_bases):
+        pid = str(b["pallet_id"])
+        base_sku_id = f"__PALLET_BASE_{pid}"
+        dx, dy, dz = float(b["dx"]), float(b["dy"]), float(b["dz"])
+        base_skus.append(
+            CargoSKU(
+                sku_id=base_sku_id,
+                name=f"PalletBase-{pid}",
+                box=BoxDim(x=dx, y=dy, z=dz),
+                weight_kg=0.0,
+                quantity=QuantityPlan(required=1),
+                stacking_policy=StackingPolicy(
+                    allow_stacking_on_top=True,
+                    max_stack_layers=99,
+                    max_bearing_kg=1e6,
+                ),
+            )
+        )
+        base_placements.append(
+            Placement(
+                placement_id=f"{pid}_BASE",
+                instance_id=f"{pid}_BASE_{idx}",
+                sku_id=base_sku_id,
+                position=Point3D(x=float(b["x"]), y=float(b["y"]), z=float(b["z"])),
+                orientation=Orientation3D(dx=dx, dy=dy, dz=dz, name="PALLET_BASE", is_upright=True),
+                weight_kg=0.0,
+                context=PlacementContext.FOUNDATION,
+                step_index=0,
+            )
+        )
+    hc_report = validate_plan_hard_constraints(
+        container,
+        [*base_placements, *unwrapped_placements],
+        [*cargo_skus, *base_skus],
+    )
+    if hc_report.is_valid:
+        return []
+    detail = "；".join(hc_report.reasons[:5]) if hc_report.reasons else f"hard_violations={hc_report.total_hard_violations}"
+    return [f"展开硬约束复检未通过: {detail}"]
+
+
 def solve_palletized(
     container_spec: ContainerSpec,
     cargo_skus: Sequence[CargoSKU],
@@ -156,14 +213,17 @@ def solve_palletized(
     options: Optional[Dict[str, Any]] = None,
     allow_double_stack: bool = True,
     allow_mixed_residual: bool = True,
+    time_budget: Optional[float] = None,
+    seed: Optional[int] = None,
+    solver_factory: Optional[Callable[[ContainerSpec], Any]] = None,
 ) -> PalletizedPlanResult:
     """
     两阶段托盘化装柜端到端入口（Box -> Pallet -> Container）。
 
     1. Stage 1：调用 build_pallets 组装单品整托与尾数混托，生成虚拟 CargoSKU；
-    2. Stage 2：调用唯一生产路径 UnifiedSolver(container_spec).solve 装载虚拟托盘；
+    2. Stage 2：通过 solver_factory（默认 UnifiedSolver）装载虚拟托盘并显式透传 time_budget 与 seed；
     3. Unwrap：将整托 Placement 精确展开为原箱 Placement 与托盘底座 pallet_bases，
-       并通过 IndependentGlobalValidator 与几何核验保障无越界、无碰撞。
+       并通过 IndependentGlobalValidator、几何核验与 validate_plan_hard_constraints 保障无越界、无碰撞。
     """
     pallet_spec = get_pallet_spec(pallet_code)
     built_pallets, virtual_skus, unplaced_skus = build_pallets(
@@ -188,10 +248,21 @@ def solve_palletized(
         )
 
     solver_options = dict(options or {})
-    solver = UnifiedSolver(container_spec)
-    solution = solver.solve(virtual_skus, options=solver_options)
-    validation_result = IndependentGlobalValidator.validate(
-        container_spec, solution.placements, virtual_skus
+    eff_budget = (
+        float(time_budget)
+        if time_budget is not None
+        else solver_options.get("time_budget", solver_options.get("time_budget_sec"))
+    )
+    eff_seed = int(seed if seed is not None else solver_options.get("seed", 42))
+    solver = solver_factory(container_spec) if solver_factory is not None else UnifiedSolver(container_spec)
+    solve_kwargs: Dict[str, Any] = {"options": solver_options, "seed": eff_seed}
+    if eff_budget is not None:
+        solve_kwargs["time_budget"] = float(eff_budget)
+    solution = solver.solve(virtual_skus, **solve_kwargs)
+    validation_result = (
+        solution.validation_result
+        if getattr(solution, "validation_result", None) is not None
+        else IndependentGlobalValidator.validate(container_spec, solution.placements, virtual_skus)
     )
 
     pallet_map = {p.pallet_id: p for p in built_pallets}
@@ -220,6 +291,9 @@ def solve_palletized(
     cargo_vol = sum(p.volume for p in unwrapped_placements)
     utilization = round((cargo_vol / max(container_spec.volume, 1e-6)) * 100.0, 4)
     unwrapped_issues = _audit_unwrapped_geometry(container_spec, unwrapped_placements, pallet_bases)
+    unwrapped_issues.extend(
+        _audit_unwrapped_hard_constraints(container_spec, cargo_skus, unwrapped_placements, pallet_bases)
+    )
 
     return PalletizedPlanResult(
         status=solution.status,

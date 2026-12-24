@@ -1,0 +1,554 @@
+{
+  "active_snapshot_id": "snap_gen86_fragil_20261212023827",
+  "generation_num": 86,
+  "trigger_niche": "fragile_top_cap",
+  "summary": "Gen-86 [fragile_top_cap] GP-DSL scorer 进化冠军 (gen1, score=1000309431416.4)",
+  "updated_at": "2026-12-12T02:38:27Z",
+  "elites": {
+    "multistop_lifo": {
+      "genome": {
+        "genome_id": "multisto_g84_distill",
+        "niche": "multistop_lifo",
+        "generation": 84,
+        "parent_id": "multisto_cma_g80_2898",
+        "weights": {
+          "volume_weight": 16.185,
+          "rigid_volume_bonus": 4.2124,
+          "elastic_inversion_penalty": 9.9706,
+          "dead_cavity_penalty": 3.5765,
+          "height_variance_penalty": 1.4762,
+          "sku_clustering_bonus": 0.3673,
+          "support_contact_bonus": 0.8153,
+          "wall_compactness_bonus": 4.3458,
+          "top_cap_floor_penalty": 7.2583,
+          "top_cap_elevated_bonus": 49.5833,
+          "starvation_penalty": 31.7001
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 6,
+          "branch_k": 6,
+          "rollout_max_steps": 279,
+          "lns_iters": 11,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": true,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "lns_multis_g79",
+          "value_pruner_id": null,
+          "policy_id": "pv_net_v3_20261211_190247"
+        },
+        "notes": "策略先验网络 pv_net_v3_20261211_190247"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 97.024,
+        "avg_utilization_pct": 80.8821,
+        "p10_utilization_pct": 78.4411,
+        "avg_gap_to_ub_pct": 14.9886,
+        "worst_gap_to_ub_pct": 19.7173,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": 0.0,
+      "updated_at": "2026-12-11T19:03:50Z",
+      "gate_fitness": {
+        "dev": {
+          "is_valid": true,
+          "case_count": 4,
+          "valid_cases": 4,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 97.024,
+          "avg_utilization_pct": 80.8821,
+          "p10_utilization_pct": 78.4411,
+          "avg_gap_to_ub_pct": 14.9886,
+          "worst_gap_to_ub_pct": 19.7173,
+          "avg_runtime_s": 0.0
+        },
+        "val": {
+          "is_valid": true,
+          "case_count": 2,
+          "valid_cases": 2,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 97.766,
+          "avg_utilization_pct": 82.9976,
+          "p10_utilization_pct": 81.1696,
+          "avg_gap_to_ub_pct": 13.6197,
+          "worst_gap_to_ub_pct": 14.3901,
+          "avg_runtime_s": 0.0
+        },
+        "frozen_v2": {
+          "is_valid": true,
+          "case_count": 5,
+          "valid_cases": 5,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 97.3076,
+          "avg_utilization_pct": 84.0405,
+          "p10_utilization_pct": 82.1701,
+          "avg_gap_to_ub_pct": 11.296,
+          "worst_gap_to_ub_pct": 12.7928,
+          "avg_runtime_s": 0.0
+        }
+      },
+      "rebaselined_at": "2026-12-12T01:24:02Z"
+    },
+    "door_thin_seal": {
+      "genome": {
+        "genome_id": "door_thi_g81_distill",
+        "niche": "door_thin_seal",
+        "generation": 81,
+        "parent_id": "door_thi_cma_g77_9071",
+        "weights": {
+          "volume_weight": 300.0,
+          "rigid_volume_bonus": 36.9565,
+          "elastic_inversion_penalty": 4.1429,
+          "dead_cavity_penalty": 2.1123,
+          "height_variance_penalty": 0.0,
+          "sku_clustering_bonus": 10.9952,
+          "support_contact_bonus": 130.8265,
+          "wall_compactness_bonus": 106.1262,
+          "top_cap_floor_penalty": 0.6205,
+          "top_cap_elevated_bonus": 141.1338,
+          "starvation_penalty": 61.4264
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 4,
+          "branch_k": 6,
+          "rollout_max_steps": 184,
+          "lns_iters": 8,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": true,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "seed_lns_v1",
+          "value_pruner_id": null,
+          "policy_id": "pv_net_v3_20261211_143549"
+        },
+        "notes": "策略先验网络 pv_net_v3_20261211_143549"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 80.5277,
+        "avg_utilization_pct": 76.3961,
+        "p10_utilization_pct": 66.5457,
+        "avg_gap_to_ub_pct": 23.6039,
+        "worst_gap_to_ub_pct": 33.5232,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": 53.4841,
+      "updated_at": "2026-12-11T14:37:19Z",
+      "gate_fitness": {
+        "dev": {
+          "is_valid": true,
+          "case_count": 4,
+          "valid_cases": 4,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 80.5277,
+          "avg_utilization_pct": 76.3961,
+          "p10_utilization_pct": 66.5457,
+          "avg_gap_to_ub_pct": 23.6039,
+          "worst_gap_to_ub_pct": 33.5232,
+          "avg_runtime_s": 0.0
+        },
+        "val": {
+          "is_valid": true,
+          "case_count": 2,
+          "valid_cases": 2,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 79.2398,
+          "avg_utilization_pct": 48.4793,
+          "p10_utilization_pct": 32.3515,
+          "avg_gap_to_ub_pct": 15.6806,
+          "worst_gap_to_ub_pct": 31.3611,
+          "avg_runtime_s": 0.0
+        },
+        "frozen_v2": {
+          "is_valid": true,
+          "case_count": 6,
+          "valid_cases": 6,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 76.8107,
+          "avg_utilization_pct": 74.6008,
+          "p10_utilization_pct": 66.8811,
+          "avg_gap_to_ub_pct": 25.3992,
+          "worst_gap_to_ub_pct": 34.3058,
+          "avg_runtime_s": 0.0
+        }
+      },
+      "rebaselined_at": "2026-12-12T01:24:55Z"
+    },
+    "fragile_top_cap": {
+      "genome": {
+        "genome_id": "fragile__code_g70",
+        "niche": "fragile_top_cap",
+        "generation": 86,
+        "parent_id": "fragile__g67_distill",
+        "weights": {
+          "volume_weight": 210.5847,
+          "rigid_volume_bonus": 6.259,
+          "elastic_inversion_penalty": 1.0361,
+          "dead_cavity_penalty": 0.0,
+          "height_variance_penalty": 0.6045,
+          "sku_clustering_bonus": 33.494,
+          "support_contact_bonus": 2.1367,
+          "wall_compactness_bonus": 158.3431,
+          "top_cap_floor_penalty": 1.6468,
+          "top_cap_elevated_bonus": 4.9249,
+          "starvation_penalty": 174.6959
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 6,
+          "branch_k": 5,
+          "rollout_max_steps": 134,
+          "lns_iters": 12,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": true,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "scorer_fragil_g70",
+          "lns_op_id": "lns_fragil_g1",
+          "value_pruner_id": null,
+          "policy_id": "pv_net_v3_20261211_104149"
+        },
+        "notes": "GP-DSL scorer 进化冠军 (gen1, score=1000309431416.4)"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 94.455,
+        "avg_utilization_pct": 85.8341,
+        "p10_utilization_pct": 82.2256,
+        "avg_gap_to_ub_pct": 14.1659,
+        "worst_gap_to_ub_pct": 18.6171,
+        "avg_runtime_s": 12.826
+      },
+      "legacy_baseline_util": 69.0554,
+      "updated_at": "2026-12-12T02:38:27Z"
+    },
+    "dense_thin_panel": {
+      "genome": {
+        "genome_id": "dense_th_cma_g45_6616",
+        "niche": "dense_thin_panel",
+        "generation": 72,
+        "parent_id": "dense_th_code_g43",
+        "weights": {
+          "volume_weight": 117.9429,
+          "rigid_volume_bonus": 162.332,
+          "elastic_inversion_penalty": 0.0,
+          "dead_cavity_penalty": 20.2167,
+          "height_variance_penalty": 12.3836,
+          "sku_clustering_bonus": 1.7968,
+          "support_contact_bonus": 0.0,
+          "wall_compactness_bonus": 1.1347,
+          "top_cap_floor_penalty": 80.9732,
+          "top_cap_elevated_bonus": 70.5681,
+          "starvation_penalty": 68.003
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 1,
+          "branch_k": 6,
+          "rollout_max_steps": 221,
+          "lns_iters": 12,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": false,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "scorer_dense__g43",
+          "lns_op_id": "lns_dense__g38",
+          "value_pruner_id": null,
+          "policy_id": null
+        },
+        "notes": "CMA-ES 采样"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 2,
+        "valid_cases": 2,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 98.9652,
+        "avg_utilization_pct": 94.8154,
+        "p10_utilization_pct": 93.2517,
+        "avg_gap_to_ub_pct": 5.1846,
+        "worst_gap_to_ub_pct": 7.1392,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": null,
+      "updated_at": "2026-12-11T11:28:57Z",
+      "gate_fitness": {
+        "dev": {
+          "is_valid": true,
+          "case_count": 2,
+          "valid_cases": 2,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 98.9652,
+          "avg_utilization_pct": 94.8154,
+          "p10_utilization_pct": 93.2517,
+          "avg_gap_to_ub_pct": 5.1846,
+          "worst_gap_to_ub_pct": 7.1392,
+          "avg_runtime_s": 0.0
+        },
+        "val": {
+          "is_valid": true,
+          "case_count": 2,
+          "valid_cases": 2,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 100.0,
+          "avg_utilization_pct": 97.1078,
+          "p10_utilization_pct": 96.81,
+          "avg_gap_to_ub_pct": 2.8922,
+          "worst_gap_to_ub_pct": 3.2645,
+          "avg_runtime_s": 0.0
+        },
+        "frozen_v2": {
+          "is_valid": true,
+          "case_count": 2,
+          "valid_cases": 2,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 86.6041,
+          "avg_utilization_pct": 97.0381,
+          "p10_utilization_pct": 96.9,
+          "avg_gap_to_ub_pct": 2.9619,
+          "worst_gap_to_ub_pct": 3.1345,
+          "avg_runtime_s": 0.0
+        }
+      },
+      "rebaselined_at": "2026-12-12T01:26:12Z"
+    },
+    "high_hetero_mixed": {
+      "genome": {
+        "genome_id": "high_het_code_g83",
+        "niche": "high_hetero_mixed",
+        "generation": 85,
+        "parent_id": "high_het_cma_g78_0275",
+        "weights": {
+          "volume_weight": 149.7274,
+          "rigid_volume_bonus": 68.1135,
+          "elastic_inversion_penalty": 4.6429,
+          "dead_cavity_penalty": 2.3788,
+          "height_variance_penalty": 9.366,
+          "sku_clustering_bonus": 0.0,
+          "support_contact_bonus": 97.2258,
+          "wall_compactness_bonus": 3.9109,
+          "top_cap_floor_penalty": 0.0,
+          "top_cap_elevated_bonus": 58.7369,
+          "starvation_penalty": 44.2749
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2
+          ],
+          "beam_depth": 6,
+          "branch_k": 4,
+          "rollout_max_steps": 320,
+          "lns_iters": 2,
+          "enable_composite": false,
+          "enable_gap_fill": true,
+          "enable_floor_first": false,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "scorer_high_h_g83",
+          "lns_op_id": "lns_high_h_g69",
+          "value_pruner_id": null,
+          "policy_id": "pv_net_v3_20261211_033644"
+        },
+        "notes": "GP-DSL scorer 进化冠军 (gen1, score=1000309236733.6)"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 92.4881,
+        "avg_utilization_pct": 87.8381,
+        "p10_utilization_pct": 85.5354,
+        "avg_gap_to_ub_pct": 12.162,
+        "worst_gap_to_ub_pct": 14.5799,
+        "avg_runtime_s": 7.2509
+      },
+      "legacy_baseline_util": 52.6993,
+      "updated_at": "2026-12-12T01:51:45Z"
+    },
+    "general_standard": {
+      "genome": {
+        "genome_id": "general__cma_g35_5757",
+        "niche": "general_standard",
+        "generation": 43,
+        "parent_id": "general__code_g20",
+        "weights": {
+          "volume_weight": 300.0,
+          "rigid_volume_bonus": 57.438,
+          "elastic_inversion_penalty": 13.8318,
+          "dead_cavity_penalty": 0.9935,
+          "height_variance_penalty": 3.9482,
+          "sku_clustering_bonus": 0.5692,
+          "support_contact_bonus": 32.1982,
+          "wall_compactness_bonus": 2.4474,
+          "top_cap_floor_penalty": 0.0,
+          "top_cap_elevated_bonus": 8.4567,
+          "starvation_penalty": 2.1782
+        },
+        "search": {
+          "beam_widths": [
+            1,
+            2,
+            4
+          ],
+          "beam_depth": 6,
+          "branch_k": 6,
+          "rollout_max_steps": 196,
+          "lns_iters": 7,
+          "enable_composite": true,
+          "enable_gap_fill": true,
+          "enable_floor_first": true,
+          "primary_ems_strategy": "xzy",
+          "primary_rank_mode": "wall"
+        },
+        "operators": {
+          "block_op_id": "seed_blocks_v1",
+          "scorer_op_id": "seed_scorer_v1",
+          "lns_op_id": "lns_genera_g20",
+          "value_pruner_id": null,
+          "policy_id": null
+        },
+        "notes": "CMA-ES 采样"
+      },
+      "fitness": {
+        "is_valid": true,
+        "case_count": 4,
+        "valid_cases": 4,
+        "total_hard_violations": 0,
+        "starved_rigid_cases": 0,
+        "priority_inversion_cases": 0,
+        "avg_rigid_fulfillment_pct": 69.6544,
+        "avg_utilization_pct": 87.8291,
+        "p10_utilization_pct": 83.4368,
+        "avg_gap_to_ub_pct": 12.1709,
+        "worst_gap_to_ub_pct": 16.6589,
+        "avg_runtime_s": 0.0
+      },
+      "legacy_baseline_util": null,
+      "updated_at": "2026-12-10T20:29:35Z",
+      "gate_fitness": {
+        "dev": {
+          "is_valid": true,
+          "case_count": 4,
+          "valid_cases": 4,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 69.6544,
+          "avg_utilization_pct": 87.8291,
+          "p10_utilization_pct": 83.4368,
+          "avg_gap_to_ub_pct": 12.1709,
+          "worst_gap_to_ub_pct": 16.6589,
+          "avg_runtime_s": 0.0
+        },
+        "val": {
+          "is_valid": true,
+          "case_count": 3,
+          "valid_cases": 3,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 84.128,
+          "avg_utilization_pct": 84.0657,
+          "p10_utilization_pct": 78.8689,
+          "avg_gap_to_ub_pct": 8.2674,
+          "worst_gap_to_ub_pct": 13.6527,
+          "avg_runtime_s": 0.0
+        },
+        "frozen_v2": {
+          "is_valid": true,
+          "case_count": 6,
+          "valid_cases": 6,
+          "total_hard_violations": 0,
+          "starved_rigid_cases": 0,
+          "priority_inversion_cases": 0,
+          "avg_rigid_fulfillment_pct": 82.4452,
+          "avg_utilization_pct": 79.0659,
+          "p10_utilization_pct": 72.8897,
+          "avg_gap_to_ub_pct": 20.9341,
+          "worst_gap_to_ub_pct": 27.3211,
+          "avg_runtime_s": 0.0
+        }
+      },
+      "rebaselined_at": "2026-12-12T01:27:30Z"
+    }
+  }
+}

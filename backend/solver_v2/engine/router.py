@@ -15,11 +15,12 @@
 - backend/solver_v2/engine/construct.py、id_beam.py、adapter.py、lns.py、tests/
 """
 from dataclasses import dataclass
-from typing import Sequence, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 from backend.solver_v2.domain.models import (
     CargoClass, CargoSKU, ContainerSpec, PackingRole, ZoneType,
 )
+from backend.solver_v2.engine.blocks import is_top_cap_sku
 from backend.solver_v2.engine.objective import ObjectiveWeights
 
 
@@ -57,18 +58,8 @@ class RoutePlan:
     prefer_engine: str = "v2"
     beam_widths: Tuple[int, ...] = (1, 2, 4)
     enable_floor_first: bool = True
-
-
-def is_top_cap_sku(sku: CargoSKU) -> bool:
-    """判定某 SKU 是否属于“宜置顶收顶、不宜过早铺底”的弱顶叠/易碎货物。"""
-    stk = sku.stacking_policy
-    if stk.must_be_on_floor or sku.target_zone == ZoneType.FLOOR_ONLY:
-        return False
-    if not stk.allow_stacking_on_top or sku.cargo_class == CargoClass.FRAGILE:
-        return True
-    if stk.max_bearing_kg is not None and sku.weight_kg > 1e-6:
-        return stk.max_bearing_kg < sku.weight_kg * 1.5
-    return False
+    door_open_stability: bool = False
+    door_seal_confine: bool = False
 
 
 def extract_manifest_features(
@@ -126,10 +117,16 @@ def route_solver_config(
     cargo_skus: Sequence[CargoSKU],
     *,
     budget_s: float = 5.0,
+    door_open_stability: bool = False,
+    door_seal_confine: bool = False,
+    options: Optional[Dict[str, Any]] = None,
 ) -> RoutePlan:
     """根据货单特征与时间预算，确定性地路由至最优构造、ID-Beam、地板分解与 LNS 配置。"""
+    opts = options or {}
+    dos = bool(door_open_stability or opts.get("door_open_stability", False))
+    dsc = bool(door_seal_confine or opts.get("door_seal_confine", False))
     feat = extract_manifest_features(container, cargo_skus)
-    tight = float(budget_s) <= 2.0
+    tight = float(budget_s) <= 2.6
     huge = feat.total_units >= 1000
     heavy_load = feat.total_units >= 700 or feat.sku_count >= 18
     low_sku = feat.sku_count <= 5 and feat.total_units <= 600
@@ -137,39 +134,48 @@ def route_solver_config(
 
     if feat.has_multistop:
         return RoutePlan(
-            "multistop", 4 if not tight else 2, 3, 3, 180, 4 if tight else 8,
+            "multistop", 4 if not tight else 2, 2 if (tight and heavy_load) else 3, 2 if (tight and heavy_load) else 3,
+            180, 3 if (tight and heavy_load) else max(4, 4 if tight else 8),
             True, True, "xzy", "wall",
             ObjectiveWeights(top_cap_floor_penalty=14.0, wall_compactness_bonus=8.0),
             beam_widths=widths_std, enable_floor_first=True,
+            door_open_stability=dos, door_seal_confine=dsc,
         )
-    if feat.top_cap_ratio >= 0.10 or feat.floor_only_ratio >= 0.08 or feat.has_door_seal:
+    if feat.top_cap_ratio >= 0.10 or feat.floor_only_ratio >= 0.08 or feat.has_door_seal or dsc:
         return RoutePlan(
-            "top_cap_mixed", 4 if not tight else 2, 3 if heavy_load else 4, 3 if heavy_load else 4,
-            180 if heavy_load else 210, 5 if (tight or heavy_load) else 9,
+            "top_cap_mixed", 4 if not tight else 2, 2 if (tight and heavy_load) else (3 if heavy_load else 4),
+            2 if (tight and heavy_load) else (3 if heavy_load else 4),
+            165 if (tight and heavy_load) else (180 if heavy_load else 210),
+            3 if (tight and heavy_load) else max(4, 5 if (tight or heavy_load) else 9),
             True, True, "xzy", "wall",
             ObjectiveWeights(top_cap_floor_penalty=28.0, top_cap_elevated_bonus=55.0, dead_cavity_penalty=16.0),
             beam_widths=widths_std, enable_floor_first=True,
+            door_open_stability=dos, door_seal_confine=dsc,
         )
     if feat.thin_item_ratio >= 0.30:
         return RoutePlan(
-            "dense_thin", 4 if not tight else 2, 3, 3, 190, 5 if (tight or heavy_load) else 8,
+            "dense_thin", 4 if not tight else 2, 2 if (tight and heavy_load) else 3, 2 if (tight and heavy_load) else 3,
+            190, 3 if (tight and heavy_load) else max(4, 5 if (tight or heavy_load) else 8),
             True, True, "xzy", "wall",
             ObjectiveWeights(dead_cavity_penalty=22.0, wall_compactness_bonus=8.0),
             beam_widths=widths_std, enable_floor_first=False,
+            door_open_stability=dos, door_seal_confine=dsc,
         )
     if feat.sku_count >= 18:
         return RoutePlan(
-            "high_hetero", 2, 1 if huge else 2, 2, 140 if huge else 175, 2 if (tight or huge) else 3,
+            "high_hetero", 2, 1 if huge else 2, 2, 140 if huge else 175, 4,
             False, True, "xzy", "wall",
             ObjectiveWeights(),
             beam_widths=(1,) if huge else (1, 2), enable_floor_first=False,
+            door_open_stability=dos, door_seal_confine=dsc,
         )
     return RoutePlan(
         "standard", 4 if not tight else 2, 2 if huge else (5 if low_sku and not tight else (3 if (tight or heavy_load) else 4)),
         2 if huge else (4 if low_sku else (3 if heavy_load else 4)),
         170 if huge else (220 if low_sku else 200),
-        4 if huge else (10 if low_sku and not tight else (5 if (tight or heavy_load) else 8)),
+        max(4, 4 if huge else (10 if low_sku and not tight else (5 if (tight or heavy_load) else 8))),
         True, True, "xzy", "wall",
         ObjectiveWeights(),
         beam_widths=widths_std, enable_floor_first=True,
+        door_open_stability=dos, door_seal_confine=dsc,
     )

@@ -32,6 +32,18 @@ MESSAGES: Dict[str, Dict[str, str]] = {
         "zh-CN": "邮箱或密码错误。",
         "en-US": "Invalid email or password.",
     },
+    "INVALID_OLD_PASSWORD": {
+        "zh-CN": "当前密码不正确，请重新输入。",
+        "en-US": "Current password is incorrect. Please try again.",
+    },
+    "PASSWORD_MISMATCH": {
+        "zh-CN": "两次输入的新密码不一致。",
+        "en-US": "The new passwords do not match.",
+    },
+    "PASSWORD_CHANGED": {
+        "zh-CN": "密码已更新，请使用新密码登录。",
+        "en-US": "Password updated. Please use your new password to sign in.",
+    },
     "EMAIL_EXISTS": {
         "zh-CN": "该邮箱已注册，请直接登录。",
         "en-US": "An account with this email already exists.",
@@ -47,6 +59,26 @@ MESSAGES: Dict[str, Dict[str, str]] = {
     "USER_NOT_FOUND": {
         "zh-CN": "用户不存在。",
         "en-US": "User not found.",
+    },
+    "MANIFEST_NOT_FOUND": {
+        "zh-CN": "货单不存在或已被删除。",
+        "en-US": "Manifest not found or already deleted.",
+    },
+    "MANIFEST_EMPTY": {
+        "zh-CN": "当前货单为空，没有可保存的 SKU。",
+        "en-US": "The current manifest is empty, nothing to save.",
+    },
+    "MANIFEST_INVALID": {
+        "zh-CN": "货单数据格式不正确，无法保存。",
+        "en-US": "Manifest data is malformed and cannot be saved.",
+    },
+    "MANIFEST_TOO_LARGE": {
+        "zh-CN": "货单体积超过上限（约 1MB），请精简后重试。",
+        "en-US": "Manifest exceeds the 1MB limit. Please trim it and retry.",
+    },
+    "MANIFEST_LIMIT_EXCEEDED": {
+        "zh-CN": "货单库已满（最多保存 {limit} 份），请先删除不再需要的货单。",
+        "en-US": "Manifest library is full ({limit} max). Delete unused manifests first.",
     },
     "QUOTA_EXCEEDED": {
         "zh-CN": "本月装柜计算次数及加油包额度已耗尽，请升级套餐或购买加油包。",

@@ -371,50 +371,23 @@
     const elSubmitBtn = document.getElementById('expert-submit-btn');
 
     // 1. Rating Buttons Styling
-    if (elRatingGold) {
-      const isGold = state.rating === 'GOLD';
-      elRatingGold.style.background = isGold ? '#fef3c7' : '#f8fafc';
-      elRatingGold.style.border = isGold ? '2px solid #f59e0b' : '1px solid #cbd5e1';
-      elRatingGold.style.color = isGold ? '#b45309' : '#64748b';
-      elRatingGold.style.boxShadow = isGold ? '0 2px 8px rgba(245, 158, 11, 0.28)' : 'none';
-      elRatingGold.style.transform = isGold ? 'scale(1.02)' : 'scale(1)';
-    }
-
-    if (elRatingSilver) {
-      const isSilver = state.rating === 'SILVER';
-      elRatingSilver.style.background = isSilver ? '#e0f2fe' : '#f8fafc';
-      elRatingSilver.style.border = isSilver ? '2px solid #0284c7' : '1px solid #cbd5e1';
-      elRatingSilver.style.color = isSilver ? '#0369a1' : '#64748b';
-      elRatingSilver.style.boxShadow = isSilver ? '0 2px 8px rgba(2, 132, 199, 0.28)' : 'none';
-      elRatingSilver.style.transform = isSilver ? 'scale(1.02)' : 'scale(1)';
-    }
-
-    if (elRatingReject) {
-      const isReject = state.rating === 'REJECT';
-      elRatingReject.style.background = isReject ? '#fef2f2' : '#f8fafc';
-      elRatingReject.style.border = isReject ? '2px solid #ef4444' : '1px solid #cbd5e1';
-      elRatingReject.style.color = isReject ? '#b91c1c' : '#64748b';
-      elRatingReject.style.boxShadow = isReject ? '0 2px 8px rgba(239, 68, 68, 0.28)' : 'none';
-      elRatingReject.style.transform = isReject ? 'scale(1.02)' : 'scale(1)';
-    }
+    if (elRatingGold) elRatingGold.classList.toggle('is-selected', state.rating === 'GOLD');
+    if (elRatingSilver) elRatingSilver.classList.toggle('is-selected', state.rating === 'SILVER');
+    if (elRatingReject) elRatingReject.classList.toggle('is-selected', state.rating === 'REJECT');
 
     // 2. Score Slider
     if (elScore && elScoreVal) {
       elScore.value = state.score;
       elScoreVal.textContent = state.score;
-      elScoreVal.style.color = state.score >= 88 ? '#d97706' : (state.score >= 60 ? '#0284c7' : '#dc2626');
+      elScoreVal.style.color = state.score >= 88 ? 'var(--ui-warning)' : (state.score >= 60 ? 'var(--ui-info)' : 'var(--ui-danger)');
     }
 
     // 3. Defect Tags Styling
     DEFECT_DEFINITIONS.forEach(def => {
       const btn = document.getElementById(`tag-btn-${def.id}`);
       if (btn) {
-        const isSelected = state.selectedTags.has(def.id);
-        btn.style.background = isSelected ? '#fff7ed' : '#ffffff';
-        btn.style.border = isSelected ? '1.5px solid #f97316' : '1px solid #e2e8f0';
-        btn.style.color = isSelected ? '#c2410c' : '#475569';
-        btn.style.fontWeight = isSelected ? '800' : '500';
-        btn.style.boxShadow = isSelected ? '0 1px 4px rgba(249, 115, 22, 0.2)' : 'none';
+        btn.classList.add('expert-tag-btn');
+        btn.classList.toggle('is-selected', state.selectedTags.has(def.id));
       }
     });
 
@@ -422,12 +395,12 @@
     if (elDefectsList) {
       elDefectsList.innerHTML = '';
       if (state.defects.length === 0) {
-        elDefectsList.innerHTML = '<div style="font-size:11px;color:var(--slate-400);padding:6px 0;text-align:center;">暂无圈选的缺陷（直接点击 3D 视口中的箱体即可打标）</div>';
+        elDefectsList.innerHTML = '<div class="ea-defect-empty">暂无圈选的缺陷（直接点击 3D 视口中的箱体即可打标）</div>';
       } else {
         state.defects.forEach(d => {
           const item = document.createElement('div');
-          item.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:4px 8px;margin-bottom:4px;background:#ffffff;border:1px solid #fed7aa;border-radius:6px;font-size:11px;';
-          item.innerHTML = `<span><strong style="color:#c2410c;">⚠️ ${d.skuId}</strong> <span style="color:#64748b;font-size:10px;">[${d.location.x}, ${d.location.y}, ${d.location.z}]</span></span><button style="border:none;background:none;color:#ef4444;font-size:14px;font-weight:bold;cursor:pointer;padding:0 4px;" onclick="window.expertAnnotation.removeDefect('${d.id}')" title="移除此标记">✕</button>`;
+          item.className = 'ea-defect-item';
+          item.innerHTML = `<span><strong class="ea-defect-sku">⚠️ ${d.skuId}</strong> <span class="ea-defect-loc">[${d.location.x}, ${d.location.y}, ${d.location.z}]</span></span><button class="ea-defect-rm" onclick="window.expertAnnotation.removeDefect('${d.id}')" title="移除此标记">✕</button>`;
           elDefectsList.appendChild(item);
         });
       }
