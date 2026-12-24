@@ -545,6 +545,48 @@ def _apply_block_policy(policy_fn, state, ems, blocks):
         return blocks
 
 
+def _invalidate_affected_dead_ems(
+    dead_ems: set,
+    revive_counts: Dict[EMS, int],
+    live_spaces: Sequence[EMS],
+    new_pls: Sequence[Placement],
+    max_revives: int = 2,
+) -> None:
+    """新块落位后，定向失效获得新底面支撑或前方防倾覆阻挡的 dead_ems，避免中高层空腔被永久拉黑。"""
+    if not dead_ems or not new_pls:
+        return
+    live_set = set(live_spaces) if len(dead_ems) > 32 else None
+    nx0 = min(p.min_x for p in new_pls)
+    ny0 = min(p.min_y for p in new_pls)
+    nz0 = min(p.min_z for p in new_pls)
+    nx1 = max(p.max_x for p in new_pls)
+    ny1 = max(p.max_y for p in new_pls)
+    nz1 = max(p.max_z for p in new_pls)
+    to_drop: List[EMS] = []
+    for d in dead_ems:
+        if live_set is not None and d not in live_set:
+            to_drop.append(d)
+            continue
+        if revive_counts.get(d, 0) >= max_revives:
+            continue
+        sup_touch = (
+            d.z0 > 1e-3
+            and nz0 <= d.z0 <= nz1 + 0.02
+            and d.x0 < nx1 + 1e-3 and d.x1 > nx0 - 1e-3
+            and d.y0 < ny1 + 1e-3 and d.y1 > ny0 - 1e-3
+        )
+        fwd_touch = (
+            d.x0 < nx0 + 0.04 and d.x1 >= nx0 - 0.04
+            and d.y0 < ny1 + 1e-3 and d.y1 > ny0 - 1e-3
+            and d.z0 < nz1 + 1e-3 and d.z1 > nz0 - 1e-3
+        )
+        if sup_touch or fwd_touch:
+            to_drop.append(d)
+            revive_counts[d] = revive_counts.get(d, 0) + 1
+    for d in to_drop:
+        dead_ems.discard(d)
+
+
 def greedy_rollout(
     state: PlacementState, *, ems_strategy: str, rank_mode: str, strict_tipping: bool,
     max_steps: int = 180, hard_deadline: Optional[float] = None,
@@ -555,7 +597,7 @@ def greedy_rollout(
 ) -> PlacementState:
     """确定性贪心 rollout：固定最大步数主导，硬性先刚性后弹性（清零弹性倒挂）。"""
     gen_fn = block_generator_fn or gen_blocks
-    dead_ems, elastic_unlocked = set(), not state.has_rigid_remaining()
+    dead_ems, revive_counts, elastic_unlocked = set(), {}, not state.has_rigid_remaining()
     for _ in range(max_steps):
         if exec_budget is not None and exec_budget.exhausted: break
         if hard_deadline is not None and time.perf_counter() >= hard_deadline: break
@@ -563,7 +605,7 @@ def greedy_rollout(
         md = state.min_rem_dim(rigid_only=not allow_el)
         if md <= 0.0:
             if not allow_el and state.has_elastic_remaining():
-                elastic_unlocked = True; dead_ems.clear(); continue
+                elastic_unlocked = True; dead_ems.clear(); revive_counts.clear(); continue
             break
         placed, tried = False, 0
         for ems in state.ems.candidates(k=len(state.ems), min_dim=md, strategy=ems_strategy):
@@ -574,14 +616,16 @@ def greedy_rollout(
             for blk in blocks:
                 if exec_budget is not None and not exec_budget.consume(1):
                     return state
+                before_n = len(state.placements)
                 if state.try_commit_block(ems, blk, strict_tipping=strict_tipping):
+                    _invalidate_affected_dead_ems(dead_ems, revive_counts, state.ems.spaces, state.placements[before_n:])
                     placed = True; break
             if placed: break
             dead_ems.add(ems)
             if tried >= max_ems_try * 4: break
         if not placed:
             if not allow_el and state.has_elastic_remaining():
-                elastic_unlocked = True; dead_ems.clear(); continue
+                elastic_unlocked = True; dead_ems.clear(); revive_counts.clear(); continue
             break
     return state
 
